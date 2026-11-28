@@ -10,6 +10,7 @@ from bind_all_sections import bind_file, bind_main_data_helpers
 from bind_location_entries import bind as bind_location
 from bind_stage2_profile_owner_2026_11_23 import (
     archived_profile_member, _stage04_details_state, _stage04_details_widget,
+    _stage04_places_state, _stage04_places_widget,
 )
 from bind_stage2_tasks_quiz_2026_11_24 import region
 
@@ -23,6 +24,9 @@ class MapBindingTests(unittest.TestCase):
         source = region(source,'class PlaceDetailsPage extends StatefulWidget',
                         '\nclass ',_stage04_details_widget)
         source = region(source,'class _PlaceDetailsPageState','\nclass ',_stage04_details_state)
+        source = region(source,'class SavedPlacesPage extends StatefulWidget',
+                        '\nclass ',_stage04_places_widget)
+        source = region(source,'class _SavedPlacesPageState','\nclass ',_stage04_places_state)
         cls.opening = "import 'deda_stage03_lab_uid_storage_2026_11_25.dart';\n" + source
         cls.result = maps.patch_main(cls.opening)
 
@@ -43,6 +47,9 @@ class MapBindingTests(unittest.TestCase):
         self.assertIn('changeMapPlace(jsonEncode(place.toJson())',body)
         self.assertIn('if (DedaStage03LabStorage.mapLabMode) return _mapLoadPersonal();',self.result)
         self.assertIn('if (DedaStage03LabStorage.mapLabMode) return _mapPersistPersonal();',self.result)
+        self.assertIn('favorite:false',self.result)
+        self.assertIn('dedaMapPrivateError(_mapLoadSaved)',self.result)
+        self.assertIn('dedaMapPrivateError(_mapLoadDetails)',self.result)
 
     def test_source_drift_or_duplicate_overlay_is_rejected(self):
         with self.assertRaises(ValueError):

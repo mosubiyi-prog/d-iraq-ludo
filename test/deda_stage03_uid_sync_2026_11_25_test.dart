@@ -76,6 +76,11 @@ void main(){
     expect(server.value.payload!.fields['contactDraft'],'preserve');
     expect(server.value.payload!.fields['deda_language_v1'],'ar');
     expect(DedaStage04MapPrivateData.records(server.value,'favorites'),[raw]);
+    final remove=DedaStage04MapPrivateData.place(server.value,raw,keyOf:key,favorite:false);
+    final removed=DedaPrivateDataRevision(server.value.version+1,List.filled(48,'b').join(),remove.payload);
+    expect(remove.favorite,isFalse);
+    expect(DedaStage04MapPrivateData.place(removed,raw,keyOf:key,favorite:false)
+      .payload.fields['favorites'],isEmpty);
     expect(()=>DedaStage04PlaceData.fromRevision(initial.revision,key)
       .prepare(raw,keyOf:key,favorite:true),throwsFormatException);
   });

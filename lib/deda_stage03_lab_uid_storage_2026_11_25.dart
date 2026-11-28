@@ -969,17 +969,18 @@ class DedaStage04MapPrivateData {
 
   static DedaStage04MapPrivateData place(DedaPrivateDataRevision revision,
       String raw, {required String Function(String) keyOf,
-      bool toggleFavorite = false}) {
+      bool toggleFavorite = false, bool? favorite}) {
     DedaStage04PlaceData.decodeRecord(raw);
     final fields = _fields(revision);
     final favorites = List<String>.of(records(revision,'favorites'));
     final recent = List<String>.of(records(revision,'recent'));
     final id = keyOf(raw);
     final present = favorites.any((item) => keyOf(item) == id);
-    if (toggleFavorite) {
-      if (present) {
+    if (toggleFavorite || favorite != null) {
+      final desired = favorite ?? !present;
+      if (!desired) {
         favorites.removeWhere((item) => keyOf(item) == id);
-      } else {
+      } else if (!present) {
         favorites.insert(0,raw);
         if (favorites.length > 100) favorites.removeLast();
       }
@@ -990,7 +991,7 @@ class DedaStage04MapPrivateData {
     }
     return DedaStage04MapPrivateData(DedaPrivateDataPayload({
       ...fields, 'favorites':favorites, 'recent':recent,
-    },uidScoped:true), toggleFavorite ? !present : present);
+    },uidScoped:true), favorite ?? (toggleFavorite ? !present : present));
   }
 
   static String personal(DedaPrivateDataRevision revision) {
@@ -1193,11 +1194,12 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   }
 
   static Future<bool> changeMapPlace(String raw,
-      {required String Function(String) keyOf, bool toggleFavorite = false}) async {
+      {required String Function(String) keyOf, bool toggleFavorite = false,
+      bool? favorite}) async {
     final current = captureMapIntent();
     final revision = await _mapRevision(current);
     final change = DedaStage04MapPrivateData.place(revision, raw,
-      keyOf: keyOf, toggleFavorite: toggleFavorite);
+      keyOf: keyOf, toggleFavorite: toggleFavorite, favorite: favorite);
     final result = await _sync.backup(account: uid, original: uid,
       payload: change.payload, expectedBase: revision, isCurrent: current);
     if (!current()) throw const DedaPrivateDataStale();

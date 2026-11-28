@@ -57,6 +57,93 @@ def patch_places(body):
     }''', 'map-read-central')
 
 
+def patch_saved(body):
+    at = body.index('{') + 1
+    body = body[:at] + '''
+  bool _mapSavedError = false, _mapSavedBusy = false;
+  Future<void> _mapLoadSaved() async {
+    if (_mapSavedBusy) return;
+    _mapSavedBusy = true;
+    setState(() { _loading = true; _mapSavedError = false; });
+    try {
+      final items = widget.showFavorites
+        ? await DedaPlacesStore.favorites() : await DedaPlacesStore.recent();
+      if (dedaSectionCurrent) setState(() { _places = items; _loading = false; });
+    } catch (_) {
+      if (dedaSectionCurrent) setState(() { _mapSavedError = true; _loading = false; });
+    } finally { _mapSavedBusy = false; }
+  }
+  Future<void> _mapRemoveSaved(PlaceInfo place) async {
+    if (_mapSavedBusy || _mapSavedError) return;
+    _mapSavedBusy = true;
+    try {
+      await DedaStage03LabStorage.changeMapPlace(jsonEncode(place.toJson()),
+        keyOf:(raw) => DedaPlacesStore.placeId(PlaceInfo.fromJson(
+          DedaStage04PlaceData.decodeRecord(raw))), favorite:false);
+    } catch (_) {
+      if (dedaSectionCurrent) setState(() => _mapSavedError = true);
+      return;
+    } finally { _mapSavedBusy = false; }
+    if (dedaSectionCurrent) await _mapLoadSaved();
+  }
+''' + body[at:]
+    body = one(body,'  Future<void> _load() async {',
+        '  Future<void> _load() async {\n'
+        '    if (DedaStage03LabStorage.mapLabMode && widget.stage04ProfileRead == null) return _mapLoadSaved();',
+        'map-saved-confirmed-read')
+    body = one(body,'  Future<void> _removeFavorite(PlaceInfo place) async {',
+        '  Future<void> _removeFavorite(PlaceInfo place) async {\n'
+        '    if (DedaStage03LabStorage.mapLabMode && widget.stage04ProfileRead == null) return _mapRemoveSaved(place);',
+        'map-saved-explicit-remove')
+    return one(body,'      body: _loading',
+        '      body: DedaStage03LabStorage.mapLabMode && _mapSavedError\n'
+        '          ? dedaMapPrivateError(_mapLoadSaved) : _loading',
+        'map-saved-error-not-empty')
+
+
+def patch_details(body):
+    at = body.index('{') + 1
+    body = body[:at] + '''
+  bool _mapDetailsError = false;
+  Future<void> _mapLoadDetails() async {
+    setState(() { _favoriteLoading = true; _mapDetailsError = false; });
+    try {
+      await DedaPlacesStore.addRecent(widget.place);
+      final value = await DedaPlacesStore.isFavorite(widget.place);
+      if (dedaSectionCurrent) setState(() { _favorite = value; _favoriteLoading = false; });
+    } catch (_) {
+      if (dedaSectionCurrent) setState(() { _mapDetailsError = true; _favoriteLoading = false; });
+    }
+  }
+  Future<void> _mapToggleDetails() async {
+    if (_favoriteLoading || _mapDetailsError) return;
+    setState(() => _favoriteLoading = true);
+    try {
+      final value = await DedaPlacesStore.toggleFavorite(widget.place);
+      if (dedaSectionCurrent) setState(() { _favorite = value; _favoriteLoading = false; });
+    } catch (_) {
+      if (dedaSectionCurrent) setState(() { _mapDetailsError = true; _favoriteLoading = false; });
+    }
+  }
+''' + body[at:]
+    body = one(body,'    DedaPlacesStore.addRecent(widget.place);',
+        '''    if (DedaStage03LabStorage.mapLabMode) {
+      unawaited(_mapLoadDetails());
+      return;
+    }
+    DedaPlacesStore.addRecent(widget.place);''','map-details-sequence-private-writes')
+    body = one(body,'Future<void> _toggleFavorite() async {',
+        'Future<void> _toggleFavorite() async {\n'
+        '    if (DedaStage03LabStorage.mapLabMode && widget.stage04ProfileRead == null) return _mapToggleDetails();',
+        'map-details-toggle-confirmed')
+    return one(body,'  Widget build(BuildContext context) {',
+        '''  Widget build(BuildContext context) {
+    if (DedaStage03LabStorage.mapLabMode && dedaSectionCurrent && _mapDetailsError) {
+      return Scaffold(appBar:AppBar(title:Text(dedaText('معلومات المكان','Place information'))),
+        body:dedaMapPrivateError(_mapLoadDetails));
+    }''','map-details-error-retry')
+
+
 def patch_personal(body):
     at = body.index('{') + 1
     body = body[:at] + '''
@@ -86,7 +173,10 @@ def patch_personal(body):
     }
   }
   Future<void> _mapPersistPersonal() async {
-    if (_mapPersonalBusy) return;
+    if (_mapPersonalBusy) {
+      if (dedaSectionCurrent) setState(() => _mapPersonalError = true);
+      return;
+    }
     _mapPersonalBusy = true;
     try {
       final revision = _mapPersonalRevision, lease = _mapPersonalLease;
@@ -141,6 +231,8 @@ def patch_main(source):
                         lambda body, w=widget: patch_state(body, w))
     source = region(source, 'class DedaPlacesStore ', '\nclass ', patch_places)
     source = region(source, 'class _PersonalPlacesPageState', '\nclass ', patch_personal)
+    source = region(source, 'class _SavedPlacesPageState', '\nclass ', patch_saved)
+    source = region(source, 'class _PlaceDetailsPageState', '\nclass ', patch_details)
     # Profile-originated routes keep their existing hold when map mode is off.
     source = region(source, 'class _PlaceDetailsPageState', '\nclass ',
         lambda body: one(body,
