@@ -5,6 +5,7 @@ on:
     paths:
       - 'lib/deda_private_data_sync.dart'
       - 'lib/deda_stage03_lab_uid_storage_2026_11_25.dart'
+      - 'lib/deda_stage04_map_backend_2026_11_28.dart'
       - 'test/deda_stage03_uid_sync_2026_11_25_test.dart'
       - 'qa/stage03/**'
       - '.github/workflows/deda-stage03-uid-storage-qa-2026-11-25.yml'
@@ -26,7 +27,7 @@ jobs:
           channel: stable
           cache: false
       - run: flutter pub get
-      - run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_private_data_sync.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
+      - run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_private_data_sync.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart lib/deda_stage04_map_backend_2026_11_28.dart
       - name: Run previous sync regressions and UID mode offline
         run: |
           set -euo pipefail

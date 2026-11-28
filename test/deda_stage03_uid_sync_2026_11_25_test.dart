@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/deda_private_data_sync.dart';
 import '../lib/deda_stage03_lab_uid_storage_2026_11_25.dart';
+import '../lib/deda_stage04_map_backend_2026_11_28.dart';
 
 const uid = 'PLmG06Uhhheef1hDE2MLfX6DEpg2';
 class Server {
@@ -51,6 +52,80 @@ Map<String,Object?> protectedAccount()=>{'format':1,'uid':uid,'revision':1,'comp
   'profile':{'displayName':'Synthetic QA','originalId':'@DEDA-QA1234','activeId':'@DEDA-QA1234','fixedColor':null},
   'friends':[],'tasks':[],'league':[]};
 void main(){
+  test('04/07 explicit reload archives uncertain first edit and never mistakes server regression for empty data',()async{
+    final server=Server();
+    final device=Port(server,2)..offline=true;
+    final sync=DedaPrivateDataSync.uidScoped(device);
+    expect((await save(sync,'pending')).status,DedaPrivateDataStatus.pending);
+    device.offline=false;
+    expect((await restore(sync)).status,DedaPrivateDataStatus.conflict);
+    final reloaded=await sync.restore(account:uid,original:uid,isCurrent:()=>true,discardPending:true);
+    expect(reloaded.status,DedaPrivateDataStatus.absent);
+    expect(device.archives,hasLength(1));
+    expect(device.archives.single,contains('pending'));
+    expect((await save(sync,'confirmed')).status,DedaPrivateDataStatus.saved);
+    expect(server.writes,1);
+    server.value=const DedaPrivateDataRevision(0,null,null);
+    await expectLater(restore(sync),throwsFormatException);
+  });
+  test('04/07 backend cannot register, query, share or mutate without the approved UID boundary',()async{
+    expect(()=>DedaStage04MapBackend.user(),throwsStateError);
+    for(final action in <Future<Object?> Function()>[
+      ()=>DedaStage04MapBackend.owner(uid),
+      ()=>DedaStage04MapBackend.ownPlace(),
+      ()=>DedaStage04MapBackend.identity(),
+      ()=>DedaStage04MapBackend.recoverOwnerRecord(),
+      ()=>DedaStage04MapBackend.submit({}),
+      ()=>DedaStage04MapBackend.resubmit('id',{}),
+      ()async{await DedaStage04MapBackend.decide('id',true);return null;},
+      ()async{await DedaStage04MapBackend.vote('id','congestion',true,1);return null;},
+    ]){
+      await expectLater(action(),throwsStateError);
+    }
+    await expectLater(DedaStage04MapBackend.shares(),emitsError(isA<StateError>()));
+  });
+  test('04/07 owner drafts and trip progress restore together without claiming ownership',()async{
+    final server=Server();
+    final first=DedaPrivateDataSync.uidScoped(Port(server,1));
+    final second=DedaPrivateDataSync.uidScoped(Port(server,2));
+    const empty=DedaPrivateDataRevision(0,null,null);
+    final draft=DedaStage04MapPrivateData.field(empty,'map:ownerDraft','{"placeName":"Draft"}');
+    final saved=await first.backup(account:uid,original:uid,payload:draft,isCurrent:()=>true);
+    final opening=await restore(second);
+    expect(opening.revision.payload!.fields['map:ownerDraft'],'{"placeName":"Draft"}');
+    final trip=DedaStage04MapPrivateData.field(opening.revision,'map:tripProgress',
+      '{"dayId":"2026-11-28","meters":640}');
+    final committed=await second.backup(account:uid,original:uid,payload:trip,
+      expectedBase:opening.revision,isCurrent:()=>true);
+    expect(committed.status,DedaPrivateDataStatus.saved);
+    final restored=await restore(first);
+    expect(restored.revision.payload!.fields['map:ownerDraft'],'{"placeName":"Draft"}');
+    expect(DedaStage04MapPrivateData.tripMeters(
+      restored.revision.payload!.fields['map:tripProgress'] as String,'2026-11-28'),640);
+    final stale=await first.backup(account:uid,original:uid,
+      payload:DedaStage04MapPrivateData.field(saved.revision,'map:ownerPlaceId','pointer'),
+      expectedBase:saved.revision,isCurrent:()=>true);
+    expect(stale.status,DedaPrivateDataStatus.conflict);
+    expect(server.value.payload!.fields.containsKey('map:ownerPlaceId'),isFalse);
+    expect(()=>DedaPrivateDataPayload({'map:ownerDraft':'{}'}),throwsFormatException);
+    expect(()=>DedaPrivateDataPayload({'map:tripProgress':100},uidScoped:true),throwsFormatException);
+    expect(()=>DedaStage04MapPrivateData.field(empty,'ownerUid',uid),throwsFormatException);
+    expect(()=>DedaStage04MapPrivateData.field(empty,'map:adminRole','owner'),throwsFormatException);
+  });
+  test('04/07 trip day rollover keeps yesterday stored and rejects malformed distances',(){
+    expect(DedaStage04MapPrivateData.tripMeters(null,'2026-11-28'),0);
+    const raw='{"dayId":"2026-11-28","meters":640}';
+    expect(DedaStage04MapPrivateData.tripMeters(raw,'2026-11-28'),640);
+    expect(DedaStage04MapPrivateData.tripMeters(raw,'2026-11-29'),0);
+    for(final bad in ['{}','{"dayId":"bad","meters":1}',
+      '{"dayId":"2026-02-31","meters":1}',
+      '{"dayId":"2026-11-28","meters":-1}',
+      '{"dayId":"2026-11-28","meters":1001}',
+      '{"dayId":"2026-11-28","meters":"10"}',
+      '{"dayId":"2026-11-28","meters":10,"points":5}']){
+      expect(()=>DedaStage04MapPrivateData.tripMeters(bad,'2026-11-28'),throwsFormatException);
+    }
+  });
   test('04/07 map destinations and personal edits share one revision across devices',()async{
     final server=Server();
     final a=DedaPrivateDataSync.uidScoped(Port(server,1));

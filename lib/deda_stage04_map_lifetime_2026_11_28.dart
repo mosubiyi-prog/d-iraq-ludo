@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'deda_protected_section_entry.dart';
 import 'deda_section_state.dart';
+import 'deda_section_operation_context.dart';
 import 'deda_stage03_lab_uid_storage_2026_11_25.dart';
 import 'main.dart' show dedaText;
 
@@ -19,13 +20,42 @@ mixin DedaStage04MapLifetime<T extends StatefulWidget>
       (!DedaStage03LabStorage.mapLabMode ||
        (dedaProtectedSectionEntryEnabled && _mapLease?.call() == true));
 
-  Widget dedaMapPrivateError(VoidCallback retry) => Center(child: Column(
+  Widget dedaMapPrivateError(Future<void> Function() retry) => Center(child: Column(
     mainAxisSize: MainAxisSize.min, children: [
       Text(dedaText('تعذر تأكيد سجل الأماكن. أعد المحاولة.',
         'Place records could not be confirmed. Please retry.')),
-      TextButton(onPressed:retry,child:Text(dedaText('إعادة المحاولة','Retry'))),
+      TextButton(onPressed:()=>dedaMapReload(retry),child:Text(dedaText('إعادة التحميل','Reload'))),
     ],
   ));
+
+  Future<void> dedaMapReload(Future<void> Function() retry) async {
+    if (!dedaSectionCurrent) return;
+    try {
+      await DedaStage03LabStorage.reloadMapPrivateData();
+      if (dedaSectionCurrent) await retry();
+    } catch (_) {
+      if (dedaSectionCurrent) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content:Text(dedaText('تعذرت إعادة تحميل البيانات المحفوظة. تحقق من الاتصال.',
+          'Saved data could not be reloaded. Check the connection.')),
+      ));
+    }
+  }
+
+  Future<void> dedaMapRunSectionVoid(Future<void> Function() action) async {
+    if (!DedaStage03LabStorage.mapLabMode) return dedaRunSectionVoid(action);
+    final nested = DedaSectionOperationContext.hasCurrent;
+    try {
+      await dedaRunSectionVoid(action);
+    } catch (_) {
+      // Nested failures must reach the original caller, preventing later
+      // writes/navigation from treating an unconfirmed operation as success.
+      if (nested) rethrow;
+      if (dedaSectionCurrent) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content:Text(dedaText('تعذر تأكيد العملية. تحقق من الاتصال ثم أعد المحاولة.',
+          'Operation could not be confirmed. Check the connection and retry.')),
+      ));
+    }
+  }
 
   @override
   void initState() {

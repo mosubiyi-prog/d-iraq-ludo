@@ -107,8 +107,14 @@ class DedaPrivateDataPayload {
     'deda_language_v1', 'deda_voice_enabled_v1', 'deda_speech_rate_v1',
     'deda_default_travel_mode_v1', 'deda_default_map_style_v1',
   };
+  // Private map drafts and progress only. None is evidence of published-place
+  // ownership, an admin role, a completed task, or a financial entitlement.
+  static const uidMapPrivateKeys = <String>{
+    'map:ownerDraft', 'map:ownerPlaceId', 'map:ownerPendingEditId',
+    'map:ownerSubmittedSnapshot', 'map:ownerTheme', 'map:tripProgress',
+  };
   static bool validKey(String key, {bool uidScoped = false}) =>
-      (uidScoped && (uidPreferenceKeys.contains(key) || key == DedaStage04Appearance.key || key == DedaStage04FreeCardChoice.key)) ||
+      (uidScoped && (uidPreferenceKeys.contains(key) || uidMapPrivateKeys.contains(key) || key == DedaStage04Appearance.key || key == DedaStage04FreeCardChoice.key)) ||
       const {'favorites', 'recent', 'personalPlaces', 'contactDraft', 'quizSeen'}.contains(key) ||
       RegExp(r'^quiz:(ids|progress|completed):[0-9]{4}-[0-9]{2}-[0-9]{2}$').hasMatch(key);
   String encode() {
@@ -302,7 +308,18 @@ class DedaPrivateDataSync {
       final journal = await _journal(account, original, check);
       await io.verifyOwner(account, original, check); check();
       final remote = await io.readServer(account, original, check); check(); remote.validate();
-      if (remote.version == 0) return DedaPrivateDataResult(DedaPrivateDataStatus.absent, remote);
+      if (remote.version == 0) {
+        if (_uidScope && journal.base.version > 0) {
+          throw const FormatException('private-data-server-regressed');
+        }
+        if (_uidScope && journal.pending != null) {
+          if (!discardPending) return DedaPrivateDataResult(DedaPrivateDataStatus.conflict,remote);
+          await io.preserveJournal(account,journal.encode(account,original)); check();
+          journal.base = remote; journal.pending = null; journal.pendingId = null;
+          await _save(account,original,journal,check);
+        }
+        return DedaPrivateDataResult(DedaPrivateDataStatus.absent, remote);
+      }
       DedaPrivateDataPayload.decode(remote.payload!.encode(), uidScoped: _uidScope);
       if (remote.version < journal.base.version || (remote.version == journal.base.version &&
           (remote.mutationId != journal.base.mutationId ||

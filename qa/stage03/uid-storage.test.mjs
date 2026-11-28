@@ -2,7 +2,7 @@ import {test,before,after,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,getDoc,setDoc,deleteDoc,writeBatch,serverTimestamp,collection,getDocs} from 'firebase/firestore';
+import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp,collection,getDocs,query,where,Timestamp} from 'firebase/firestore';
 const uid='PLmG06Uhhheef1hDE2MLfX6DEpg2';
 const projectId='demo-deda-stage03-uid';
 let env;
@@ -19,3 +19,146 @@ test('atomic commit and fresh client server read',async()=>{await assertSucceeds
 test('wrong UID, anonymous provider, signed out and collection list denied',async()=>{await assertSucceeds(commit(client(),data()));for(const db of [client('other'),client(uid,'anonymous'),env.unauthenticatedContext().firestore()]){await assertFails(getDoc(head(db)));await assertFails(commit(db,data(2,'b'.repeat(48))));}await assertFails(getDocs(collection(client(),'deda_lab_uid_private')));});
 test('head alone, receipt alone, skipped version and repeated receipt denied',async()=>{let db=client();await assertFails(setDoc(head(db),data()));await assertFails(setDoc(receipt(db,'a'.repeat(48)),data()));await assertSucceeds(commit(db,data()));await assertFails(commit(db,data(3,'b'.repeat(48))));await assertFails(commit(db,data(2)));await assertSucceeds(commit(db,data(2,'b'.repeat(48))));await assertFails(deleteDoc(head(db)));await assertFails(deleteDoc(receipt(db,'a'.repeat(48))));});
 test('financial or role fields and foreign paths denied; authority read only',async()=>{const db=client();await assertFails(commit(db,data(1,'a'.repeat(48),{diamonds:10000})));await assertFails(setDoc(doc(db,'users',uid),{role:'admin'}));const auth=doc(db,'deda_lab_uid_authority',uid);await assertFails(setDoc(auth,{diamonds:10000}));await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'deda_lab_uid_authority',uid),{diamonds:10})});assert.equal((await assertSucceeds(getDoc(auth))).data().diamonds,10);await assertFails(setDoc(auth,{diamonds:11}));await assertFails(getDoc(doc(client('other'),'deda_lab_uid_authority',uid)));});
+
+const seed=async rows=>env.withSecurityRulesDisabled(async ctx=>{
+  for(const [path,row] of Object.entries(rows))await setDoc(doc(ctx.firestore(),path),row);
+});
+const place=()=>({ownerUid:uid,accountKey:uid,published:true,placeName:'Synthetic place',
+  latitude:33.3,longitude:44.4,isAvailableNow:true,sharePlaceId:'@DEDA-P-QA1234'});
+const request=()=>({ownerUid:uid,accountKey:uid,requestType:'create',status:'pending',
+  placeName:'Synthetic place',category:'shop',phone:'synthetic',governorate:'Test',address:'Test',
+  latitude:33.3,longitude:44.4,isAvailableNow:true,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+const commitRequest=(db,id,row)=>{const batch=writeBatch(db);
+  batch.set(doc(db,'place_requests',id),row);
+  batch.set(doc(db,'place_request_locks',uid),{requestId:id,updatedAt:serverTimestamp()});
+  return batch.commit();
+};
+const mapSeed=async()=>seed({
+  'published_places/owned':place(),
+  'deda_share_ids/@DEDA-QA1234':{ownerUid:uid,active:true,kind:'personal',publicId:'@DEDA-QA1234'},
+  'deda_share_ids/@DEDA-P-QA1234':{ownerUid:uid,active:true,kind:'place',publicId:'@DEDA-P-QA1234',placeId:'owned'},
+  [`deda_lab_uid_authority/${uid}/account/current`]:{profile:{displayName:'Synthetic QA',originalId:'@DEDA-QA1234'}},
+});
+const share=()=>({senderUid:uid,senderPublicId:'@DEDA-QA1234',senderName:'Synthetic QA',
+  recipientUid:uid,recipientPublicId:'@DEDA-QA1234',shareType:'current',placeName:'',placeId:'',
+  latitude:33.3,longitude:44.4,durationMinutes:30,status:'pending',createdAt:serverTimestamp(),
+  updatedAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+30*60000)});
+const hazard=()=>({reporterUid:uid,type:'congestion',latitude:33.3,longitude:44.4,heading:0,
+  status:'active',confirmations:1,resolvedReports:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),
+  lastConfirmedAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+3600000)});
+
+test('04/07 registry can bind only the existing protected original ID, never replace or grant one',async()=>{
+  await seed({[`deda_lab_uid_authority/${uid}/account/current`]:{profile:{displayName:'Synthetic QA',originalId:'@DEDA-QA1234'}}});
+  const db=client(),row={publicId:'@DEDA-QA1234',ownerUid:uid,kind:'personal',displayName:'Synthetic QA',active:true,
+    createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+  await assertSucceeds(setDoc(doc(db,'deda_share_ids',row.publicId),row));
+  await assertFails(setDoc(doc(db,'deda_share_ids','@DEDA-FAKE12'),{...row,publicId:'@DEDA-FAKE12'}));
+  await assertFails(updateDoc(doc(db,'deda_share_ids',row.publicId),{ownerUid:'other'}));
+  await assertFails(deleteDoc(doc(db,'deda_share_ids',row.publicId)));
+});
+
+test('04/07 owner request and availability use same UID across clients without publishing rights',async()=>{
+  await mapSeed();const a=client(),b=client();
+  await assertFails(setDoc(doc(a,'place_requests','unlocked'),request()));
+  await assertSucceeds(commitRequest(a,'pending',request()));
+  await assertFails(commitRequest(b,'second-device-duplicate',request()));
+  assert.equal((await assertSucceeds(getDoc(doc(b,'place_requests','pending')))).data().ownerUid,uid);
+  await assertSucceeds(getDocs(query(collection(b,'place_requests'),where('ownerUid','==',uid))));
+  await assertSucceeds(updateDoc(doc(a,'published_places','owned'),{isAvailableNow:false,updatedAt:serverTimestamp()}));
+  assert.equal((await getDoc(doc(b,'published_places','owned'))).data().isAvailableNow,false);
+  await assertFails(updateDoc(doc(a,'place_requests','pending'),{status:'approved'}));
+  await assertFails(updateDoc(doc(a,'published_places','owned'),{ownerUid:'other',updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(a,'published_places','self-approved'),place()));
+  await assertFails(deleteDoc(doc(a,'published_places','owned')));
+  await assertFails(getDoc(doc(client('other'),'place_requests','pending')));
+  await assertFails(setDoc(doc(a,'place_requests','forged'),{...request(),accountKey:'phone'}));
+});
+test('04/07 edit and resubmission require actual published owner and trusted review state',async()=>{
+  await mapSeed();const db=client();
+  await assertFails(commitRequest(db,'spoof-create',{...request(),originalPlaceId:'owned'}));
+  await assertFails(commitRequest(db,'unknown',{...request(),requestType:'update',originalPlaceId:'missing'}));
+  await assertSucceeds(commitRequest(db,'edit',{...request(),requestType:'update',originalPlaceId:'owned'}));
+  await seed({'place_requests/changes':{...request(),createdAt:Timestamp.now(),updatedAt:Timestamp.now(),status:'needs_changes'},
+    [`place_request_locks/${uid}`]:{requestId:'changes',updatedAt:Timestamp.now()}});
+  const retry=writeBatch(db);retry.update(doc(db,'place_requests','changes'),{status:'pending',placeName:'Edited',
+    updatedAt:serverTimestamp(),resubmittedAt:serverTimestamp()});
+  retry.set(doc(db,'place_request_locks',uid),{requestId:'changes',updatedAt:serverTimestamp()});
+  await assertSucceeds(retry.commit());
+  await assertFails(updateDoc(doc(db,'place_requests','changes'),{status:'pending',ownerUid:'other',updatedAt:serverTimestamp()}));
+});
+test('04/07 deletion requests never delete the place and missing request is readable as absent',async()=>{
+  await mapSeed();const db=client(),ref=doc(db,'place_deletion_requests','owned');
+  assert.equal((await assertSucceeds(getDoc(ref))).exists(),false);
+  await assertSucceeds(setDoc(ref,{requesterUid:uid,accountKey:uid,placeId:'owned',placeName:'Synthetic place',
+    reason:'Synthetic request',status:'new',createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+  assert.equal((await getDoc(doc(client(),'published_places','owned'))).exists(),true);
+  await assertFails(updateDoc(ref,{status:'deleted',updatedAt:serverTimestamp()}));
+  await assertFails(deleteDoc(doc(db,'published_places','owned')));
+  await assertFails(setDoc(doc(db,'place_deletion_requests','missing'),{requesterUid:uid,accountKey:uid,
+    placeId:'missing',reason:'No ownership',status:'new',createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+});
+test('04/07 owner notifications permit read receipts only',async()=>{
+  await seed({'owner_place_notifications/n':{ownerUid:uid,accountKey:uid,titleAr:'Synthetic'}});
+  const db=client();await assertSucceeds(getDocs(query(collection(db,'owner_place_notifications'),where('accountKey','==',uid))));
+  await assertSucceeds(updateDoc(doc(db,'owner_place_notifications','n'),{readAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(db,'owner_place_notifications','n'),{titleAr:'Forged'}));
+  await assertFails(setDoc(doc(db,'owner_place_notifications','fake'),{ownerUid:uid,accountKey:uid}));
+  await assertFails(getDoc(doc(client('other'),'owner_place_notifications','n')));
+});
+test('04/07 share creation and receipt across two clients bind canonical ID to UID',async()=>{
+  await mapSeed();const a=client(),b=client();await assertSucceeds(setDoc(doc(a,'deda_location_shares','s'),share()));
+  const rows=await assertSucceeds(getDocs(query(collection(b,'deda_location_shares'),where('recipientUid','==',uid))));
+  assert.equal(rows.size,1);assert.equal(rows.docs[0].data().senderPublicId,'@DEDA-QA1234');
+  await assertSucceeds(updateDoc(doc(b,'deda_location_shares','s'),{status:'accepted',updatedAt:serverTimestamp(),
+    readAt:serverTimestamp(),acceptedAt:serverTimestamp()}));
+  assert.equal((await getDoc(doc(a,'deda_location_shares','s'))).data().status,'accepted');
+  await assertFails(updateDoc(doc(b,'deda_location_shares','s'),{status:'rejected',updatedAt:serverTimestamp(),
+    readAt:serverTimestamp(),rejectedAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(client('other'),'deda_location_shares','s')));
+});
+test('04/07 sharing refuses spoofed sender, recipient, coordinates, duration and registry claims',async()=>{
+  await mapSeed();const db=client();
+  for(const extra of [{senderUid:'other'},{recipientUid:'other'},{senderName:'Forged'},
+    {senderPublicId:'@DEDA-FAKE12'},{latitude:91},{durationMinutes:120},{role:'admin'}]){
+    await assertFails(setDoc(doc(db,'deda_location_shares','forged'),{...share(),...extra}));
+  }
+  await assertFails(setDoc(doc(db,'deda_share_ids','@DEDA-FAKE12'),{ownerUid:uid,active:true,kind:'personal'}));
+  await assertFails(setDoc(doc(client(uid,'anonymous'),'deda_location_shares','anonymous'),share()));
+});
+test('04/07 place share uses approved coordinates and expired share cannot be accepted',async()=>{
+  await mapSeed();const db=client();
+  const p={...share(),senderPublicId:'@DEDA-P-QA1234',senderName:'Synthetic place',shareType:'place',placeId:'owned',placeName:'Synthetic place'};
+  await assertSucceeds(setDoc(doc(db,'deda_location_shares','place'),p));
+  await assertFails(setDoc(doc(db,'deda_location_shares','wrong-place'),{...p,longitude:45}));
+  await seed({'deda_location_shares/expired':{...share(),createdAt:Timestamp.now(),updatedAt:Timestamp.now(),
+    expiresAt:Timestamp.fromMillis(Date.now()-1000)}});
+  await assertFails(updateDoc(doc(db,'deda_location_shares','expired'),{status:'accepted',updatedAt:serverTimestamp(),
+    readAt:serverTimestamp(),acceptedAt:serverTimestamp()}));
+});
+test('04/07 hazards are UID-owned reports without delete, position-edit or direct vote authority',async()=>{
+  const db=client();await assertSucceeds(setDoc(doc(db,'road_hazards','h'),hazard()));
+  await assertSucceeds(getDocs(query(collection(client(),'road_hazards'),where('status','==','active'))));
+  for(const extra of [{reporterUid:'other'},{type:'unknown'},{latitude:91},{confirmations:50},{heading:'bad'}]){
+    await assertFails(setDoc(doc(db,'road_hazards','bad'),{...hazard(),...extra}));
+  }
+  await assertFails(updateDoc(doc(db,'road_hazards','h'),{confirmations:2,updatedAt:serverTimestamp()}));
+  await assertFails(deleteDoc(doc(db,'road_hazards','h')));
+  await assertFails(getDoc(doc(client('other'),'road_hazards','h')));
+});
+test('04/07 two devices share one hazard vote and cannot multiply counters or forge another voter',async()=>{
+  await seed({'road_hazards/h':{...hazard(),reporterUid:'synthetic-reporter',createdAt:Timestamp.now(),
+    updatedAt:Timestamp.now(),lastConfirmedAt:Timestamp.now()}});
+  const vote=async(db,present,confirmations,resolvedReports)=>{
+    const batch=writeBatch(db);batch.set(doc(db,'road_hazards','h','votes',uid),{uid,present,updatedAt:serverTimestamp()});
+    batch.update(doc(db,'road_hazards','h'),{confirmations,resolvedReports,updatedAt:serverTimestamp(),
+      ...(present?{lastConfirmedAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+3600000)}:{})});
+    return batch.commit();
+  };
+  await assertSucceeds(vote(client(),true,2,0));
+  await assertFails(vote(client(),true,3,0));
+  await assertSucceeds(vote(client(),false,1,1));
+  await assertSucceeds(vote(client(),true,2,0));
+  assert.equal((await getDoc(doc(client(),'road_hazards','h'))).data().confirmations,2);
+  await assertFails(setDoc(doc(client(),'road_hazards','h','votes','other'),{uid:'other',present:true,updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(client(),'road_hazards','h','votes',uid),{uid,present:false,updatedAt:serverTimestamp()}));
+});

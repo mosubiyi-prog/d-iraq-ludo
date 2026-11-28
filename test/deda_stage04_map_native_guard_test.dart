@@ -6,6 +6,7 @@ void main() {
   for (final page in <Widget>[
     const MapReadyPage(), const PersonalPlacesPage(),
     const OwnerPlacePage(), const DedaMakaniPage(),
+    const DedaShareLocationPage(), const DedaReceivedLocationsPage(),
   ]) {
     testWidgets('map entry ${page.runtimeType} refuses missing UID before GPS or data',
         (tester) async {

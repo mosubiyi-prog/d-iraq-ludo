@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'deda_auth_session_runtime.dart';
 import 'deda_private_data_sync.dart';
+import 'deda_section_operation_context.dart';
 import 'deda_profile_visible_diamonds.dart';
 import 'deda_stage02_lab_single_uid_2026_11_25.dart';
 import 'deda_weekly_league_clock.dart';
@@ -938,6 +939,32 @@ class DedaStage04MapPrivateData {
   final DedaPrivateDataPayload payload;
   final bool favorite;
 
+  static DedaPrivateDataPayload field(DedaPrivateDataRevision revision,
+      String key,String? value) {
+    if (!DedaPrivateDataPayload.uidMapPrivateKeys.contains(key)) {
+      throw const FormatException('map-private-field');
+    }
+    final fields = {..._fields(revision)};
+    if (value == null) { fields.remove(key); } else { fields[key] = value; }
+    return DedaPrivateDataPayload(fields,uidScoped:true);
+  }
+
+  static double tripMeters(String? raw,String dayId) {
+    if (raw == null) return 0;
+    final row = jsonDecode(raw);
+    if (row is! Map || row.length != 2 || row['dayId'] is! String ||
+        !RegExp(r'^20[0-9]{2}-[0-9]{2}-[0-9]{2}$').hasMatch(row['dayId'] as String) ||
+        row['meters'] is! num || !(row['meters'] as num).isFinite ||
+        (row['meters'] as num) < 0 || (row['meters'] as num) > 1000) {
+      throw const FormatException('map-trip-progress');
+    }
+    final day = DateTime.tryParse('${row['dayId']}T00:00:00Z');
+    if (day == null || !day.toIso8601String().startsWith('${row['dayId']}T')) {
+      throw const FormatException('map-trip-day');
+    }
+    return row['dayId'] == dayId ? (row['meters'] as num).toDouble() : 0;
+  }
+
   static Map<String,Object?> _fields(DedaPrivateDataRevision revision) {
     revision.validate();
     if (revision.version == 0) return <String,Object?>{
@@ -1171,10 +1198,15 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   // 04/07 shares the existing UID journal and compare-and-set protocol.
   static const mapLabMode = bool.fromEnvironment('DEDA_STAGE04_MAP_LAB');
   static bool Function() captureMapIntent() {
+    DedaSectionOperationContext.checkCurrent();
     if (!mapLabMode) throw StateError('map-lab-disabled');
     // Map events must never fall back to the phone's old reward engine.
     if (!tasksLabMode) throw StateError('map-requires-central-task-engine');
-    return _intent();
+    final current = _intent();
+    return () {
+      try { DedaSectionOperationContext.checkCurrent(); return current(); }
+      catch (_) { return false; }
+    };
   }
 
   static Future<DedaPrivateDataRevision> _mapRevision(bool Function() current) async {
@@ -1220,6 +1252,18 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   static Future<DedaPrivateDataRevision> readMapPrivateSnapshot() =>
       _mapRevision(captureMapIntent());
 
+  /// Explicit reload after an unconfirmed edit: retain its local archive and
+  /// adopt the server revision. Ordinary reads never discard pending edits.
+  static Future<void> reloadMapPrivateData() async {
+    final current = captureMapIntent();
+    final result = await _sync.restore(account:uid,original:uid,
+      isCurrent:current,discardPending:true);
+    if (!current()) throw const DedaPrivateDataStale();
+    if (result.status != DedaPrivateDataStatus.saved && result.status != DedaPrivateDataStatus.absent) {
+      throw StateError('map-reload-unconfirmed');
+    }
+  }
+
   static Future<DedaPrivateDataRevision> saveMapPersonalPlaces(
       DedaPrivateDataRevision opening, String raw,
       bool Function() openingStillCurrent) async {
@@ -1238,6 +1282,51 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       throw const DedaPrivateDataConflict();
     }
     return result.revision;
+  }
+
+  static Future<void> _mapFieldLane = Future<void>.value();
+  static void _mapField(String key) {
+    if (!DedaPrivateDataPayload.uidMapPrivateKeys.contains(key)) {
+      throw const FormatException('map-private-field');
+    }
+  }
+  static Future<String?> readMapPrivateField(String key) async {
+    _mapField(key);
+    final revision = await _mapRevision(captureMapIntent());
+    final value = revision.payload?.fields[key];
+    if (value != null && value is! String) throw const FormatException('map-private-field-value');
+    return value as String?;
+  }
+
+  static Future<bool> writeMapPrivateField(String key, String? value) {
+    _mapField(key);
+    final current = captureMapIntent();
+    final result = _mapFieldLane.then((_) async {
+      final opening = await _mapRevision(current);
+      final saved = await _sync.backup(account:uid,original:uid,
+        payload:DedaStage04MapPrivateData.field(opening,key,value),
+        expectedBase:opening,isCurrent:current);
+      if (!current()) throw const DedaPrivateDataStale();
+      if (saved.status != DedaPrivateDataStatus.saved) throw const DedaPrivateDataConflict();
+      return true;
+    });
+    _mapFieldLane = result.then<void>((_) {},onError:(Object _, StackTrace __) {});
+    return result;
+  }
+
+  static Future<double> readMapTripProgress() async {
+    final raw = await readMapPrivateField('map:tripProgress');
+    return DedaStage04MapPrivateData.tripMeters(raw,
+      DedaStage04LeagueRead.day(DateTime.now().toUtc()));
+  }
+
+  static Future<void> writeMapTripProgress(double meters) async {
+    if (!meters.isFinite || meters < 0 || meters > 1000) {
+      throw const FormatException('map-trip-meters');
+    }
+    await writeMapPrivateField('map:tripProgress',jsonEncode({
+      'dayId':DedaStage04LeagueRead.day(DateTime.now().toUtc()),'meters':meters,
+    }));
   }
 
   /// Server transaction reads all protected views under the same UID.

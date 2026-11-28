@@ -5,10 +5,13 @@ No original archive edits, new identity, production rule changes or publication.
 import argparse
 import re
 import shutil
+import sys
 from pathlib import Path
 from bind_stage2_tasks_quiz_2026_11_24 import one, region
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0,str(ROOT/'tools/app_stability'))
+from bind_auth_runtime import body_range
 MODULE = 'deda_stage04_map_lifetime_2026_11_28.dart'
 STATES = (
     'OwnerPlacePage', 'PersonalPlaceEditorPage', 'PersonalPlacesPage',
@@ -16,6 +19,73 @@ STATES = (
     'NearbyPlacesPage', 'DedaFullScreenMapPage', 'DedaPlaceSearchPage',
     'PlaceDetailsPage', 'SavedPlacesPage', 'DedaRoutePage', 'MapReadyPage',
 )
+BACKEND_MODULE = 'deda_stage04_map_backend_2026_11_28.dart'
+
+
+def patch_backend(source):
+    if BACKEND_MODULE in source:
+        raise ValueError('MAP_BACKEND_ALREADY_BOUND')
+    methods = ('submitPlace','submitPlaceEdit','resubmitPlaceRequest',
+        'ownerRequestById','updateOwnerAvailability',
+        'ownerPlaceDeletionRequestForPlace','submitPlaceDeletionRequest',
+        'ownerPlaceNotifications','markOwnerPlaceNotificationsRead',
+        'roadHazards','submitRoadHazard','voteRoadHazard','createLocationShare')
+    for name in methods:
+        a,z,_,_ = body_range(source,name)
+        body = source[a+1:z]
+        body = body.replace('_ensurePublicUser()',
+            '(DedaStage03LabStorage.mapLabMode ? Future<User>.value(DedaStage04MapBackend.user()) : _ensurePublicUser())')
+        body = body.replace('_currentAccountKey(user)',
+            '(DedaStage03LabStorage.mapLabMode ? DedaStage04MapBackend.account(user) : _currentAccountKey(user))')
+        body = re.sub(r'_ensureOwnerSessionForAccountKey\((\w+)\)',lambda m:
+            '(DedaStage03LabStorage.mapLabMode ? DedaStage04MapBackend.owner('+m[1]+') : '+m[0]+')',body)
+        body = body.replace('_isCurrentGeneralManagerSession(user)',
+            '(DedaStage03LabStorage.mapLabMode ? Future<bool>.value(false) : _isCurrentGeneralManagerSession(user))')
+        if name == 'createLocationShare':
+            body = '''
+    final mapProfile = DedaStage03LabStorage.mapLabMode
+      ? await DedaStage03LabStorage.readProfile() : null;
+''' + body
+            body = one(body,'isValidPersonalShareId(recipientId)',
+                '(DedaStage03LabStorage.mapLabMode || isValidPersonalShareId(recipientId))',
+                'map-canonical-recipient-not-phone-alphabet')
+            marker = "    if (recipient == null ||\n        (recipient['kind'] ?? '').toString() != 'personal') {"
+            if body.count(marker) != 2: raise ValueError('MAP_RECIPIENT_RESOLVER_DRIFT')
+            body = body.replace(marker,
+                "    if (DedaStage03LabStorage.mapLabMode && (recipient == null || recipient['kind'] != 'personal')) {\n"
+                "      throw StateError('recipient-share-id-not-found');\n    }\n" + marker,1)
+            body = one(body,"'senderUid': user.uid,",
+                "'senderUid': user.uid,\n      if (DedaStage03LabStorage.mapLabMode) 'recipientUid': recipient!['ownerUid'],",
+                'map-share-recipient-uid')
+            body = one(body,"'senderName': senderName.trim(),",
+                "'senderName': shareType == 'current' && mapProfile != null\n"
+                "        ? mapProfile.requireCurrent().displayName : senderName.trim(),",
+                'map-share-name-from-uid')
+        source = source[:a+1]+body+source[z:]
+    # These branches precede historical anonymous-session recovery/ID seeding.
+    branches = {
+        'submitPlace': "if (!_hasRequiredPlaceData(data)) throw ArgumentError('incomplete-place-request'); return DedaStage04MapBackend.submit(data);",
+        'submitPlaceEdit': "if (!_hasRequiredPlaceData(data)) throw ArgumentError('incomplete-place-request'); return DedaStage04MapBackend.submit(data,originalPlaceId:originalPlaceId);",
+        'resubmitPlaceRequest': "if (!_hasRequiredPlaceData(data)) throw ArgumentError('incomplete-place-request'); return DedaStage04MapBackend.resubmit(requestId,data);",
+        'registerOwnerNotifications': 'DedaStage04MapBackend.user(); return;',
+        'recoverPublishedPlaceForSignedInOwner':
+            'await DedaStage04MapBackend.owner(expectedAccountKey); return DedaStage04MapBackend.recoverOwnerRecord();',
+        'currentOwnerPublishedPlace': 'return DedaStage04MapBackend.ownPlace();',
+        'ensureLocationShareIdentity': 'return DedaStage04MapBackend.identity();',
+        'decideLocationShare': 'return DedaStage04MapBackend.decide(shareId,accept);',
+        'voteRoadHazard': "if (!_hazardTypes.contains(type)) throw ArgumentError('invalid-road-hazard-type'); return DedaStage04MapBackend.vote(id,type,present,_hazardLifetimeHours(type));",
+    }
+    for name,code in branches.items():
+        a,z,_,_ = body_range(source,name)
+        source = source[:a+1]+'\n    if (DedaStage03LabStorage.mapLabMode) { '+code+' }\n'+source[a+1:]
+    anchor = '  static Stream<List<Map<String, dynamic>>> locationSharesStream('
+    start = source.index(anchor)
+    brace = source.index('  ) {',start)+len('  ) ')
+    source = source[:brace+1]+'\n    if (DedaStage03LabStorage.mapLabMode) return DedaStage04MapBackend.shares();'+source[brace+1:]
+    for module in [BACKEND_MODULE,'deda_stage03_lab_uid_storage_2026_11_25.dart']:
+        statement = "import '"+module+"';\n"
+        if statement not in source: source = statement+source
+    return source
 
 
 def patch_state(body, widget):
@@ -30,7 +100,7 @@ def patch_state(body, widget):
             '    super.initState();\n'
             '    if (DedaStage03LabStorage.mapLabMode && !dedaSectionCurrent) return;',
             'map-no-unverified-init:' + widget)
-    return body
+    return body.replace('dedaRunSectionVoid(', 'dedaMapRunSectionVoid(')
 
 
 def patch_places(body):
@@ -216,9 +286,159 @@ def patch_personal(body):
         body: Center(child: Column(mainAxisSize: MainAxisSize.min,children: [
           Text(dedaText('لم يتأكد حفظ الأماكن أو قراءتها. أعد التحميل قبل التعديل.',
             'Places could not be confirmed. Reload before editing.')),
-          TextButton(onPressed:_mapLoadPersonal,child:Text(dedaText('إعادة المحاولة','Retry'))),
+          TextButton(onPressed:()=>dedaMapReload(_mapLoadPersonal),child:Text(dedaText('إعادة التحميل','Reload'))),
         ])));
     }''', 'map-personal-error-no-empty-success')
+
+
+def patch_owner_private(body):
+    at = body.index('{') + 1
+    body = body[:at] + '''
+  bool _mapOwnerPrivateError = false;
+  String _mapOwnerAccountKey(String phone) => DedaStage03LabStorage.mapLabMode
+    ? DedaStage03LabStorage.uid : DedaBackend.accountKeyForPhone(phone);
+  String _mapOwnerField(String key) {
+    if (key == _draftKey) return 'map:ownerDraft';
+    if (key == _placeIdKey) return 'map:ownerPlaceId';
+    if (key == _pendingEditIdKey) return 'map:ownerPendingEditId';
+    if (key == _submittedSnapshotKey) return 'map:ownerSubmittedSnapshot';
+    throw StateError('map-owner-private-key');
+  }
+  Future<String?> _mapOwnerRead(SharedPreferences prefs,String key) async {
+    if (!DedaStage03LabStorage.mapLabMode) return prefs.getString(key);
+    try {
+      final field = _mapOwnerField(key);
+      final value = await DedaStage03LabStorage.readMapPrivateField(field);
+      if (value != null) {
+        if (field == 'map:ownerDraft' || field == 'map:ownerSubmittedSnapshot') {
+          if (jsonDecode(value) is! Map) throw const FormatException('map-owner-draft');
+        } else if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(value)) {
+          throw const FormatException('map-owner-pointer');
+        }
+      }
+      return value;
+    } catch (_) {
+      if (dedaSectionCurrent) setState(() => _mapOwnerPrivateError = true);
+      rethrow;
+    }
+  }
+  Future<bool> _mapOwnerWrite(SharedPreferences prefs,String key,String? value) async {
+    if (!DedaStage03LabStorage.mapLabMode) {
+      return value == null ? prefs.remove(key) : prefs.setString(key,value);
+    }
+    try {
+      return await DedaStage03LabStorage.writeMapPrivateField(_mapOwnerField(key),value);
+    } catch (_) {
+      if (dedaSectionCurrent) setState(() => _mapOwnerPrivateError = true);
+      rethrow;
+    }
+  }
+  Future<int?> _mapOwnerReadTheme(SharedPreferences prefs) async {
+    if (!DedaStage03LabStorage.mapLabMode) return prefs.getInt(_ownerThemeKey);
+    try {
+      final value = await DedaStage03LabStorage.readMapPrivateField('map:ownerTheme');
+      if (value == null) return null;
+      final index = int.tryParse(value);
+      if (index == null || index < 0 || index > 13) throw const FormatException('map-owner-theme');
+      return index;
+    } catch (_) {
+      if (dedaSectionCurrent) setState(() => _mapOwnerPrivateError = true);
+      rethrow;
+    }
+  }
+  Future<bool> _mapOwnerWriteTheme(SharedPreferences prefs,int index) =>
+    DedaStage03LabStorage.mapLabMode
+      ? DedaStage03LabStorage.writeMapPrivateField('map:ownerTheme',index.toString())
+      : prefs.setInt(_ownerThemeKey,index);
+''' + body[at:]
+    # Replace only original callsites, excluding the helpers just inserted.
+    boundary = body.index('  static const String _draftKeyBase')
+    prefix, old = body[:boundary], body[boundary:]
+    old = old.replace('DedaBackend.accountKeyForPhone(', '_mapOwnerAccountKey(')
+    old = one(old,'  String get _ownerStorageAccountKey {',
+        '  String get _ownerStorageAccountKey {\n'
+        '    if (DedaStage03LabStorage.mapLabMode) {\n'
+        '      DedaStage03LabStorage.captureMapIntent(); return DedaStage03LabStorage.uid;\n'
+        '    }','map-owner-uid-key')
+    old = one(old,'    // Once this account has its own scoped place key,',
+        '    if (DedaStage03LabStorage.mapLabMode) return;\n'
+        '    // Once this account has its own scoped place key,','map-no-legacy-adoption')
+    for key in ['_placeIdKey','_pendingEditIdKey','_submittedSnapshotKey','_draftKey']:
+        old = old.replace('prefs.getString('+key+')','(await _mapOwnerRead(prefs,'+key+'))')
+        old = old.replace('prefs.setString('+key+',','_mapOwnerWrite(prefs,'+key+',')
+        old = old.replace('prefs.remove('+key+')','_mapOwnerWrite(prefs,'+key+',null)')
+    old = old.replace('prefs.getInt(_ownerThemeKey)','(await _mapOwnerReadTheme(prefs))')
+    old = old.replace('prefs.setInt(_ownerThemeKey, index)','_mapOwnerWriteTheme(prefs,index)')
+    old = one(old,'  Future<void> _loadState() async {',
+        '  Future<void> _loadState() async {\n'
+        '    if (DedaStage03LabStorage.mapLabMode) _mapOwnerPrivateError = false;',
+        'map-owner-retry')
+    old = one(old,'_ownerRecoveryIssue = dedaText(',
+        "_ownerRecoveryIssue = DedaStage03LabStorage.mapLabMode\n"
+        "            ? dedaText('تعذر تأكيد ملكية مكانك على الحساب الحالي. أعد تحديث الحالة.',\n"
+        "                'Could not confirm place ownership for the current account. Refresh to retry.')\n"
+        "            : dedaText(", 'map-owner-no-historical-login-instruction')
+    old = one(old,'if (_placeId == null || _placeId!.trim().isEmpty) {',
+        'if (DedaStage03LabStorage.mapLabMode || _placeId == null || _placeId!.trim().isEmpty) {',
+        'map-owner-refresh-pending-request-on-second-device')
+    old = one(old,'            _placeId = recoveredId;',
+        '''            if (DedaStage03LabStorage.mapLabMode && recovered.containsKey('mapPendingEditId')) {
+              _pendingEditId = recovered['mapPendingEditId'] as String?;
+              await _mapOwnerWrite(prefs,_pendingEditIdKey,_pendingEditId);
+            }
+            _placeId = recoveredId;''','map-owner-restore-pending-edit-pointer')
+    old = one(old,'  Widget build(BuildContext context) {',
+        '''  Widget build(BuildContext context) {
+    if (DedaStage03LabStorage.mapLabMode && dedaSectionCurrent && _mapOwnerPrivateError) {
+      return Scaffold(appBar:AppBar(title:Text(dedaText('إدارة مكاني','Manage my place'))),
+        body:dedaMapPrivateError(_loadState));
+    }''','map-owner-no-false-empty-draft')
+    return prefix + old
+
+
+def patch_trip(body):
+    for method,code in [
+        ('load()', '''      final value = await DedaStage03LabStorage.readMapTripProgress();
+      distanceNotifier.value = value; return value;'''),
+        ('resetForNewTrip()', '''      await DedaStage03LabStorage.writeMapTripProgress(0);
+      distanceNotifier.value = 0; return;'''),
+        ('update(double meters)', '''      final value = meters.clamp(0.0,1000.0).toDouble();
+      await DedaStage03LabStorage.writeMapTripProgress(value);
+      distanceNotifier.value = value; return;'''),
+    ]:
+        kind = 'double' if method == 'load()' else 'void'
+        anchor = '  static Future<' + kind + '> ' + method + ' async {'
+        body = one(body,anchor,anchor+'\n    if (DedaStage03LabStorage.mapLabMode) {\n'+code+'\n    }',
+                   'map-trip-central:' + method)
+    return body
+
+
+def patch_route_progress(body):
+    if body.count('DedaLongTripProgress.update(') != 2:
+        raise ValueError('MAP_TRIP_GPS_PROGRESS_CALLSITE_DRIFT')
+    body = body.replace('DedaLongTripProgress.update(', '_mapUpdateTrip(')
+    at = body.index('{') + 1
+    return body[:at] + '''
+  bool _mapTripWarningShown = false;
+  double _mapTripPendingMeters = 0;
+  Future<void> _mapUpdateTrip(double meters) async {
+    _mapTripPendingMeters = meters;
+    try {
+      await DedaLongTripProgress.update(meters);
+      _mapTripWarningShown = false;
+    } catch (_) {
+      if (!DedaStage03LabStorage.mapLabMode) rethrow;
+      if (dedaSectionCurrent && !_mapTripWarningShown) {
+        _mapTripWarningShown = true;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(action:SnackBarAction(
+          label:dedaText('إعادة المحاولة','Retry'),
+          onPressed:()=>dedaMapReload(()=>_mapUpdateTrip(_mapTripPendingMeters))),content:Text(dedaText(
+          'تعذر تأكيد حفظ تقدم الرحلة. تحقق من الاتصال.',
+          'Trip progress save is unconfirmed. Check the connection.'))));
+      }
+    }
+  }
+''' + body[at:]
 
 
 def patch_main(source):
@@ -229,10 +449,36 @@ def patch_main(source):
     for widget in STATES:
         source = region(source, 'class _' + widget + 'State', '\nclass ',
                         lambda body, w=widget: patch_state(body, w))
+    for widget in ['DedaShareLocationPage','DedaReceivedLocationsPage']:
+        def share_start(body):
+            body = one(body,'_personalId = DedaBackend.personalShareIdForPhone(DedaPreferences.phone);',
+                '_personalId = DedaStage03LabStorage.mapLabMode ? ""\n'
+                '      : DedaBackend.personalShareIdForPhone(DedaPreferences.phone);',
+                'map-no-phone-share-id:' + widget)
+            body = one(body,'    _loadIdentity();',
+                '    _loading = DedaStage03LabStorage.mapLabMode;\n    _loadIdentity();',
+                'map-wait-for-share-id:' + widget)
+            body = body.replace('if (DedaPreferences.accountType == DedaAccountType.placeOwner) {',
+                'if (DedaStage03LabStorage.mapLabMode || DedaPreferences.accountType == DedaAccountType.placeOwner) {')
+            if widget == 'DedaShareLocationPage':
+                body = one(body,'if (!DedaBackend.isValidPersonalShareId(recipient)) {',
+                    "if (!(DedaStage03LabStorage.mapLabMode\n"
+                    "        ? RegExp(r'^@DEDA-[A-Z0-9]{4,12}$').hasMatch(recipient)\n"
+                    "        : DedaBackend.isValidPersonalShareId(recipient))) {",
+                    'map-recipient-canonical-validation')
+            return body
+        source = region(source,'class _'+widget+'State','\nclass ',share_start)
     source = region(source, 'class DedaPlacesStore ', '\nclass ', patch_places)
+    source = region(source, 'class DedaRegisteredPlacesStore ', '\nclass ',
+        lambda body: one(body,'    } catch (_) {',
+            '    } catch (_) {\n      if (DedaStage03LabStorage.mapLabMode) rethrow;',
+            'map-no-false-empty-public-list'))
     source = region(source, 'class _PersonalPlacesPageState', '\nclass ', patch_personal)
     source = region(source, 'class _SavedPlacesPageState', '\nclass ', patch_saved)
     source = region(source, 'class _PlaceDetailsPageState', '\nclass ', patch_details)
+    source = region(source, 'class _OwnerPlacePageState', '\nclass ', patch_owner_private)
+    source = region(source, 'class DedaLongTripProgress {', '\nclass ', patch_trip)
+    source = region(source, 'class _DedaRoutePageState', '\nclass ', patch_route_progress)
     # Profile-originated routes keep their existing hold when map mode is off.
     source = region(source, 'class _PlaceDetailsPageState', '\nclass ',
         lambda body: one(body,
@@ -249,10 +495,14 @@ def bind(project):
         raise ValueError('MAP_DISPOSABLE_REQUIRED')
     path = project/'lib/main.dart'
     result = patch_main(path.read_text())
+    backend = project/'lib/deda_backend.dart'
+    backend_result = patch_backend(backend.read_text())
     target = project/'lib'/MODULE
     if target.exists():
         raise ValueError('MAP_DUPLICATE_MODULE')
     shutil.copyfile(ROOT/'lib'/MODULE,target)
+    shutil.copyfile(ROOT/'lib'/BACKEND_MODULE,project/'lib'/BACKEND_MODULE)
+    backend.write_text(backend_result)
     path.write_text(result)
     print('PASS_MAP_13_EXISTING_LIFETIMES_AND_SHARED_PRIVATE_PLACE_SYNC')
 
