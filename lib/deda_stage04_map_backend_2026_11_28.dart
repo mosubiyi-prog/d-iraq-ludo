@@ -202,8 +202,8 @@ class DedaStage04MapBackend {
       if (!lease() || !hazard.exists || hazard.data()?['type'] != type ||
           hazard.data()?['status'] != 'active') throw StateError('map-hazard-unavailable');
       final data = hazard.data()!;
-      final old = previous.exists ? previous.data()?['present'] as bool?
-        : data['reporterUid'] == uid ? true : null;
+      final bool? old = previous.exists ? (previous.data()?['present'] as bool?)
+        : (data['reporterUid'] == uid ? true : null);
       if (old == present) return;
       final confirmations = (data['confirmations'] as num).toInt() +
         (present ? 1 : 0) - (old == true ? 1 : 0);
