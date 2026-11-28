@@ -1,10 +1,12 @@
 """04/09: bind existing settings to the existing protected UID journal only."""
 import argparse
+import sys
 from pathlib import Path
+ROOT=Path(__file__).resolve().parents[3]
+sys.path.insert(0,str(ROOT/'tools/app_stability'))
 from bind_stage2_tasks_quiz_2026_11_24 import one, region
 from bind_auth_runtime import body_range
 from bind_stage2_settings_2026_11_24 import SETTERS, MARK as PREVIOUS
-ROOT=Path(__file__).resolve().parents[3]
 MARK='DEDA_STAGE04_SETTINGS_CENTRAL_UID'
 
 PREFERENCES='''
@@ -59,7 +61,7 @@ def patch_preferences(body):
           '        :\n','settings-central-setter:'+name)
     old='  static Future<void> setLanguage(DedaLanguage language) async {'
     body=one(body,old,old+'''
-    if (DedaStage03LabStorage.settingsLabMode) {
+    if (DedaStage03LabStorage.settingsLabMode && isLoggedIn) {
       return _saveUidSetting(DedaLanguageState.prefsKey,language==DedaLanguage.en?'en':'ar');
     }''','settings-central-language-existing-setter')
     return one(body,'  static Future<void> _navigationSettingsTail = Future<void>.value();',

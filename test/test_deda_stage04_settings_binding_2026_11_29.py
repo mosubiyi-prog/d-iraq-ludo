@@ -9,6 +9,10 @@ from bind_stage2_profile_owner_2026_11_23 import archived_profile_member
 from audit_stage2_map_foundation_2026_11_24 import member
 from bind_all_sections import bind_file
 class SettingsUidBindingTests(unittest.TestCase):
+    def test_standalone_ci_entrypoint_resolves_existing_helpers(self):
+        import subprocess
+        result=subprocess.run([sys.executable,str(ROOT/'tools/app_stability/app_package/bind_stage04_settings_2026_11_29.py'),'--help'],cwd='/tmp',capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
     def test_original_setters_dispatch_before_native_writes_and_keep_legacy_lane(self):
         raw=member(archived_profile_member('lib/main.dart'),'class DedaPreferences ')
         before=previous.patch_preferences(raw)
