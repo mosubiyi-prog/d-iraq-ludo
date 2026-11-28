@@ -14,6 +14,7 @@ from bind_stage2_profile_owner_2026_11_23 import (
 )
 from bind_stage2_tasks_quiz_2026_11_24 import region
 from bind_stage04_tasks_2026_11_28 import patch_trip
+from audit_stage2_map_foundation_2026_11_24 import part4_expected, member
 
 
 class MapBindingTests(unittest.TestCase):
@@ -108,6 +109,35 @@ class MapBindingTests(unittest.TestCase):
         self.assertIn("'recipientUid': recipient!['ownerUid']",self.backend)
         self.assertIn('DedaStage04MapBackend.shares()',self.backend)
         with self.assertRaises(ValueError): maps.patch_backend(self.backend)
+
+    def test_assembled_share_preserves_copyable_id_guard_and_legacy_routing(self):
+        # Reconstruct the approved 100410/100411 sharing pages rather than
+        # testing only the archive that predates the full-app recipe.
+        original = archived_profile_member('lib/main.dart')
+        assembled = self.opening
+        for name, body in part4_expected(original).items():
+            if name not in ('_DedaShareLocationPageState', '_DedaReceivedLocationsPageState'):
+                continue
+            assembled = assembled.replace(member(assembled, 'class '+name+' '), body, 1)
+        result = maps.patch_main(assembled)
+        share = member(result, 'class _DedaShareLocationPageState ')
+        self.assertIn('DedaFriendIdCopy100411.exactCopyValue(recipient) == null', share)
+        self.assertIn('if (!DedaStage03LabStorage.mapLabMode && DedaBackend.isReady)', share)
+        self.assertIn('DedaQa32PublicRecipientResolver.resolveActiveAlias(', share)
+        self.assertIn('recipientPublicId: canonicalRecipient,', share)
+        self.assertIn('DedaStage03LabStorage.mapLabMode && recipient == personalId', share)
+        self.assertIn('DedaAuthRuntime.checkSnapshot(requestPrincipal)', share)
+
+    def test_recipient_guard_absence_ambiguity_and_resolver_drift_are_rejected(self):
+        original = archived_profile_member('lib/main.dart')
+        share = part4_expected(original)['_DedaShareLocationPageState']
+        guard = 'if (DedaFriendIdCopy100411.exactCopyValue(recipient) == null) {'
+        for changed in (
+            share.replace(guard, 'if (false) {', 1),
+            share + '\n' + guard,
+            share.replace('if (DedaBackend.isReady) {', 'if (true) {', 1),
+        ):
+            with self.assertRaises(ValueError): maps.patch_share_recipient(changed)
 
 
 if __name__ == '__main__':

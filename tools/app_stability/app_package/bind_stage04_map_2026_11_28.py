@@ -22,6 +22,32 @@ STATES = (
 BACKEND_MODULE = 'deda_stage04_map_backend_2026_11_28.dart'
 
 
+def patch_share_recipient(body):
+    # 100411 already validates the full canonical alphabet in the assembled
+    # app. Accept only these two reviewed source shapes, never a missing guard.
+    original = 'if (!DedaBackend.isValidPersonalShareId(recipient)) {'
+    assembled = 'if (DedaFriendIdCopy100411.exactCopyValue(recipient) == null) {'
+    if body.count(original) + body.count(assembled) != 1:
+        raise ValueError('MAP_RECIPIENT_VALIDATION_SOURCE_DRIFT')
+    if original in body:
+        body = one(body, original,
+            "if (!(DedaStage03LabStorage.mapLabMode\n"
+            "        ? RegExp(r'^@DEDA-[A-Z0-9]{4,12}$').hasMatch(recipient)\n"
+            "        : DedaBackend.isValidPersonalShareId(recipient))) {",
+            'map-recipient-canonical-validation')
+    else:
+        # Preserve premium-alias routing outside the lab. In UID mode the
+        # original ID is resolved by the existing protected backend instead.
+        body = one(body,
+            'String canonicalRecipient = recipient;\n      if (DedaBackend.isReady) {',
+            "String canonicalRecipient = recipient;\n"
+            "      if (DedaStage03LabStorage.mapLabMode && recipient == personalId) {\n"
+            "        throw StateError('share-self-recipient');\n      }\n"
+            '      if (!DedaStage03LabStorage.mapLabMode && DedaBackend.isReady) {',
+            'map-uid-skips-historical-alias-resolver')
+    return body
+
+
 def patch_backend(source):
     if BACKEND_MODULE in source:
         raise ValueError('MAP_BACKEND_ALREADY_BOUND')
@@ -509,11 +535,7 @@ def patch_main(source):
             body = body.replace('if (DedaPreferences.accountType == DedaAccountType.placeOwner) {',
                 'if (DedaStage03LabStorage.mapLabMode || DedaPreferences.accountType == DedaAccountType.placeOwner) {')
             if widget == 'DedaShareLocationPage':
-                body = one(body,'if (!DedaBackend.isValidPersonalShareId(recipient)) {',
-                    "if (!(DedaStage03LabStorage.mapLabMode\n"
-                    "        ? RegExp(r'^@DEDA-[A-Z0-9]{4,12}$').hasMatch(recipient)\n"
-                    "        : DedaBackend.isValidPersonalShareId(recipient))) {",
-                    'map-recipient-canonical-validation')
+                body = patch_share_recipient(body)
             return body
         source = region(source,'class _'+widget+'State','\nclass ',share_start)
     source = region(source, 'class DedaPlacesStore ', '\nclass ', patch_places)
