@@ -1172,6 +1172,8 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   static const mapLabMode = bool.fromEnvironment('DEDA_STAGE04_MAP_LAB');
   static bool Function() captureMapIntent() {
     if (!mapLabMode) throw StateError('map-lab-disabled');
+    // Map events must never fall back to the phone's old reward engine.
+    if (!tasksLabMode) throw StateError('map-requires-central-task-engine');
     return _intent();
   }
 
