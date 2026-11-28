@@ -2,6 +2,43 @@ import 'dart:async';
 import 'dart:convert';
 import 'deda_step2_local_places_settings_evidence.dart';
 
+/// Original navigation choices in the existing UID journal, never permissions
+/// or role data. Defaults apply only when no navigation preferences exist yet.
+class DedaStage04SettingsData {
+  static const defaults = <String,Object?>{
+    'deda_voice_enabled_v1':true, 'deda_speech_rate_v1':0.45,
+    'deda_default_travel_mode_v1':'car', 'deda_default_map_style_v1':'normal',
+  };
+  static void validate(String key,Object? value) {
+    final valid = switch(key) {
+      'deda_voice_enabled_v1' => value is bool,
+      'deda_speech_rate_v1' => value is double && value.isFinite && value >= 0.35 && value <= 0.65,
+      'deda_default_travel_mode_v1' => const {'walking','motorcycle','car','truck'}.contains(value),
+      'deda_default_map_style_v1' => const {'normal','satellite','hybrid'}.contains(value),
+      'deda_language_v1' => const {'ar','en'}.contains(value),
+      _ => false,
+    };
+    if (!valid) throw const FormatException('settings-original-choice-required');
+  }
+  static Map<String,Object?> read(DedaPrivateDataRevision revision) {
+    revision.validate();
+    final fields=revision.payload?.fields ?? const <String,Object?>{};
+    final count=defaults.keys.where(fields.containsKey).length;
+    if (count!=0 && count!=defaults.length) throw const FormatException('settings-partial-record');
+    final result=<String,Object?>{...defaults,'deda_language_v1':'ar',
+      for(final key in DedaPrivateDataPayload.uidPreferenceKeys)
+        if(fields.containsKey(key)) key:fields[key]};
+    for(final entry in result.entries) { validate(entry.key,entry.value); }
+    return Map.unmodifiable(result);
+  }
+  static DedaPrivateDataPayload change(DedaPrivateDataRevision opening,String key,Object? value) {
+    validate(key,value);
+    return DedaPrivateDataPayload({
+      ...?opening.payload?.fields,...read(opening),key:value,
+    },uidScoped:true);
+  }
+}
+
 /// An owner-selected cosmetic preference, not a grant or a public profile.
 /// The caller must verify a paid frame against the separate protected inventory.
 class DedaStage04Appearance {

@@ -24,6 +24,9 @@ on:
       - 'lib/deda_stage04_map_backend_2026_11_28.dart'
       - 'test/test_deda_stage04_map_binding_2026_11_28.py'
       - 'test/deda_stage04_map_native_guard_test.dart'
+      - 'tools/app_stability/app_package/bind_stage04_settings_2026_11_29.py'
+      - 'test/test_deda_stage04_settings_binding_2026_11_29.py'
+      - 'test/deda_stage04_settings_native_guard_test.dart'
       - 'test/test_deda_stage04_tasks_binding_2026_11_28.py'
       - 'test/deda_stage04_tasks_native_guard_test.dart'
       - 'qa/stage03/traffic-reward-catalog.json'
@@ -592,6 +595,26 @@ jobs:
             test "$(ip -o link show | wc -l)" -eq 1
             exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
           ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_stage04_map_native_guard_test.dart
+      - name: Stage04 09 bind original settings to the existing UID journal
+        run: |
+          set -euo pipefail
+          python3 test/test_deda_stage04_settings_binding_2026_11_29.py
+          python3 tools/app_stability/app_package/bind_stage04_settings_2026_11_29.py "$DEDA_STAGE1_SOURCE"
+          cp test/deda_stage04_settings_native_guard_test.dart "$DEDA_STAGE1_SOURCE/test/"
+          cd "$DEDA_STAGE1_SOURCE"
+          flutter_bin="$(command -v flutter)"
+          sudo -n unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_private_data_sync.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
+          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
+          sudo -n unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_stage04_settings_native_guard_test.dart
+          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
       - name: Bind phase 01 hold into the complete assembled DEDA entry and compile isolated debug QA
         env:
           LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}

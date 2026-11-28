@@ -1195,6 +1195,40 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   static Future<DedaPrivateDataResult> restore() =>
       _sync.restore(account: uid, original: uid, isCurrent: _intent());
 
+  static const settingsLabMode = bool.fromEnvironment('DEDA_STAGE04_SETTINGS_LAB');
+  static bool Function() captureSettingsIntent() {
+    DedaSectionOperationContext.checkCurrent();
+    if (!settingsLabMode) throw StateError('settings-lab-disabled');
+    final current=_intent();
+    return () {
+      try { DedaSectionOperationContext.checkCurrent(); return current(); }
+      catch (_) { return false; }
+    };
+  }
+  static Future<DedaPrivateDataRevision> readSettings({bool reload=false}) async {
+    final current=captureSettingsIntent();
+    final result=await _sync.restore(account:uid,original:uid,
+      isCurrent:current,discardPending:reload);
+    if(!current()) throw const DedaPrivateDataStale();
+    if(result.status!=DedaPrivateDataStatus.saved && result.status!=DedaPrivateDataStatus.absent) {
+      throw StateError('settings-source-unconfirmed');
+    }
+    DedaStage04SettingsData.read(result.revision);
+    return result.revision;
+  }
+  static Future<DedaPrivateDataRevision> saveSetting(DedaPrivateDataRevision opening,
+      String key,Object? value,bool Function() openingCurrent) async {
+    final current=captureSettingsIntent();
+    bool valid()=>current() && openingCurrent();
+    if(!valid()) throw const DedaPrivateDataStale();
+    final result=await _sync.backup(account:uid,original:uid,
+      payload:DedaStage04SettingsData.change(opening,key,value),
+      expectedBase:opening,isCurrent:valid);
+    if(!valid()) throw const DedaPrivateDataStale();
+    if(result.status!=DedaPrivateDataStatus.saved) throw const DedaPrivateDataConflict();
+    return result.revision;
+  }
+
   // 04/07 shares the existing UID journal and compare-and-set protocol.
   static const mapLabMode = bool.fromEnvironment('DEDA_STAGE04_MAP_LAB');
   static bool Function() captureMapIntent() {

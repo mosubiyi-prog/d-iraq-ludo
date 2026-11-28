@@ -52,6 +52,55 @@ Map<String,Object?> protectedAccount()=>{'format':1,'uid':uid,'revision':1,'comp
   'profile':{'displayName':'Synthetic QA','originalId':'@DEDA-QA1234','activeId':'@DEDA-QA1234','fixedColor':null},
   'friends':[],'tasks':[],'league':[]};
 void main(){
+  test('04/09 original settings restore on a second device and stale edits cannot overwrite places',()async{
+    final server=Server(), a=Port(server,1), b=Port(server,2);
+    final first=DedaPrivateDataSync.uidScoped(a), second=DedaPrivateDataSync.uidScoped(b);
+    final opening=(await restore(first)).revision;
+    final saved=await first.backup(account:uid,original:uid,
+      payload:DedaStage04SettingsData.change(opening,'deda_voice_enabled_v1',false),
+      expectedBase:opening,isCurrent:()=>true);
+    final old=(await restore(second)).revision;
+    expect(DedaStage04SettingsData.read(old)['deda_voice_enabled_v1'],false);
+    final changed=await first.backup(account:uid,original:uid,
+      payload:DedaPrivateDataPayload({...saved.revision.payload!.fields,'favorites':<String>['place']},uidScoped:true),
+      expectedBase:saved.revision,isCurrent:()=>true);
+    final conflict=await second.backup(account:uid,original:uid,
+      payload:DedaStage04SettingsData.change(old,'deda_speech_rate_v1',0.65),
+      expectedBase:old,isCurrent:()=>true);
+    expect(conflict.status,DedaPrivateDataStatus.conflict);
+    expect(server.value.payload!.fields['favorites'],['place']);
+    expect(server.value.payload!.encode(),changed.revision.payload!.encode());
+  });
+  test('04/09 defaults never adopt phone data and partial or invalid choices are rejected',(){
+    const empty=DedaPrivateDataRevision(0,null,null);
+    final defaults=DedaStage04SettingsData.read(empty);
+    expect(defaults['deda_speech_rate_v1'],0.45);
+    expect(defaults['deda_default_travel_mode_v1'],'car');
+    for(final entry in <String,Object?>{
+      'deda_speech_rate_v1':1.2,'deda_default_map_style_v1':'unknown',
+      'deda_default_travel_mode_v1':'driving','deda_language_v1':'xx',
+      'locationPermission':true,'role':'admin',
+    }.entries){expect(()=>DedaStage04SettingsData.change(empty,entry.key,entry.value),throwsFormatException);}
+    final partial=DedaPrivateDataRevision(1,List.filled(48,'a').join(),
+      DedaPrivateDataPayload({'deda_voice_enabled_v1':true},uidScoped:true));
+    expect(()=>DedaStage04SettingsData.read(partial),throwsFormatException);
+  });
+  test('04/09 stale identity and lost acknowledgement never report a confirmed preference save',()async{
+    final server=Server(), port=Port(server,1);
+    final sync=DedaPrivateDataSync.uidScoped(port);
+    final opening=(await restore(sync)).revision;
+    final payload=DedaStage04SettingsData.change(opening,'deda_speech_rate_v1',0.65);
+    await expectLater(sync.backup(account:uid,original:uid,payload:payload,
+      expectedBase:opening,isCurrent:()=>false),throwsA(anything));
+    expect(server.writes,0);
+    port.lost=true;
+    final uncertain=await sync.backup(account:uid,original:uid,payload:payload,
+      expectedBase:opening,isCurrent:()=>true);
+    expect(uncertain.status,isNot(DedaPrivateDataStatus.saved));
+    final reloaded=await sync.restore(account:uid,original:uid,isCurrent:()=>true,discardPending:true);
+    expect(DedaStage04SettingsData.read(reloaded.revision)['deda_speech_rate_v1'],0.65);
+    expect(server.writes,1);
+  });
   test('04/07 explicit reload archives uncertain first edit and never mistakes server regression for empty data',()async{
     final server=Server();
     final device=Port(server,2)..offline=true;
