@@ -634,14 +634,18 @@ test('separate exact live account candidate only permits atomic fixed synthetic 
   }finally{await local.cleanup();}
 });
 
-test('exact account candidate preserves locked progress and inventory and contains no update/delete grant',()=>{
+test('exact account candidate changes only its three immutable blocks and preserves other namespaces',()=>{
   const {generateAccount}=require('./uid-spark-fixture-rules.cjs');
   const original=require('node:fs').readFileSync('firestore.rules','utf8');
   const rules=generateAccount(original);
-  const start=original.indexOf('      match /account/current');
+  const block='      match /account/current {\n        allow get: if owner(uid);\n        allow list, create, update, delete: if false;\n      }';
+  const start=original.indexOf(block);
   assert.ok(start>0);assert.equal(rules.slice(0,start),original.slice(0,start));
-  assert.equal((rules.match(/allow create: if owner\(uid\) && request.resource.data ==/g)||[]).length,3);
-  assert.equal((rules.slice(start).match(/allow list, update, delete: if false;/g)||[]).length,3);
+  const suffix=original.slice(start+block.length);
+  assert.ok(rules.endsWith(suffix));
+  const accountOnly=rules.slice(start,rules.length-suffix.length);
+  assert.equal((accountOnly.match(/allow create: if owner\(uid\) && request.resource.data ==/g)||[]).length,3);
+  assert.equal((accountOnly.match(/allow list, update, delete: if false;/g)||[]).length,3);
   assert.ok(!rules.includes('DEDA_STAGE03_SYNTHETIC_ONLY'));
   require('node:fs').writeFileSync('account-fixed-candidate.rules',rules);
 });

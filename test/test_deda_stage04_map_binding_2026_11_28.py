@@ -52,7 +52,7 @@ class MapBindingTests(unittest.TestCase):
         self.assertIn('if (DedaStage03LabStorage.mapLabMode) return _mapPersistPersonal();',self.result)
         self.assertIn('favorite:false',self.result)
         self.assertIn('dedaMapPrivateError(_mapLoadSaved)',self.result)
-        self.assertIn('dedaMapPrivateError(_mapLoadDetails)',self.result)
+        self.assertIn('dedaMapReload(_mapLoadDetails)',self.result)
 
     def test_source_drift_or_duplicate_overlay_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -84,6 +84,9 @@ class MapBindingTests(unittest.TestCase):
         self.assertIn('_tripFence()',body)
         self.assertLess(body.index('readMapTripProgress()'),
                         body.index('prefs.getDouble(distanceKey)'))
+        self.assertIn('unawaited(_mapPrepareTripPrivateData());',self.result)
+        self.assertIn('_mapRouteRecentBeforeStart()',self.result)
+        self.assertIn('_mapRouteRecent()',self.result)
 
     def test_provider_voice_and_hazard_calls_are_preserved(self):
         for marker in ['https://router.project-osrm.org/','Geolocator.getPositionStream(',

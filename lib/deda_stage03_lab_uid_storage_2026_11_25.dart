@@ -1229,18 +1229,20 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
 
   static Future<bool> changeMapPlace(String raw,
       {required String Function(String) keyOf, bool toggleFavorite = false,
-      bool? favorite}) async {
+      bool? favorite}) {
     final current = captureMapIntent();
-    final revision = await _mapRevision(current);
-    final change = DedaStage04MapPrivateData.place(revision, raw,
-      keyOf: keyOf, toggleFavorite: toggleFavorite, favorite: favorite);
-    final result = await _sync.backup(account: uid, original: uid,
-      payload: change.payload, expectedBase: revision, isCurrent: current);
-    if (!current()) throw const DedaPrivateDataStale();
-    if (result.status != DedaPrivateDataStatus.saved) {
-      throw const DedaPrivateDataConflict();
-    }
-    return change.favorite;
+    final operation = _mapFieldLane.then((_) async {
+      final revision = await _mapRevision(current);
+      final change = DedaStage04MapPrivateData.place(revision, raw,
+        keyOf: keyOf, toggleFavorite: toggleFavorite, favorite: favorite);
+      final result = await _sync.backup(account: uid, original: uid,
+        payload: change.payload, expectedBase: revision, isCurrent: current);
+      if (!current()) throw const DedaPrivateDataStale();
+      if (result.status != DedaPrivateDataStatus.saved) throw const DedaPrivateDataConflict();
+      return change.favorite;
+    });
+    _mapFieldLane = operation.then<void>((_) {},onError:(Object _, StackTrace __) {});
+    return operation;
   }
 
   static Future<String> readMapPersonalPlaces() async {

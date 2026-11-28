@@ -175,6 +175,12 @@ def patch_details(body):
     at = body.index('{') + 1
     body = body[:at] + '''
   bool _mapDetailsError = false;
+  Future<void> _mapRouteRecent() async {
+    if (!DedaStage03LabStorage.mapLabMode) return DedaPlacesStore.addRecent(widget.place);
+    unawaited(DedaPlacesStore.addRecent(widget.place).catchError((Object _) {
+      if (dedaSectionCurrent) setState(() => _mapDetailsError = true);
+    }));
+  }
   Future<void> _mapLoadDetails() async {
     setState(() { _favoriteLoading = true; _mapDetailsError = false; });
     try {
@@ -206,12 +212,28 @@ def patch_details(body):
         'Future<void> _toggleFavorite() async {\n'
         '    if (DedaStage03LabStorage.mapLabMode && widget.stage04ProfileRead == null) return _mapToggleDetails();',
         'map-details-toggle-confirmed')
-    return one(body,'  Widget build(BuildContext context) {',
-        '''  Widget build(BuildContext context) {
-    if (DedaStage03LabStorage.mapLabMode && dedaSectionCurrent && _mapDetailsError) {
-      return Scaffold(appBar:AppBar(title:Text(dedaText('معلومات المكان','Place information'))),
-        body:dedaMapPrivateError(_mapLoadDetails));
-    }''','map-details-error-retry')
+    a,z,_,_ = body_range(body,'_openRoute')
+    route = one(body[a:z],'DedaPlacesStore.addRecent(widget.place)',
+                '_mapRouteRecent()','map-public-route-independent-of-private-save')
+    body = body[:a]+route+body[z:]
+    body = one(body,'tooltip: _favorite',
+        "tooltip: DedaStage03LabStorage.mapLabMode && _mapDetailsError\n"
+        "                ? dedaText('تعذر تأكيد المفضلة. أعد التحميل.', 'Favorites unconfirmed. Reload.') : _favorite",
+        'map-unconfirmed-favorite-label')
+    old = 'onPressed: _favoriteLoading ? null : _toggleFavorite,'
+    if body.count(old) != 2: raise ValueError('MAP_DETAIL_FAVORITE_BUTTON_COUNT')
+    body = body.replace(old,
+        'onPressed: DedaStage03LabStorage.mapLabMode && _mapDetailsError\n'
+        '                ? () => dedaMapReload(_mapLoadDetails) : _favoriteLoading ? null : _toggleFavorite,')
+    old = 'icon: Icon(_favorite ? Icons.favorite : Icons.favorite_border),'
+    if body.count(old) != 2: raise ValueError('MAP_DETAIL_FAVORITE_ICON_COUNT')
+    body = body.replace(old,
+        'icon: Icon(DedaStage03LabStorage.mapLabMode && _mapDetailsError\n'
+        '                ? Icons.refresh : _favorite ? Icons.favorite : Icons.favorite_border),')
+    return one(body,'label: Text(_favorite',
+        "label: Text(DedaStage03LabStorage.mapLabMode && _mapDetailsError\n"
+        "                    ? dedaText('إعادة تحميل المفضلة','Reload favorites') : _favorite",
+        'map-no-false-favorite-status')
 
 
 def patch_personal(body):
@@ -417,10 +439,43 @@ def patch_route_progress(body):
     if body.count('DedaLongTripProgress.update(') != 2:
         raise ValueError('MAP_TRIP_GPS_PROGRESS_CALLSITE_DRIFT')
     body = body.replace('DedaLongTripProgress.update(', '_mapUpdateTrip(')
+    a,z,_,_ = body_range(body,'startTrip')
+    start = one(body[a:z],'DedaPlacesStore.addRecent(widget.destination)',
+        '_mapRouteRecentBeforeStart()','map-navigation-no-private-source-dependency')
+    start = one(start,'DedaLongTripProgress.resetForNewTrip()',
+        '_mapResetBeforeStart()','map-navigation-async-private-journal')
+    body = body[:a]+start+body[z:]
     at = body.index('{') + 1
     return body[:at] + '''
   bool _mapTripWarningShown = false;
   double _mapTripPendingMeters = 0;
+  Future<void> _mapRouteRecentBeforeStart() async {
+    if (!DedaStage03LabStorage.mapLabMode) await DedaPlacesStore.addRecent(widget.destination);
+  }
+  Future<void> _mapResetBeforeStart() async {
+    if (!DedaStage03LabStorage.mapLabMode) return DedaLongTripProgress.resetForNewTrip();
+    _mapTripPendingMeters = 0;
+    unawaited(_mapPrepareTripPrivateData());
+  }
+  Future<void> _mapPrepareTripPrivateData() async {
+    try {
+      await DedaLongTripProgress.resetForNewTrip();
+      await DedaPlacesStore.addRecent(widget.destination);
+    } catch (_) { _mapWarnTripPrivateData(); }
+  }
+  void _mapWarnTripPrivateData() {
+    if (dedaSectionCurrent && !_mapTripWarningShown) {
+      _mapTripWarningShown = true;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(action:SnackBarAction(
+        label:dedaText('إعادة المحاولة','Retry'),
+        onPressed:()=>dedaMapReload(()async {
+          await DedaPlacesStore.addRecent(widget.destination);
+          await _mapUpdateTrip(_mapTripPendingMeters);
+        })),content:Text(dedaText(
+          'تعذر تأكيد حفظ بعض بيانات الرحلة. الملاحة مستمرة؛ تحقق من الاتصال.',
+          'Some trip data saves are unconfirmed. Navigation continues; check the connection.'))));
+    }
+  }
   Future<void> _mapUpdateTrip(double meters) async {
     _mapTripPendingMeters = meters;
     try {
@@ -428,14 +483,7 @@ def patch_route_progress(body):
       _mapTripWarningShown = false;
     } catch (_) {
       if (!DedaStage03LabStorage.mapLabMode) rethrow;
-      if (dedaSectionCurrent && !_mapTripWarningShown) {
-        _mapTripWarningShown = true;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(action:SnackBarAction(
-          label:dedaText('إعادة المحاولة','Retry'),
-          onPressed:()=>dedaMapReload(()=>_mapUpdateTrip(_mapTripPendingMeters))),content:Text(dedaText(
-          'تعذر تأكيد حفظ تقدم الرحلة. تحقق من الاتصال.',
-          'Trip progress save is unconfirmed. Check the connection.'))));
-      }
+      _mapWarnTripPrivateData();
     }
   }
 ''' + body[at:]
