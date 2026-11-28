@@ -15,14 +15,16 @@ from bind_stage2_profile_owner_2026_11_23 import (
 from bind_stage2_tasks_quiz_2026_11_24 import region
 from bind_stage04_tasks_2026_11_28 import patch_trip
 from audit_stage2_map_foundation_2026_11_24 import part4_expected, member
+from bind_auth_runtime import bind_owner_place_load, bind_backend
+from bind_private_data import bind_source as bind_private
 
 
 class MapBindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         original = archived_profile_member('lib/main.dart')
-        source,_ = bind_file(bind_location(original))
-        source = bind_main_data_helpers(source)
+        source,_ = bind_file(bind_location(bind_owner_place_load(original)))
+        source = bind_private(bind_main_data_helpers(source))
         source = region(source,'class PlaceDetailsPage extends StatefulWidget',
                         '\nclass ',_stage04_details_widget)
         source = region(source,'class _PlaceDetailsPageState','\nclass ',_stage04_details_state)
@@ -32,7 +34,7 @@ class MapBindingTests(unittest.TestCase):
         source = region(source,'class DedaLongTripProgress {','\nclass ',patch_trip)
         cls.opening = "import 'deda_stage03_lab_uid_storage_2026_11_25.dart';\n" + source
         cls.result = maps.patch_main(cls.opening)
-        cls.backend = maps.patch_backend(archived_profile_member('lib/deda_backend.dart'))
+        cls.backend = maps.patch_backend(bind_backend(archived_profile_member('lib/deda_backend.dart')))
 
     def test_every_original_map_lifetime_keeps_existing_async_fences(self):
         for widget in maps.STATES:
@@ -47,7 +49,7 @@ class MapBindingTests(unittest.TestCase):
     def test_shared_places_dispatch_precedes_local_preferences(self):
         start = self.result.index('class DedaPlacesStore ')
         body = self.result[start:self.result.index('\nclass ',start+6)]
-        self.assertLess(body.index('readMapPlaces('),body.index('prefs.getStringList('))
+        self.assertLess(body.index('readMapPlaces('),body.index('DedaPrivateDataBridge.readList('))
         self.assertIn('changeMapPlace(jsonEncode(place.toJson())',body)
         self.assertIn('if (DedaStage03LabStorage.mapLabMode) return _mapLoadPersonal();',self.result)
         self.assertIn('if (DedaStage03LabStorage.mapLabMode) return _mapPersistPersonal();',self.result)
@@ -75,6 +77,11 @@ class MapBindingTests(unittest.TestCase):
             self.assertNotIn('prefs.setString('+key+',',body)
             self.assertNotIn('prefs.remove('+key+')',body)
         self.assertIn('dedaMapPrivateError(_loadState)',body)
+        self.assertIn('_mapOwnerWrite(prefs,recoveryPlaceKey,', body)
+        self.assertNotIn('prefs.setString(recoveryPlaceKey,', body)
+        self.assertEqual(body.count("recovered.containsKey('mapPendingEditId')"), 1)
+        self.assertIn('DedaAuthRuntime.check()', body)
+        self.assertIn('owner-recovery-local-save-failed', body)
 
     def test_trip_central_dispatch_keeps_existing_gps_and_day_fences(self):
         start = self.result.index('class DedaLongTripProgress {')

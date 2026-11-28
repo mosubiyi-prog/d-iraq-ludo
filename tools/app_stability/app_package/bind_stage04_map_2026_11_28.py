@@ -415,6 +415,10 @@ def patch_owner_private(body):
         old = old.replace('prefs.getString('+key+')','(await _mapOwnerRead(prefs,'+key+'))')
         old = old.replace('prefs.setString('+key+',','_mapOwnerWrite(prefs,'+key+',')
         old = old.replace('prefs.remove('+key+')','_mapOwnerWrite(prefs,'+key+',null)')
+    # The existing auth guard snapshots this same place key before awaits.
+    # Keep that snapshot and its receipt check; dispatch its write by UID too.
+    old = old.replace('prefs.setString(recoveryPlaceKey,',
+                      '_mapOwnerWrite(prefs,recoveryPlaceKey,')
     old = old.replace('prefs.getInt(_ownerThemeKey)','(await _mapOwnerReadTheme(prefs))')
     old = old.replace('prefs.setInt(_ownerThemeKey, index)','_mapOwnerWriteTheme(prefs,index)')
     old = one(old,'  Future<void> _loadState() async {',
@@ -429,12 +433,12 @@ def patch_owner_private(body):
     old = one(old,'if (_placeId == null || _placeId!.trim().isEmpty) {',
         'if (DedaStage03LabStorage.mapLabMode || _placeId == null || _placeId!.trim().isEmpty) {',
         'map-owner-refresh-pending-request-on-second-device')
-    old = one(old,'            _placeId = recoveredId;',
-        '''            if (DedaStage03LabStorage.mapLabMode && recovered.containsKey('mapPendingEditId')) {
+    anchor = "              throw StateError('owner-recovery-missing-place-id');\n            }"
+    old = one(old, anchor, anchor + '''
+            if (DedaStage03LabStorage.mapLabMode && recovered.containsKey('mapPendingEditId')) {
               _pendingEditId = recovered['mapPendingEditId'] as String?;
               await _mapOwnerWrite(prefs,_pendingEditIdKey,_pendingEditId);
-            }
-            _placeId = recoveredId;''','map-owner-restore-pending-edit-pointer')
+            }''','map-owner-restore-pending-edit-pointer')
     old = one(old,'  Widget build(BuildContext context) {',
         '''  Widget build(BuildContext context) {
     if (DedaStage03LabStorage.mapLabMode && dedaSectionCurrent && _mapOwnerPrivateError) {
