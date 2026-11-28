@@ -51,6 +51,60 @@ Map<String,Object?> protectedAccount()=>{'format':1,'uid':uid,'revision':1,'comp
   'profile':{'displayName':'Synthetic QA','originalId':'@DEDA-QA1234','activeId':'@DEDA-QA1234','fixedColor':null},
   'friends':[],'tasks':[],'league':[]};
 void main(){
+  test('04/07 map destinations and personal edits share one revision across devices',()async{
+    final server=Server();
+    final a=DedaPrivateDataSync.uidScoped(Port(server,1));
+    final b=DedaPrivateDataSync.uidScoped(Port(server,2));
+    final seed=DedaPrivateDataPayload({'favorites':<String>[], 'recent':<String>[],
+      'personalPlaces':'[]','contactDraft':'preserve','deda_language_v1':'ar'},uidScoped:true);
+    final initial=await a.backup(account:uid,original:uid,payload:seed,isCurrent:()=>true);
+    final opening=await restore(b);
+    final raw=jsonEncode({'name':'Map destination','type':'park','lat':33.3,'lon':44.4});
+    String key(String s){final row=DedaStage04PlaceData.decodeRecord(s);
+      return '${row['name']}|${row['lat']}|${row['lon']}';}
+    final change=DedaStage04MapPrivateData.place(initial.revision,raw,keyOf:key,toggleFavorite:true);
+    final saved=await a.backup(account:uid,original:uid,payload:change.payload,
+      expectedBase:initial.revision,isCurrent:()=>true);
+    expect(saved.status,DedaPrivateDataStatus.saved);
+    final oldPersonal=DedaPrivateDataPayload({...opening.revision.payload!.fields,
+      'personalPlaces':'[{"id":"x","name":"Home","note":"","latitude":33,"longitude":44}]'},uidScoped:true);
+    final conflict=await b.backup(account:uid,original:uid,payload:oldPersonal,
+      expectedBase:opening.revision,isCurrent:()=>true);
+    expect(conflict.status,DedaPrivateDataStatus.conflict);
+    expect(server.value.payload!.fields['favorites'],[raw]);
+    expect(server.value.payload!.fields['personalPlaces'],'[]');
+    expect(server.value.payload!.fields['contactDraft'],'preserve');
+    expect(server.value.payload!.fields['deda_language_v1'],'ar');
+    expect(DedaStage04MapPrivateData.records(server.value,'favorites'),[raw]);
+    expect(()=>DedaStage04PlaceData.fromRevision(initial.revision,key)
+      .prepare(raw,keyOf:key,favorite:true),throwsFormatException);
+  });
+  test('04/07 private map source refuses partial and corrupt records',(){
+    const absent=DedaPrivateDataRevision(0,null,null);
+    expect(DedaStage04MapPrivateData.records(absent,'favorites'),isEmpty);
+    expect(DedaStage04MapPrivateData.personal(absent),'[]');
+    DedaPrivateDataRevision revision(Map<String,Object?> fields)=>DedaPrivateDataRevision(
+      1,List.filled(48,'a').join(),DedaPrivateDataPayload(fields,uidScoped:true));
+    expect(()=>DedaStage04MapPrivateData.records(revision({'recent':<String>[]}),
+      'favorites'),throwsFormatException);
+    expect(()=>DedaStage04MapPrivateData.records(revision({'favorites':['broken']}),
+      'favorites'),throwsFormatException);
+    expect(()=>DedaStage04MapPrivateData.records(absent,'wallet'),throwsFormatException);
+    expect(()=>DedaStage04MapPrivateData.personal(revision({})),throwsFormatException);
+    for(final raw in ['{}','[{"name":"missing id"}]',
+      '[{"id":"a","name":"Home","note":"","latitude":91,"longitude":44}]',
+      '[{"id":"a","name":"Home","note":"","latitude":33,"longitude":44},'
+      '{"id":"a","name":"Duplicate","note":"","latitude":33,"longitude":44}]']){
+      expect(()=>DedaStage04MapPrivateData.validatePersonal(raw),throwsFormatException);
+    }
+    DedaStage04MapPrivateData.validatePersonal(
+      '[{"id":"a","name":"Home","note":"","latitude":33,"longitude":44}]');
+  });
+  test('04/07 map UI cannot reach device data without approved UID',()async{
+    expect(()=>DedaStage03LabStorage.captureMapIntent(),throwsStateError);
+    await expectLater(DedaStage03LabStorage.readMapPlaces('favorites'),throwsStateError);
+    await expectLater(DedaStage03LabStorage.readMapPersonalPlaces(),throwsStateError);
+  });
   test('04/06 extra rewards restore exact task/quiz keys and preserve prior-day history without summing balance',(){
     final profile=DedaStage04ProfileView.fromProtected(DedaStage03ProtectedSnapshot.decode(
       expectedUid:uid,progress:protectedProgress(),inventory:protectedInventory(),account:protectedAccount()));

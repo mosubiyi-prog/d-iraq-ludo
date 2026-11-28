@@ -930,6 +930,98 @@ class DedaStage04PlaceData {
   }
 }
 
+/// Map-originated destinations are new user selections, unlike the profile
+/// editor which can only modify an item in its verified opening snapshot.
+/// Both use exactly the same private revision and preserve unrelated fields.
+class DedaStage04MapPrivateData {
+  const DedaStage04MapPrivateData(this.payload, this.favorite);
+  final DedaPrivateDataPayload payload;
+  final bool favorite;
+
+  static Map<String,Object?> _fields(DedaPrivateDataRevision revision) {
+    revision.validate();
+    if (revision.version == 0) return <String,Object?>{
+      'favorites':<String>[], 'recent':<String>[], 'personalPlaces':'[]',
+    };
+    return revision.payload!.fields;
+  }
+
+  static List<String> records(DedaPrivateDataRevision revision, String field) {
+    if (!{'favorites','recent'}.contains(field)) {
+      throw const FormatException('map-list-field');
+    }
+    final fields = _fields(revision), raw = fields[field];
+    // Only an explicitly absent server revision initializes a fresh list.
+    if (revision.version == 0) return const <String>[];
+    if (raw is! List || !raw.every((v) => v is String) ||
+        raw.length > (field == 'favorites' ? 100 : 30)) {
+      throw const FormatException('map-list-source');
+    }
+    final ids = <String>{};
+    for (final item in raw) {
+      final row = DedaStage04PlaceData.decodeRecord(item as String);
+      final id = '${row['name']}|${(row['lat'] as num).toStringAsFixed(5)}|'
+          '${(row['lon'] as num).toStringAsFixed(5)}';
+      if (!ids.add(id)) throw const FormatException('map-list-duplicate');
+    }
+    return List<String>.unmodifiable(raw.cast<String>());
+  }
+
+  static DedaStage04MapPrivateData place(DedaPrivateDataRevision revision,
+      String raw, {required String Function(String) keyOf,
+      bool toggleFavorite = false}) {
+    DedaStage04PlaceData.decodeRecord(raw);
+    final fields = _fields(revision);
+    final favorites = List<String>.of(records(revision,'favorites'));
+    final recent = List<String>.of(records(revision,'recent'));
+    final id = keyOf(raw);
+    final present = favorites.any((item) => keyOf(item) == id);
+    if (toggleFavorite) {
+      if (present) {
+        favorites.removeWhere((item) => keyOf(item) == id);
+      } else {
+        favorites.insert(0,raw);
+        if (favorites.length > 100) favorites.removeLast();
+      }
+    } else {
+      recent.removeWhere((item) => keyOf(item) == id);
+      recent.insert(0,raw);
+      if (recent.length > 30) recent.removeLast();
+    }
+    return DedaStage04MapPrivateData(DedaPrivateDataPayload({
+      ...fields, 'favorites':favorites, 'recent':recent,
+    },uidScoped:true), toggleFavorite ? !present : present);
+  }
+
+  static String personal(DedaPrivateDataRevision revision) {
+    final fields = _fields(revision);
+    if (revision.version == 0) return '[]';
+    final raw = fields['personalPlaces'];
+    if (raw is! String) throw const FormatException('map-personal-source');
+    validatePersonal(raw);
+    return raw;
+  }
+
+  static void validatePersonal(String raw) {
+    final rows = jsonDecode(raw);
+    if (rows is! List) throw const FormatException('map-personal-source');
+    final ids = <String>{};
+    for (final row in rows) {
+      bool coordinate(Object? v,num min,num max) =>
+        v is num && v.isFinite && v >= min && v <= max;
+      if (row is! Map || row.length != 5 ||
+          !{'id','name','note','latitude','longitude'}.every(row.containsKey) ||
+          row['id'] is! String || (row['id'] as String).isEmpty ||
+          !ids.add(row['id'] as String) || row['name'] is! String ||
+          (row['name'] as String).trim().isEmpty || row['note'] is! String ||
+          !coordinate(row['latitude'],-90,90) ||
+          !coordinate(row['longitude'],-180,180)) {
+        throw const FormatException('map-personal-record');
+      }
+    }
+  }
+}
+
 class DedaStage04PlacesRead {
   DedaStage04PlacesRead._(this._profile,this._data);
   final DedaStage04ProfileRead _profile;
@@ -1074,6 +1166,75 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       _sync.backup(account: uid, original: uid, payload: payload, isCurrent: _intent());
   static Future<DedaPrivateDataResult> restore() =>
       _sync.restore(account: uid, original: uid, isCurrent: _intent());
+
+  // 04/07 shares the existing UID journal and compare-and-set protocol.
+  static const mapLabMode = bool.fromEnvironment('DEDA_STAGE04_MAP_LAB');
+  static bool Function() captureMapIntent() {
+    if (!mapLabMode) throw StateError('map-lab-disabled');
+    return _intent();
+  }
+
+  static Future<DedaPrivateDataRevision> _mapRevision(bool Function() current) async {
+    if (!current()) throw const DedaPrivateDataStale();
+    final result = await restore();
+    if (!current()) throw const DedaPrivateDataStale();
+    if (result.status != DedaPrivateDataStatus.saved &&
+        result.status != DedaPrivateDataStatus.absent) {
+      throw StateError('map-private-source-unconfirmed');
+    }
+    result.revision.validate();
+    return result.revision;
+  }
+
+  static Future<List<String>> readMapPlaces(String field) async {
+    final current = captureMapIntent();
+    final revision = await _mapRevision(current);
+    return DedaStage04MapPrivateData.records(revision, field);
+  }
+
+  static Future<bool> changeMapPlace(String raw,
+      {required String Function(String) keyOf, bool toggleFavorite = false}) async {
+    final current = captureMapIntent();
+    final revision = await _mapRevision(current);
+    final change = DedaStage04MapPrivateData.place(revision, raw,
+      keyOf: keyOf, toggleFavorite: toggleFavorite);
+    final result = await _sync.backup(account: uid, original: uid,
+      payload: change.payload, expectedBase: revision, isCurrent: current);
+    if (!current()) throw const DedaPrivateDataStale();
+    if (result.status != DedaPrivateDataStatus.saved) {
+      throw const DedaPrivateDataConflict();
+    }
+    return change.favorite;
+  }
+
+  static Future<String> readMapPersonalPlaces() async {
+    final current = captureMapIntent();
+    final revision = await _mapRevision(current);
+    return DedaStage04MapPrivateData.personal(revision);
+  }
+
+  static Future<DedaPrivateDataRevision> readMapPrivateSnapshot() =>
+      _mapRevision(captureMapIntent());
+
+  static Future<DedaPrivateDataRevision> saveMapPersonalPlaces(
+      DedaPrivateDataRevision opening, String raw,
+      bool Function() openingStillCurrent) async {
+    final current = captureMapIntent();
+    bool valid() => current() && openingStillCurrent();
+    if (!valid()) throw const DedaPrivateDataStale();
+    DedaStage04MapPrivateData.personal(opening);
+    DedaStage04MapPrivateData.validatePersonal(raw);
+    final payload = DedaPrivateDataPayload({
+      ...DedaStage04MapPrivateData._fields(opening), 'personalPlaces':raw,
+    },uidScoped:true);
+    final result = await _sync.backup(account: uid,original: uid,
+      payload:payload,expectedBase:opening,isCurrent:valid);
+    if (!valid()) throw const DedaPrivateDataStale();
+    if (result.status != DedaPrivateDataStatus.saved) {
+      throw const DedaPrivateDataConflict();
+    }
+    return result.revision;
+  }
 
   /// Server transaction reads all protected views under the same UID.
   /// No write, no partial or cached fallback if a source is unavailable.
