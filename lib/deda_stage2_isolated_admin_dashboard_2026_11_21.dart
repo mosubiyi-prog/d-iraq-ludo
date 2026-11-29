@@ -538,6 +538,7 @@ class DedaStage2IsolatedDashboardPage extends StatefulWidget {
   final String dedaPhone;
   final Map<String, dynamic> profile;
   final bool isArabic;
+  final Widget? diamondGiftPage;
 
   const DedaStage2IsolatedDashboardPage({
     super.key,
@@ -545,6 +546,7 @@ class DedaStage2IsolatedDashboardPage extends StatefulWidget {
     required this.dedaPhone,
     required this.profile,
     required this.isArabic,
+    this.diamondGiftPage,
   });
 
   @override
@@ -788,6 +790,17 @@ class _DedaStage2IsolatedDashboardPageState
           dedaPhone: widget.dedaPhone,
           isArabic: widget.isArabic,
         ),
+      );
+    }
+    final diamondGiftPage = widget.diamondGiftPage;
+    if (diamondGiftPage != null && widget.admin.canOpenScopedDiamondGifts &&
+        profile['role'] == 'general_manager') {
+      addDestination(
+        title: t('هدايا الجواهر', 'Diamond gifts'),
+        subtitle: t('محفظة المدير العام ومنح المستخدمين', 'Manager pool and user gifts'),
+        icon: Icons.diamond_outlined,
+        accentColor: const Color(0xFF6D3CC7),
+        page: diamondGiftPage,
       );
     }
     if (can('managePlaceArchives')) {

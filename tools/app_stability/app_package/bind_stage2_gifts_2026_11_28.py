@@ -98,11 +98,85 @@ def patch_backend(s):
     if s.count(STORAGE + '.leagueLabMode') != 2 or LAB_IMPORT not in s:
         raise ValueError('GIFTS_EXISTING_DIAMOND_READER_AND_CLAIM_REQUIRED')
     s = s.replace(STORAGE + '.leagueLabMode', STORAGE + '.giftsInboxLabMode')
+    s = one(s, '    final labOpening=DedaStage03LabStorage.giftsInboxLabMode',
+        '''    final adminGift = await DedaStage03LabStorage.claimAdminGift(
+        targetPublicId, giftId.trim());
+    if (adminGift != null) return adminGift;
+    final labOpening=DedaStage03LabStorage.giftsInboxLabMode''',
+        'admin-gift-original-claim-route')
     return one(s, '  static Future<int> ensureGeneralManagerDiamondGiftWallet() async {',
         '''  static Future<int> ensureGeneralManagerDiamondGiftWallet() async {
     if (DedaStage03LabStorage.adminGiftWalletLabMode) {
       return DedaStage03LabStorage.readAdminGiftWallet();
     }''', 'admin-gift-wallet-existing-reader')
+
+
+def patch_admin_page(s):
+    if 'deda_stage2_isolated_admin_identity_2026_11_21.dart' not in s:
+        raise ValueError('GIFTS_ISOLATED_ADMIN_REQUIRED')
+    s = one(s, 'profile: verifiedProfile,',
+        '''profile: verifiedProfile,
+                diamondGiftPage: DedaAdminDiamondGiftPage(
+                  isArabic: widget.isArabic,
+                  scopedAdmin: isolated,
+                  scopedPhone: widget.dedaPhone,
+                ),''', 'original-admin-diamond-gift-card-route')
+    def page(body):
+        body = one(body,
+            '  const DedaAdminDiamondGiftPage({super.key, required this.isArabic});',
+            '''  final DedaIsolatedAdminIdentity? scopedAdmin;
+  final String scopedPhone;
+  const DedaAdminDiamondGiftPage({
+    super.key, required this.isArabic, this.scopedAdmin, this.scopedPhone = '',
+  });
+
+  Future<int> readGiftWallet() => scopedAdmin?.readScopedDiamondGiftWallet(scopedPhone)
+      ?? DedaBackend.ensureGeneralManagerDiamondGiftWallet();
+
+  Future<Map<String, dynamic>?> findGiftTarget(String raw) =>
+      scopedAdmin?.readScopedDiamondGiftTarget(scopedPhone, raw)
+      ?? DedaQa32AdminGiftRecipientAliasBridge.verifiedTarget(raw);
+
+  Future<Map<String, dynamic>> sendDiamondGift({
+    required String targetPublicId, required int amount, required String reason,
+    required String? requestId,
+  }) => scopedAdmin?.sendScopedDiamondGift(scopedPhone, requestId!, targetPublicId, amount, reason)
+      ?? DedaBackend.grantDiamondGift(
+        targetPublicId: targetPublicId, amount: amount, reason: reason,
+      );''', 'original-admin-gift-constructor')
+        return body
+    s = member(s, 'class DedaAdminDiamondGiftPage ', page)
+    def state(body):
+        for old, new in (
+            ('DedaBackend.ensureGeneralManagerDiamondGiftWallet()', 'widget.readGiftWallet()'),
+            ('DedaQa32AdminGiftRecipientAliasBridge.verifiedTarget(raw)', 'widget.findGiftTarget(raw)'),
+            ('DedaBackend.grantDiamondGift(', 'widget.sendDiamondGift('),
+            ('stream: DedaBackend.watchCurrentAdminDiamondGifts(),',
+                'stream: _scopedHistory ?? DedaBackend.watchCurrentAdminDiamondGifts(),'),
+            ('  int? _adminBalance;',
+                '''  late final _scopedHistory = widget.scopedAdmin?.watchScopedDiamondGifts(widget.scopedPhone);
+  (String, int, String)? _giftRequest;
+  String? _giftRequestId;
+  int? _adminBalance;'''),
+            ('  Future<void> _grant() async {',
+                '  Future<void> _grant() async {\n    if (_sending) return;'),
+            ('if (!confirmed || !dedaSectionCurrent) return;',
+                '''if (!confirmed || !dedaSectionCurrent || _sending) return;
+    final request = (target['publicId'].toString(), amount, reason);
+    if (_giftRequest != request && widget.scopedAdmin != null) {
+      _giftRequest = request;
+      _giftRequestId = widget.scopedAdmin!.newScopedDiamondGiftId();
+    }'''),
+            ('        reason: reason,\n',
+                '        reason: reason,\n        requestId: _giftRequestId,\n'),
+            ("        _adminBalance = (result['adminBalance'] as num?)?.toInt() ?? 0;",
+                '''        _adminBalance = (result['adminBalance'] as num?)?.toInt() ?? 0;
+        _giftRequest = null;
+        _giftRequestId = null;'''),
+        ):
+            body = one(body, old, new, 'original-admin-gift-state')
+        return body
+    return member(s, 'class _DedaAdminDiamondGiftPageState ', state)
 
 
 def patch_identifier_service(s):
@@ -222,6 +296,7 @@ def bind(project):
     transforms = {
         'main.dart': patch_main,
         'deda_backend.dart': patch_backend,
+        'admin_pages.dart': patch_admin_page,
         'deda_stage74_id_gift_service.dart': patch_identifier_service,
         'deda_stage75_unread_gift_badge.dart': patch_badge,
     }

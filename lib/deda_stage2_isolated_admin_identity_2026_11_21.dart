@@ -15,7 +15,8 @@ import 'deda_backend.dart';
 import 'deda_auth_session_runtime.dart';
 import 'deda_stage02_lab_single_uid_2026_11_25.dart';
 import 'deda_stage03_lab_uid_storage_2026_11_25.dart' show
-    DedaStage03ProtectedSnapshot, DedaStage04ProfileView, DedaStage04LeagueRead;
+    DedaStage03LabStorage, DedaStage03ProtectedSnapshot, DedaStage04ProfileView,
+    DedaStage04LeagueRead;
 import 'deda_admin_league_winners_prizes.dart'
     show DedaWeeklyPrizeProjection;
 import 'deda_admin_league_live_data.dart';
@@ -6302,6 +6303,58 @@ class DedaIsolatedAdminIdentity {
           revision:expectedRevision+1,action:'social_task_cancelled');
     });
     await _tasksRecheck(dedaPhone,actor);
+  }
+
+  bool get canOpenScopedDiamondGifts =>
+      _labOwnerSnapshot != null && DedaStage03LabStorage.giftsLabMode;
+
+  Future<Map<String,dynamic>> _scopedGiftManager(String dedaPhone) async {
+    if (!canOpenScopedDiamondGifts || !_labOwnerCurrent()) {
+      throw StateError('admin-gift-lab-held');
+    }
+    final manager=await readVerifiedAdminProfile(dedaPhone:dedaPhone);
+    if (manager['role']!='general_manager' || !_labOwnerCurrent() ||
+        !_labAdminMatches(manager['uid'] as String)) {
+      throw StateError('admin-gift-manager-required');
+    }
+    return manager;
+  }
+
+  Future<int> readScopedDiamondGiftWallet(String phone) async {
+    await _scopedGiftManager(phone);
+    final balance=await DedaStage03LabStorage.readAdminGiftWallet();
+    await _scopedGiftManager(phone);
+    return balance;
+  }
+
+  Future<Map<String,dynamic>?> readScopedDiamondGiftTarget(String phone,String raw) async {
+    await _scopedGiftManager(phone);
+    final opening=await DedaStage03LabStorage.openGiftsInbox();
+    final profile=opening.requireCurrent();
+    if (raw.trim().toUpperCase()!=profile.originalId) return null;
+    return {'publicId':profile.originalId,'displayName':profile.displayName};
+  }
+
+  String newScopedDiamondGiftId() => _firestore.collection('deda_diamond_gifts').doc().id;
+
+  Future<Map<String,dynamic>> sendScopedDiamondGift(
+      String phone,String giftId,String targetPublicId,int amount,String reason) async {
+    final manager=await _scopedGiftManager(phone);
+    return DedaStage03LabStorage.issueAdminGift(db:_firestore,giftId:giftId,targetPublicId:targetPublicId,
+      adminName:manager['displayName'] as String,amount:amount,reason:reason.trim());
+  }
+
+  Stream<List<Map<String,dynamic>>> watchScopedDiamondGifts(String phone) async* {
+    final manager=await _scopedGiftManager(phone);
+    final uid=manager['uid'] as String;
+    final opening=await DedaStage03LabStorage.openGiftsInbox();
+    final profile=opening.requireCurrent();
+    await for (final rows in DedaStage03LabStorage.watchLeagueGiftCandidate(profile.originalId)) {
+      await _scopedGiftManager(phone);
+      opening.requireCurrent();
+      yield rows.where((row)=>row['sourceType']=='admin' && row['adminUid']==uid)
+          .toList(growable:false);
+    }
   }
 
   // One protected secondary-admin identity; never uses public Firestore.

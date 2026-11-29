@@ -1177,6 +1177,9 @@ service cloud.firestore {
     }
 
     match /admin_audit/{id} {
+      allow create: if request.resource.data.action == 'diamond_gift_created' &&
+        mapOwner() && !exists(labAdminGiftPath(id)) &&
+        labAdminGiftAudit(request.resource.data,getAfter(labAdminGiftPath(id)).data);
       allow create: if id.matches('^[A-Za-z0-9]{20}$') && request.resource.data.action == 'admin_display_name_updated' &&
         adminNameAuditCreate(id,request.resource.data);
       allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
@@ -1263,7 +1266,15 @@ service cloud.firestore {
       // Sources and history remain denied by the default rule.
       match /inventory/current {
         allow get: if owner(uid);
-        allow list, create, update, delete: if false;
+        allow update: if owner(uid) && labAdminGiftInventory(uid,resource.data,request.resource.data);
+        allow list, create, delete: if false;
+      }
+      match /inventorySources/current {
+        allow update: if owner(uid) && labAdminGiftInventoryMirror(uid,request.resource.data);
+      }
+      match /inventoryHistory/{revision} {
+        allow create: if owner(uid) && revision == string(request.resource.data.revision) &&
+          labAdminGiftInventoryMirror(uid,request.resource.data);
       }
       // UNPUBLISHED candidate: same owner-only account snapshot.
       // No client can produce this snapshot, its sources or its history.
@@ -1681,11 +1692,137 @@ service cloud.firestore {
     }
     match /deda_admin_diamond_wallets/{uid} {
       allow get: if labAdmin() && uid == request.auth.uid && resource.data.adminUid == uid;
-      allow list, write: if false;
+      allow update: if labAdmin() && uid == request.auth.uid &&
+        labAdminGiftDebit(uid,resource.data,request.resource.data);
+      allow list, create, delete: if false;
     }
     match /deda_diamond_gifts/{id} {
       allow get, list: if labHadayaOwner(resource.data);
-      allow write: if false;
+      allow get: if labAdmin() && id.matches('^[A-Za-z0-9]{20}$') &&
+        !exists(labAdminGiftPath(id));
+      allow create: if labAdmin() && labAdminGiftIssue(id,request.resource.data);
+      allow update: if labHadayaOwner(resource.data) &&
+        labAdminGiftClaim(id,resource.data,request.resource.data);
+      allow delete: if false;
+    }
+    match /deda_diamond_gift_balances/{id} {
+      allow get: if mapOwner() && id == labLeagueOriginalId() &&
+        (!exists(labAdminGiftBalancePath(id)) ||
+          (resource.data.publicId == id && resource.data.lastClaimGiftId is string &&
+          get(labAdminGiftPath(resource.data.lastClaimGiftId)).data.targetPublicId == id &&
+          get(labAdminGiftPath(resource.data.lastClaimGiftId)).data.status == 'received'));
+      allow create, update: if mapOwner() && id == labLeagueOriginalId() &&
+        labAdminGiftCredit(id,request.resource.data);
+      allow list, delete: if false;
+    }
+    match /deda_gm_personal_diamond_wallets/{uid} {
+      allow get: if owner(uid) &&
+        (!exists(/databases/$(database)/documents/deda_gm_personal_diamond_wallets/$(uid)) ||
+          (labAdmin() && resource.data.accountKey == uid));
+      allow list, write: if false;
+    }
+    function labAdminGiftPath(id) {
+      return /databases/$(database)/documents/deda_diamond_gifts/$(id);
+    }
+    function labAdminWalletPath(uid) {
+      return /databases/$(database)/documents/deda_admin_diamond_wallets/$(uid);
+    }
+    function labAdminGiftBalancePath(id) {
+      return /databases/$(database)/documents/deda_diamond_gift_balances/$(id);
+    }
+    function labAdminGiftInventoryPath(uid, collection, id) {
+      return /databases/$(database)/documents/deda_lab_uid_authority/$(uid)/$(collection)/$(id);
+    }
+    function labAdminGiftInventoryMirror(uid,d) {
+      let v = labAdminGiftInventoryPath(uid,'inventory','current');
+      return getAfter(v).data == d && get(v).data.revision + 1 == d.revision;
+    }
+    function labAdminGiftTime(t) {
+      return t is timestamp && t >= request.time - duration.value(2,'m') &&
+        t <= request.time + duration.value(2,'m');
+    }
+    function labAdminGiftRow(id,d) {
+      return {'giftId':id,'uid':mapUid(),'sourceType':'admin','weekId':null,
+        'amount':d.amount,'status':d.status,'createdMs':d.createdAt.toMillis(),
+        'receivedMs':d.status == 'received' ? d.claimedAt.toMillis() : null};
+    }
+    function labAdminGiftInventory(uid,b,d) {
+      let s = labAdminGiftInventoryPath(uid,'inventorySources','current');
+      let h = labAdminGiftInventoryPath(uid,'inventoryHistory',string(d.revision));
+      let tail = d.diamondGifts[d.diamondGifts.size()-1];
+      let p = labAdminGiftPath(tail.giftId);
+      let g = getAfter(p).data;
+      return d.diff(b).affectedKeys().hasOnly(['revision','diamondGifts']) &&
+        d.revision == b.revision + 1 && d.diamondGifts.size() <= 200 &&
+        d.diamondGifts.toSet().size() == d.diamondGifts.size() &&
+        get(s).data == b && getAfter(s).data == d && !exists(h) && getAfter(h).data == d &&
+        g.sourceType == 'admin' && g.giftId == tail.giftId && tail == labAdminGiftRow(tail.giftId,g) &&
+        (!exists(p)
+          ? g.status == 'pending' && d.diamondGifts.size() == b.diamondGifts.size() + 1 &&
+            d.diamondGifts.hasAll(b.diamondGifts)
+          : g.status == 'received' && get(p).data.status == 'pending' &&
+            b.diamondGifts.hasAll([labAdminGiftRow(tail.giftId,get(p).data)]) &&
+            d.diamondGifts.size() == b.diamondGifts.size() &&
+            d.diamondGifts.hasAll(b.diamondGifts.removeAll([labAdminGiftRow(tail.giftId,get(p).data)])));
+    }
+    function labAdminGiftProjected(g) {
+      let v = labAdminGiftInventoryPath(mapUid(),'inventory','current');
+      let d = getAfter(v).data;
+      return d.revision == get(v).data.revision + 1 &&
+        d.diamondGifts[d.diamondGifts.size()-1] == labAdminGiftRow(g.giftId,g);
+    }
+    function labAdminGiftDebit(uid,b,d) {
+      let p = labAdminGiftPath(d.lastGiftId);
+      return d.diff(b).affectedKeys().hasOnly(['balance','lastGiftId','updatedAt']) &&
+        b.adminUid == uid && b.initialBalance in [1000000,100000000] &&
+        b.balance is int && b.balance <= b.initialBalance && d.balance is int &&
+        d.balance >= 0 && d.balance < b.balance && d.updatedAt == request.time &&
+        !exists(p) && getAfter(p).data.adminUid == uid &&
+        getAfter(p).data.amount == b.balance - d.balance;
+    }
+    function labAdminGiftIssue(id,d) {
+      let w = labAdminWalletPath(mapUid());
+      let a = supportAuditPath(id);
+      return id.matches('^[A-Za-z0-9]{20}$') && d.keys().hasOnly([
+        'giftId','sourceType','adminUid','adminName','senderLabel','targetPublicId',
+        'targetName','amount','reason','status','createdAt']) &&
+        d.giftId == id && d.sourceType == 'admin' && d.adminUid == mapUid() &&
+        d.adminName == labAdminDoc().displayName && d.senderLabel == 'إدارة DEDA' &&
+        labHadayaOwner(d) && d.targetName is string && d.targetName.size() <= 120 &&
+        d.reason is string && d.reason.size() > 0 && d.reason.size() <= 220 &&
+        d.status == 'pending' && d.amount is int && d.amount > 0 && d.amount <= 1000000 &&
+        labAdminGiftTime(d.createdAt) && getAfter(w).data.lastGiftId == id &&
+        get(w).data.balance - getAfter(w).data.balance == d.amount && labAdminGiftProjected(d) &&
+        !exists(a) && labAdminGiftAudit(getAfter(a).data,d);
+    }
+    function labAdminGiftAudit(a,g) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole',
+        'sourceCollection','sourceId','amount','createdAt']) &&
+        a.action == 'diamond_gift_created' && a.adminUid == mapUid() &&
+        a.adminName == g.adminName && a.adminRole == 'general_manager' &&
+        a.sourceCollection == 'deda_diamond_gifts' && a.sourceId == g.giftId &&
+        a.amount == g.amount && a.createdAt == request.time;
+    }
+    function labAdminGiftClaim(id,b,d) {
+      let p = labAdminGiftBalancePath(b.targetPublicId);
+      return b.sourceType == 'admin' && b.adminUid == mapUid() && b.giftId == id &&
+        b.status == 'pending' && d.status == 'received' &&
+        d.diff(b).affectedKeys().hasOnly(['status','claimedAt']) &&
+        labAdminGiftTime(d.claimedAt) && d.claimedAt >= b.createdAt &&
+        getAfter(p).data.lastClaimGiftId == id &&
+        getAfter(p).data.balance == (exists(p) ? get(p).data.balance : 0) + b.amount &&
+        labAdminGiftProjected(d);
+    }
+    function labAdminGiftCredit(id,d) {
+      let p = labAdminGiftPath(d.lastClaimGiftId);
+      let w = labAdminGiftBalancePath(id);
+      return d.publicId == id && d.balance is int && d.balance > 0 && d.updatedAt == request.time &&
+        (exists(w) ? d.diff(get(w).data).affectedKeys().hasOnly(['balance','lastClaimGiftId','updatedAt'])
+          : d.keys().hasOnly(['publicId','balance','lastClaimGiftId','updatedAt','createdAt']) &&
+            d.createdAt == request.time) &&
+        get(p).data.targetPublicId == id && get(p).data.sourceType == 'admin' &&
+        get(p).data.status == 'pending' && getAfter(p).data.status == 'received' &&
+        d.balance == (exists(w) ? get(w).data.balance : 0) + get(p).data.amount;
     }
 
     match /{document=**} { allow read, write: if false; }

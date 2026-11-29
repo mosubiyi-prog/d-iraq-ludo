@@ -1758,6 +1758,11 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     final wallet = await db.collection('deda_admin_diamond_wallets').doc(uid)
         .get(const GetOptions(source: Source.server));
     opening.requireCurrent();
+    return _adminGiftWalletBalance(wallet, uid);
+  }
+
+  static int _adminGiftWalletBalance(
+      DocumentSnapshot<Map<String,dynamic>> wallet, String uid) {
     final data = wallet.data();
     final initial = data?['initialBalance'], balance = data?['balance'];
     if (wallet.metadata.isFromCache || wallet.metadata.hasPendingWrites ||
@@ -1767,6 +1772,124 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       throw StateError('admin-gift-wallet-server-proof-failed');
     }
     return balance;
+  }
+
+  static Map<String,dynamic> _adminGiftRow(Map<String,dynamic> gift, String uid) => {
+    'giftId':gift['giftId'], 'uid':uid, 'sourceType':'admin', 'weekId':null,
+    'amount':gift['amount'], 'status':gift['status'],
+    'createdMs':(gift['createdAt'] as Timestamp).millisecondsSinceEpoch,
+    'receivedMs':(gift['claimedAt'] as Timestamp?)?.millisecondsSinceEpoch,
+  };
+
+  static void _writeAdminGiftInventory(Transaction tx, FirebaseFirestore db,
+      DedaStage04ProfileView profile, Map<String,dynamic> gift) {
+    final root='deda_lab_uid_authority/${profile.uid}';
+    final revision=profile.inventoryRevision+1;
+    final next=<String,dynamic>{
+      ...profile._source.inventory, 'revision':revision,
+      'diamondGifts':[
+        ...profile.diamondGiftRecords.where((row) =>
+            (row as Map)['giftId']!=gift['giftId']),
+        _adminGiftRow(gift,profile.uid),
+      ],
+    };
+    tx.update(db.doc('$root/inventory/current'),next);
+    tx.update(db.doc('$root/inventorySources/current'),next);
+    tx.set(db.doc('$root/inventoryHistory/$revision'),next);
+  }
+
+  /// One synthetic UID. The existing wallet, receipt, audit and inventory
+  /// are committed together by the unpublished candidate rules.
+  static Future<Map<String,dynamic>> issueAdminGift({
+    required FirebaseFirestore db,
+    required String giftId, required String targetPublicId, required String adminName,
+    required int amount, required String reason,
+  }) async {
+    if (!adminGiftWalletLabMode || !giftsLabMode || !giftsClaimCandidateEnabled || amount<1 ||
+        amount>1000000 || reason.isEmpty || reason.length>220 ||
+        !RegExp(r'^[A-Za-z0-9]{20}$').hasMatch(giftId)) {
+      throw StateError('admin-gift-issue-held');
+    }
+    final opening=await openGiftsInbox(targetPublicId);
+    final profile=opening.requireCurrent();
+    DedaStage02LabSingleUid.requireLab(Firebase.app());
+    if (db.app.name!=DedaStage02LabSingleUid.adminAppName) {
+      throw StateError('admin-gift-isolated-session-required');
+    }
+    final wallet=db.collection('deda_admin_diamond_wallets').doc(profile.uid);
+    final ref=db.collection('deda_diamond_gifts').doc(giftId);
+    final result=await db.runTransaction((tx) async {
+      final current=await readGiftInventoryInTransaction(tx,db,opening);
+      final existing=await tx.get(ref);
+      final before=_adminGiftWalletBalance(await tx.get(wallet),profile.uid);
+      if (existing.exists) {
+        final prior=verifyAdminDiamondGift(current,giftId,existing.data()!);
+        if (prior['adminUid']!=profile.uid || prior['amount']!=amount ||
+            prior['reason']!=reason) throw StateError('admin-gift-request-conflict');
+        return {...prior,'adminBalance':before};
+      }
+      if (before<amount) throw StateError('admin-gift-insufficient');
+      final gift=<String,dynamic>{
+        'giftId':ref.id, 'sourceType':'admin', 'adminUid':profile.uid,
+        'adminName':adminName, 'senderLabel':'إدارة DEDA',
+        'targetPublicId':targetPublicId, 'targetName':current.displayName,
+        'amount':amount, 'reason':reason, 'status':'pending',
+        'createdAt':Timestamp.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch),
+      };
+      opening.requireCurrent();
+      tx.update(wallet,{'balance':before-amount,'lastGiftId':ref.id,
+        'updatedAt':FieldValue.serverTimestamp()});
+      tx.set(ref,gift);
+      tx.set(db.collection('admin_audit').doc(ref.id),{
+        'action':'diamond_gift_created','adminUid':profile.uid,'adminName':adminName,
+        'adminRole':'general_manager','sourceCollection':'deda_diamond_gifts',
+        'sourceId':ref.id,'amount':amount,'createdAt':FieldValue.serverTimestamp(),
+      });
+      _writeAdminGiftInventory(tx,db,current,gift);
+      return {...gift,'adminBalance':before-amount};
+    });
+    opening.requireCurrent();
+    return result;
+  }
+
+  /// The original Hadaya button uses this exact admin receipt path.
+  /// Weekly gifts keep their existing verified claim path.
+  static Future<Map<String,dynamic>?> claimAdminGift(
+      String originalId,String giftId) async {
+    if (!adminGiftWalletLabMode || !giftsLabMode ||
+        !RegExp(r'^[A-Za-z0-9]{20}$').hasMatch(giftId)) return null;
+    final opening=await openGiftsInbox(originalId);
+    final profile=opening.requireCurrent();
+    if (!profile.diamondGiftRecords.any((row) =>
+        row is Map && row['sourceType']=='admin' && row['giftId']==giftId)) return null;
+    if (!giftsClaimCandidateEnabled) throw StateError('gift-claim-held');
+    final db=FirebaseFirestore.instanceFor(app:Firebase.app());
+    final ref=db.collection('deda_diamond_gifts').doc(giftId);
+    final balance=db.collection('deda_diamond_gift_balances').doc(originalId);
+    final result=await db.runTransaction((tx) async {
+      final current=await readGiftInventoryInTransaction(tx,db,opening);
+      final snap=await tx.get(ref), balanceSnap=await tx.get(balance);
+      final gift=verifyAdminDiamondGift(current,giftId,snap.data()??{});
+      if (gift['status']!='pending') throw StateError('gift-already-claimed');
+      final previous=balanceSnap.exists ? balanceSnap.data()?['balance'] : 0;
+      if (previous is! int || previous<0) throw StateError('gift-balance-unverified');
+      final amount=gift['amount'] as int;
+      final claimed=<String,dynamic>{...gift,'status':'received',
+        'claimedAt':Timestamp.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch)};
+      opening.requireCurrent();
+      tx.update(ref,{'status':claimed['status'],'claimedAt':claimed['claimedAt']});
+      final update={'balance':previous+amount,'lastClaimGiftId':giftId,
+        'updatedAt':FieldValue.serverTimestamp()};
+      if (balanceSnap.exists) {
+        tx.update(balance,update);
+      } else {
+        tx.set(balance,{...update,'publicId':originalId,'createdAt':FieldValue.serverTimestamp()});
+      }
+      _writeAdminGiftInventory(tx,db,current,claimed);
+      return {'giftId':giftId,'amount':amount,'balance':previous+amount,'status':'received'};
+    });
+    opening.requireCurrent();
+    return result;
   }
 
   static Future<DedaStage04ProfileRead> openGiftsInbox([String? originalId]) async {

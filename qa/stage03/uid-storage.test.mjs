@@ -1076,6 +1076,76 @@ test('04/12 admin wallet readback is bound to the live manager role and exact UI
   await assertFails(getDoc(doc(db, path)));
 });
 
+test('04/12 same UID issues and claims the original admin gift atomically with both inventories and audit', async () => {
+  const db = client(), recipient = client(), id = auditId, amount = 30;
+  const root = 'deda_lab_uid_authority/' + uid;
+  const wallet = 'deda_admin_diamond_wallets/' + uid;
+  const gift = 'deda_diamond_gifts/' + id;
+  const balance = 'deda_diamond_gift_balances/' + labLeagueId;
+  const personal = 'deda_gm_personal_diamond_wallets/' + uid;
+  const audit = 'admin_audit/' + id;
+  const createdAt = Timestamp.now(), initialBalance = 100000000;
+  const card = {giftId:id,sourceType:'admin',adminUid:uid,adminName,
+    senderLabel:'إدارة DEDA',targetPublicId:labLeagueId,targetName:'Synthetic QA',
+    amount,reason:'Synthetic QA gift',status:'pending',createdAt};
+  const pending = {giftId:id,uid,sourceType:'admin',weekId:null,amount,
+    status:'pending',createdMs:createdAt.toMillis(),receivedMs:null};
+  const inventory = {format:1,uid,complete:true,revision:1,frames:[],idGifts:[],diamondGifts:[]};
+  const view = root+'/inventory/current', source = root+'/inventorySources/current';
+  await seed({
+    [leagueAccountPath]:{uid,complete:true,profile:{originalId:labLeagueId}},
+    [wallet]:{adminUid:uid,initialBalance,balance:initialBalance},
+    [personal]:{accountKey:uid,balance:1000000},
+    [view]:inventory,[source]:inventory,[root+'/inventoryHistory/1']:inventory,
+  });
+  const writeInventory = (batch, actor, revision, row, mirror = true) => {
+    const next = {...inventory,revision,diamondGifts:[row]};
+    batch.update(doc(actor,view),next);
+    if (mirror) batch.update(doc(actor,source),next);
+    batch.set(doc(actor,root+'/inventoryHistory/'+revision),next);
+  };
+  const issue = ({debit=amount, withAudit=true, mirror=true, row=pending}={}) => {
+    const batch = writeBatch(db);
+    batch.update(doc(db,wallet),{balance:initialBalance-debit,lastGiftId:id,updatedAt:serverTimestamp()});
+    batch.set(doc(db,gift),card);
+    if (withAudit) batch.set(doc(db,audit),{action:'diamond_gift_created',adminUid:uid,adminName,
+      adminRole:'general_manager',sourceCollection:'deda_diamond_gifts',
+      sourceId:id,amount,createdAt:serverTimestamp()});
+    writeInventory(batch,db,2,row,mirror);
+    return batch.commit();
+  };
+  await assertFails(issue());
+  await provisionAdmin();
+  await assertFails(issue({debit:amount-1}));
+  await assertFails(issue({withAudit:false}));
+  await assertFails(issue({mirror:false}));
+  await assertFails(issue({row:{...pending,amount:amount+1}}));
+  await assertSucceeds(issue());
+  await assertFails(issue());
+  assert.equal((await assertSucceeds(getDoc(doc(db,wallet)))).data().balance,initialBalance-amount);
+  assert.equal((await assertSucceeds(getDoc(doc(recipient,gift)))).data().status,'pending');
+  assert.equal((await assertSucceeds(getDoc(doc(recipient,balance)))).exists(),false);
+  const claimedAt = Timestamp.now();
+  const received = {...pending,status:'received',receivedMs:claimedAt.toMillis()};
+  const claim = (credit = amount) => {
+    const batch = writeBatch(recipient);
+    batch.update(doc(recipient,gift),{status:'received',claimedAt});
+    batch.set(doc(recipient,balance),{publicId:labLeagueId,balance:credit,lastClaimGiftId:id,
+      createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    writeInventory(batch,recipient,3,received);
+    return batch.commit();
+  };
+  await assertFails(claim(amount+1));
+  await assertSucceeds(claim());
+  await assertFails(claim());
+  assert.equal((await assertSucceeds(getDoc(doc(recipient,balance)))).data().balance,amount);
+  assert.equal((await assertSucceeds(getDoc(doc(recipient,personal)))).data().balance,1000000);
+  assert.equal((await assertSucceeds(getDoc(doc(db,wallet)))).data().balance,initialBalance-amount);
+  await assertFails(updateDoc(doc(recipient,personal),{balance:1000030}));
+  assert.deepEqual((await assertSucceeds(getDoc(doc(client(),view)))).data().diamondGifts,[received]);
+  await assertFails(getDoc(doc(client('foreign'),balance)));
+});
+
 test('04/12 league pause requires its original immutable audit and a current GM grant', async () => {
   const db = client();
   const week = leagueTestWeek();
