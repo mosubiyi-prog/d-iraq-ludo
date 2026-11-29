@@ -389,3 +389,16 @@ for(const c of ['place_requests','published_places']){
     assert.equal((await getDoc(doc(db,c,id))).data().placeName,'New live record');
   });
 }
+
+
+test('04/12 archived pending request releases stale lock without allowing duplicate restore',async()=>{
+  await mapSeed();await provisionAdmin();const db=client(),id='pending-to-archive';
+  await assertSucceeds(commitRequest(db,id,request()));
+  const original=(await getDoc(doc(db,'place_requests',id))).data();
+  await assertSucceeds(archiveBatch(db,'place_requests',id,original));
+  const archived=(await getDoc(doc(db,'admin_trash_place_requests',id))).data();
+  await assertSucceeds(commitRequest(client(),'new-pending',request()));
+  await assertFails(archiveBatch(db,'place_requests',id,archived,{restore:true,aid:'Ybcdefghijklmnopqrst'}));
+  assert.equal((await getDoc(doc(db,'place_requests','new-pending'))).data().status,'pending');
+  assert.equal((await getDoc(doc(db,'admin_trash_place_requests',id))).exists(),true);
+});

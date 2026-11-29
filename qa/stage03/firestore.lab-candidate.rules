@@ -251,7 +251,9 @@ service cloud.firestore {
           'published','hiddenByManager','hiddenAt','hiddenByUid','hiddenByName'])) &&
         (c == 'published_places' ? (s.published == true && !s.keys().hasAny([
           'hiddenByManager','hiddenAt','hiddenByUid','hiddenByName'])) :
-          s.diff(t).affectedKeys().hasOnly(archiveMeta().concat(['updatedAt']))) &&
+          (s.diff(t).affectedKeys().hasOnly(archiveMeta().concat(['updatedAt'])) &&
+           (!(s.status in ['pending','reviewing']) || lockAvailable() ||
+            get(/databases/$(database)/documents/place_request_locks/$(request.auth.uid)).data.requestId == id))) &&
         archiveReceipt(s,c,id,true);
     }
     function archiveAuditCreate(id,a) {
@@ -414,7 +416,9 @@ service cloud.firestore {
     }
     function lockAvailable() {
       let path = /databases/$(database)/documents/place_request_locks/$(mapUid());
-      return !exists(path) || !(get(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)).data.status in ['pending','reviewing']);
+      return !exists(path) ||
+        !exists(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)) ||
+        !(get(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)).data.status in ['pending','reviewing']);
     }
     match /place_request_locks/{uid} {
       allow get: if mapOwner() && uid == mapUid();
