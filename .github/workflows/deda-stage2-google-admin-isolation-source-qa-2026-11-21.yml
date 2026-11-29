@@ -320,6 +320,11 @@ jobs:
           python3 tools/app_stability/app_package/bind_stable_single_session_stage1_2026_11_21.py "$project" --verify-only
           python3 tools/app_stability/app_package/bind_stage2_google_admin_isolation_2026_11_21.py "$project"
           python3 tools/app_stability/app_package/bind_stage2_google_admin_isolation_2026_11_21.py "$project" --verify-only
+          # Admin 04/12 imports the existing UID guardian. Install the exact
+          # repository dependency before the read-only inventory, not after it.
+          test ! -e "$project/lib/deda_stage02_lab_single_uid_2026_11_25.dart"
+          cp "$GITHUB_WORKSPACE/lib/deda_stage02_lab_single_uid_2026_11_25.dart" "$project/lib/deda_stage02_lab_single_uid_2026_11_25.dart"
+          cmp "$GITHUB_WORKSPACE/lib/deda_stage02_lab_single_uid_2026_11_25.dart" "$project/lib/deda_stage02_lab_single_uid_2026_11_25.dart"
           python3 tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py "$project"
           python3 tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py "$project" --verify-only
           python3 tools/app_stability/app_package/bind_stage2_friends_2026_11_24.py "$project"
@@ -385,8 +390,8 @@ jobs:
           }
           sudo -n unshare --net -- bash -c 'ip link set lo up; test "$(ip -o link show | wc -l)" -eq 1; test -z "$(ip route show default)"; test -z "$(ip -6 route show default)"'
           echo 'STAGE01_OFFLINE_NETWORK_NAMESPACE_VERIFIED_NO_EXTERNAL_ROUTE'
-          test ! -e lib/deda_stage02_lab_single_uid_2026_11_25.dart
-          cp "$GITHUB_WORKSPACE/lib/deda_stage02_lab_single_uid_2026_11_25.dart" lib/deda_stage02_lab_single_uid_2026_11_25.dart
+          # Already assembled before inventory. Reject any drift; never overwrite it.
+          cmp "$GITHUB_WORKSPACE/lib/deda_stage02_lab_single_uid_2026_11_25.dart" lib/deda_stage02_lab_single_uid_2026_11_25.dart
           cp "$GITHUB_WORKSPACE/test/deda_stage02_lab_single_uid_2026_11_25_test.dart" test/deda_stage02_lab_single_uid_2026_11_25_test.dart
           flutter test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true test/deda_stage02_lab_single_uid_2026_11_25_test.dart
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_stage02_lab_single_uid_2026_11_25.dart
