@@ -860,4 +860,8 @@ test('04/12 task controls deny revoked role, foreign ownership, arbitrary slot a
   await assertFails(saveTaskDraft(db,'arbitrary_slot'));
   await provisionAdmin({...adminRole(),active:false});await assertFails(saveTaskDraft(db,'open_map'));await provisionAdmin();
   await assertFails(setDoc(doc(db,'admin_audit',taskAid('admin_task_drafts','daily_slot_open_map',99)),taskAudit('admin_task_drafts','daily_slot_open_map',99,'task_draft_updated',{after:taskEditable('open_map')})));
+  const ref=doc(db,'admin_task_drafts','daily_slot_open_map'),owned=(await getDoc(ref)).data();
+  await seed({'admin_task_drafts/daily_slot_open_map':{...owned,createdByUid:'foreign'}});
+  await assertFails(getDoc(ref));
+  await assertFails(updateDoc(ref,{revision:2,updatedByUid:uid,updatedAt:serverTimestamp()}));
 });
