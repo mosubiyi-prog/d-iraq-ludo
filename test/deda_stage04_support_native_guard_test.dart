@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:d_iraq_ludo/main.dart';
 import 'package:d_iraq_ludo/deda_stage04_support_lifetime_2026_11_29.dart';
 import 'package:d_iraq_ludo/deda_stage03_lab_uid_storage_2026_11_25.dart';
-import 'package:d_iraq_ludo/deda_private_data_sync.dart';
+// Match the existing fixture's library URI so Io implements the same type.
+import '../lib/deda_private_data_sync.dart';
 import 'deda_private_data_sync_test.dart' as fixture;
 
 void main() {
