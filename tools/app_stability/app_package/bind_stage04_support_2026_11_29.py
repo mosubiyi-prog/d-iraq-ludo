@@ -37,20 +37,31 @@ def patch_main(source):
     part=one(body[a1:z1],'      try {\n        await ',
       '      if(!DedaStage03LabStorage.supportLabMode) try {\n        await ',
       'support-no-legacy-profile-sync')
-    part=one(part,'builder: (sheetContext) => SafeArea(',
+    # Locate the exact original SafeArea expression, not the whitespace or
+    # closing punctuation of the outer modal/section/await wrappers.
+    from bind_stage2_home_2026_11_24 import tokens,pairs
+    anchor='builder: (sheetContext) => SafeArea('
+    if part.count(anchor)!=1:
+        raise ValueError('SUPPORT_HISTORY_BUILDER_ANCHOR')
+    opening=part.index(anchor)+len(anchor)-1
+    ts=tokens(part+'}'); match=pairs(ts)
+    starts=[i for i,(word,start,end) in enumerate(ts)
+            if word=='(' and start==opening]
+    if len(starts)!=1 or starts[0] not in match:
+        raise ValueError('SUPPORT_HISTORY_BUILDER_UNBALANCED')
+    closing=ts[match[starts[0]]][2]
+    part=part[:closing]+')'+part[closing:]
+    part=one(part,anchor,
       'builder: (sheetContext) => supportPrivateView((sheetContext) => SafeArea(',
       'support-history-lifetime')
-    # Only close the added wrapper at the end of this original modal.
-    part=one(part,'        ),\n      );','        )),\n      );','support-history-close')
+    pairs(tokens(part+'}'))
     body=body[:a1]+part+body[z1:]
     # Keep the success confirmation if only post-send draft cleanup fails.
     # The ticket has already been acknowledged; never report it as unsent.
-    clear='await '
     a1,z1,_,_=body_range(body,'_prepareMessage')
     part=body[a1:z1]
     # Await wrappers vary with source assembly; replace the full original
     # cleanup statement using its token-balanced outer call boundary.
-    from bind_stage2_home_2026_11_24 import tokens,pairs
     ts=tokens(part+'}'); match=pairs(ts); edits=[]
     for i,(word,start,end) in enumerate(ts):
         if word=='await':
