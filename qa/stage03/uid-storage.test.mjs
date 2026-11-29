@@ -865,3 +865,79 @@ test('04/12 task controls deny revoked role, foreign ownership, arbitrary slot a
   await assertFails(getDoc(ref));
   await assertFails(updateDoc(ref,{revision:2,updatedByUid:uid,updatedAt:serverTimestamp()}));
 });
+
+const winnerKey='prize_v1_'+uid;
+const winnerFixture=async()=>{await provisionAdmin();await centralUserFixture();await seed({['prize_winner_requests/'+winnerKey]:{
+  ownerUid:uid,accountKey:uid,cycleId:'prize_v1',dedaId:'@DEDA-QA1234',rewardCode:'ABCDEF1234567890',finalReservedPoints:25000,
+  pointsAtCompletion:25000,completedThresholds:[5000,10000,15000,20000,25000],status:'new',adminMessage:'',prizeDetails:'',
+  userReply:'Preserved owner reply',createdAt:Timestamp.now(),updatedAt:Timestamp.now()}});};
+const winnerDecision=async(db,{status='reviewing',message='Synthetic review',prize='',audit=true,patch={},money=false,aid='Jcdefghijklmnopqrstu'}={})=>{
+  const ref=doc(db,'prize_winner_requests',winnerKey),old=(await getDoc(ref)).data(),b=writeBatch(db);
+  const finalStatus=status==='approved'&&prize!==''?'prize_sent':status;
+  b.update(ref,{status:finalStatus,adminMessage:message,prizeDetails:prize,adminByUid:uid,adminByName:adminName,adminByRole:'general_manager',
+    adminUpdatedAt:serverTimestamp(),updatedAt:serverTimestamp(),adminWinnerAuditId:aid,
+    ...(finalStatus==='prize_sent'&&old.status!=='prize_sent'?{prizeSentAt:serverTimestamp()}:{}),...patch});
+  if(money)b.set(doc(db,'deda_lab_uid_authority',uid),{diamonds:999999});
+  if(audit)b.set(doc(db,'admin_audit',aid),{action:'prize_winner_status_changed',adminUid:uid,adminName,adminRole:'general_manager',
+    details:{sourceCollection:'prize_winner_requests',sourceId:winnerKey,targetAccountKey:old.accountKey,targetDedaId:old.dedaId,
+      oldStatus:old.status,newStatus:finalStatus,statusOnlyNoDiamondTransfer:true},createdAt:serverTimestamp()});
+  return b.commit();
+};
+test('04/12 winner request review and prize-sent metadata require audit and preserve owner confirmation',async()=>{
+  await winnerFixture();const db=client();
+  await assertSucceeds(getDocs(query(collection(db,'prize_winner_requests'),where('ownerUid','==',uid))));
+  await assertFails(getDocs(collection(db,'prize_winner_requests')));
+  await assertFails(winnerDecision(db,{audit:false}));await assertFails(winnerDecision(db,{status:'needs_info',message:''}));
+  await assertFails(winnerDecision(db,{money:true}));await assertFails(winnerDecision(db,{patch:{userReply:'Forged'}}));
+  await assertFails(winnerDecision(db,{patch:{finalReservedPoints:0}}));await assertSucceeds(winnerDecision(db));
+  await assertSucceeds(winnerDecision(db,{status:'approved',aid:'Ncdefghijklmnopqrstu'}));
+  await assertFails(winnerDecision(db,{status:'prize_sent',prize:'',aid:'Ocdefghijklmnopqrstu'}));
+  await assertSucceeds(winnerDecision(db,{status:'prize_sent',prize:'Externally recorded prize details',aid:'Ocdefghijklmnopqrstu'}));
+  const row=(await getDoc(doc(client(),'prize_winner_requests',winnerKey))).data();
+  assert.equal(row.userReply,'Preserved owner reply');assert.equal(row.finalReservedPoints,25000);
+  assert.equal(row.ownerUid,uid);assert.equal(row.status,'prize_sent');assert.ok(row.prizeSentAt instanceof Timestamp);
+  await assertFails(winnerDecision(db,{status:'reviewing',aid:'Hcdefghijklmnopqrstu'}));
+  assert.equal((await getDoc(doc(db,'deda_lab_uid_authority',uid,'account','current'))).data().complete,true);
+});
+test('04/12 winner review blocks revoked role, mismatched original ID and foreign UID',async()=>{
+  await winnerFixture();const db=client();await provisionAdmin({...adminRole(),active:false});
+  await assertFails(winnerDecision(db));await provisionAdmin();
+  await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'prize_winner_requests',winnerKey),{dedaId:'@DEDA-FAKE12'}));
+  await assertFails(winnerDecision(db));
+  await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'prize_winner_requests',winnerKey),{ownerUid:'foreign'}));
+  await assertFails(getDoc(doc(db,'prize_winner_requests',winnerKey)));
+});
+const accountQueueFixture=async()=>{await provisionAdmin();await centralUserFixture();await seed({'account_deletion_requests/own-queue':{
+  requesterUid:uid,accountKey:uid,status:'new',reason:'Synthetic owner request',createdAt:Timestamp.now(),updatedAt:Timestamp.now()}});};
+const accountQueueDecision=async(db,{status='reviewing',audit=true,patch={},deleteProfile=false,aid='Gcdefghijklmnopqrstu'}={})=>{
+  const ref=doc(db,'account_deletion_requests','own-queue'),old=(await getDoc(ref)).data(),b=writeBatch(db),note='Synthetic queue decision';
+  b.update(ref,{status,reviewNote:note,reviewedByUid:uid,reviewedByName:adminName,reviewedByRole:'general_manager',
+    updatedAt:serverTimestamp(),adminAccountReviewAuditId:aid,...(status==='deleted'?{completedAt:serverTimestamp()}:{}),
+    ...(['rejected','cancelled'].includes(status)?{closedAt:serverTimestamp()}:{}),...patch});
+  if(deleteProfile)b.delete(doc(db,'deda_lab_uid_authority',uid,'account','current'));
+  if(audit)b.set(doc(db,'admin_audit',aid),{action:'account_deletion_status_changed',adminUid:uid,adminName,adminRole:'general_manager',
+    details:{requestId:'own-queue',targetUserUid:old.requesterUid,oldStatus:old.status,newStatus:status,note,statusOnlyNoAccountDeletion:true},createdAt:serverTimestamp()});
+  return b.commit();
+};
+test('04/12 account-deletion card records only its original status decisions and never deletes account data',async()=>{
+  await accountQueueFixture();const db=client();
+  await assertSucceeds(getDocs(query(collection(db,'account_deletion_requests'),where('requesterUid','==',uid))));
+  await assertFails(getDocs(collection(db,'account_deletion_requests')));
+  await assertFails(accountQueueDecision(db,{audit:false}));
+  await assertFails(accountQueueDecision(db,{patch:{requesterUid:'foreign'}}));
+  await assertFails(accountQueueDecision(db,{deleteProfile:true}));await assertSucceeds(accountQueueDecision(db));
+  await assertSucceeds(accountQueueDecision(db,{status:'rejected',aid:'Fcdefghijklmnopqrstu'}));
+  await assertSucceeds(accountQueueDecision(db,{status:'deleted',aid:'Icdefghijklmnopqrstu'}));
+  assert.equal((await getDoc(doc(client(),'account_deletion_requests','own-queue'))).data().status,'deleted');
+  assert.equal((await getDoc(doc(client(),'deda_lab_uid_authority',uid,'account','current'))).data().profile.displayName,'Central QA owner');
+  await assertFails(accountQueueDecision(db,{status:'reviewing',aid:'Hcdefghijklmnopqrstu'}));
+});
+test('04/12 account queue refuses revoked role, standalone audit and foreign account binding',async()=>{
+  await accountQueueFixture();const db=client();await provisionAdmin({...adminRole(),active:false});
+  await assertFails(accountQueueDecision(db));await provisionAdmin();
+  await assertFails(setDoc(doc(db,'admin_audit','Gcdefghijklmnopqrstu'),{action:'account_deletion_status_changed',adminUid:uid,
+    adminName,adminRole:'general_manager',details:{requestId:'own-queue',targetUserUid:uid,oldStatus:'new',newStatus:'reviewing',
+      note:'Synthetic queue decision',statusOnlyNoAccountDeletion:true},createdAt:serverTimestamp()}));
+  await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'account_deletion_requests','own-queue'),{accountKey:'foreign'}));
+  await assertFails(accountQueueDecision(db));
+});

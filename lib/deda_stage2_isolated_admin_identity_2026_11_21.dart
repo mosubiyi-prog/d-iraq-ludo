@@ -302,13 +302,18 @@ class DedaIsolatedAdminProofPolicy {
     required String status,
     required String adminMessage,
     required String prizeDetails,
+    String? expectedLabUid,
   }) {
     if (!allowsPermission(admin:admin,permission:'reviewPrizeWinners') ||
         admin?['role'] != 'general_manager' ||
         request == null || !validScopedDocumentId(requestId) ||
         request['cycleId'] != 'prize_v1') { return false; }
     final accountKey=(request['accountKey'] ?? '').toString().trim();
-    if (!RegExp(r'^[0-9]{10,16}$').hasMatch(accountKey) ||
+    final validAccount = expectedLabUid == null
+        ? RegExp(r'^[0-9]{10,16}$').hasMatch(accountKey)
+        : expectedLabUid == DedaStage02LabSingleUid.approvedUid &&
+          accountKey == expectedLabUid && request['ownerUid'] == expectedLabUid;
+    if (!validAccount ||
         requestId != 'prize_v1_$accountKey' ||
         (request['ownerUid'] ?? '').toString().trim().isEmpty ||
         (request['dedaId'] ?? '').toString().trim().isEmpty ||
@@ -3886,8 +3891,8 @@ class DedaIsolatedAdminIdentity {
     if (!await proof() || manager?['role'] != 'general_manager') {
       throw StateError('account-queue-gm-required');
     }
-    Query<Map<String, dynamic>> query = _firestore
-        .collection('account_deletion_requests')
+    Query<Map<String, dynamic>> query = _labAdminReadQuery('account_deletion_requests',
+        _firestore.collection('account_deletion_requests'))
         .orderBy('createdAt', descending: true);
     if (startAfter != null) {
       if (startAfter.reference.parent.path != 'account_deletion_requests' ||
@@ -3946,6 +3951,9 @@ class DedaIsolatedAdminIdentity {
       final before = doc.data();
       if (!doc.exists || doc.metadata.isFromCache ||
           doc.metadata.hasPendingWrites ||
+          !_labOwnerCurrent() || !_labAdminMatches(uid) ||
+          (_labOwnerSnapshot != null &&
+            (before?['requesterUid'] != uid || before?['accountKey'] != uid)) ||
           _auth.currentUser?.uid != uid ||
           _mainAuth.currentUser?.uid != publicUid ||
           !await proof() ||
@@ -3957,6 +3965,7 @@ class DedaIsolatedAdminIdentity {
           actor.email ?? 'DEDA Admin').toString();
       tx.update(target, <String, dynamic>{
         'status': status, 'reviewNote': note, 'reviewedByUid': uid,
+        if (_labOwnerSnapshot != null) 'adminAccountReviewAuditId':audit.id,
         'reviewedByName': name, 'reviewedByRole': 'general_manager',
         'updatedAt': FieldValue.serverTimestamp(),
         if (status == 'deleted') 'completedAt': FieldValue.serverTimestamp(),
@@ -4278,7 +4287,8 @@ class DedaIsolatedAdminIdentity {
       String collection, Query<Map<String, dynamic>> query) {
     if (_labOwnerSnapshot == null) return query;
     if (!_labOwnerCurrent()) throw StateError('stage04-admin-owner-session-changed');
-    if (collection == 'support_requests' || collection == 'place_requests' ||
+    if (collection == 'prize_winner_requests' ||
+        collection == 'support_requests' || collection == 'place_requests' ||
         collection == 'published_places' ||
         collection == 'admin_trash_place_requests' || collection == 'admin_trash_places') {
       return query.where('ownerUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
@@ -4302,7 +4312,8 @@ class DedaIsolatedAdminIdentity {
     if (collection == 'road_hazards') {
       return query.where('reporterUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
-    if (collection == 'place_deletion_requests' || collection == 'recovery_requests') {
+    if (collection == 'place_deletion_requests' || collection == 'recovery_requests' ||
+        collection == 'account_deletion_requests') {
       return query.where('requesterUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
     return query;
@@ -6676,7 +6687,8 @@ class DedaIsolatedAdminIdentity {
     if (!await proof() || gm?['role']!='general_manager') {
       throw StateError('prize-winners-gm-required');
     }
-    final result=await _firestore.collection('prize_winner_requests')
+    final result=await _labAdminReadQuery('prize_winner_requests',
+        _firestore.collection('prize_winner_requests'))
         .orderBy('updatedAt',descending:true).limit(500)
         .get(const GetOptions(source:Source.server));
     if (result.metadata.isFromCache || result.metadata.hasPendingWrites ||
@@ -6732,11 +6744,14 @@ class DedaIsolatedAdminIdentity {
           !DedaIsolatedAdminProofPolicy.prizeWinnerReviewAllowed(
             admin:gm,request:before,requestId:id,status:status,
             adminMessage:msg,prizeDetails:prize,
+            expectedLabUid:_labOwnerSnapshot == null ? null : DedaStage02LabSingleUid.approvedUid,
           ) || !await proof() || gm?['role']!='general_manager' ||
+          !_labOwnerCurrent() || !_labAdminMatches(uid) ||
           _auth.currentUser?.uid!=uid || _mainAuth.currentUser?.uid!=publicUid ||
           !DedaIsolatedAdminProofPolicy.prizeWinnerReviewAllowed(
             admin:gm,request:before,requestId:id,status:status,
             adminMessage:msg,prizeDetails:prize,
+            expectedLabUid:_labOwnerSnapshot == null ? null : DedaStage02LabSingleUid.approvedUid,
           )) {
         throw StateError('prize-winner-request-or-proof-changed');
       }
@@ -6748,6 +6763,7 @@ class DedaIsolatedAdminIdentity {
           actor.email ?? 'DEDA Admin').toString();
       tx.update(ref,<String,dynamic>{
         'status':finalStatus,'adminMessage':msg,'prizeDetails':prize,
+        if (_labOwnerSnapshot != null) 'adminWinnerAuditId':audit.id,
         'adminByUid':uid,'adminByName':name,
         'adminByRole':'general_manager',
         'adminUpdatedAt':FieldValue.serverTimestamp(),

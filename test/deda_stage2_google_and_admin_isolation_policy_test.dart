@@ -1344,4 +1344,19 @@ void main() {
     });
   });
 
+  test('prize review accepts only the explicit current lab UID without relaxing legacy accounts', () {
+    const uid='PLmG06Uhhheef1hDE2MLfX6DEpg2';
+    final gm=<String,dynamic>{'active':true,'status':'active','role':'general_manager'};
+    final row=<String,dynamic>{'ownerUid':uid,'accountKey':uid,'cycleId':'prize_v1',
+      'dedaId':'@DEDA-QA1234','rewardCode':'ABCDEF1234567890','finalReservedPoints':25000,'status':'new'};
+    bool can(Map<String,dynamic> value,{String? expected}) =>
+      DedaIsolatedAdminProofPolicy.prizeWinnerReviewAllowed(admin:gm,request:value,
+        requestId:'prize_v1_'+uid,status:'reviewing',adminMessage:'Review',prizeDetails:'',expectedLabUid:expected);
+    expect(can(row),false);
+    expect(can(row,expected:uid),true);
+    expect(can({...row,'ownerUid':'foreign'},expected:uid),false);
+    expect(can({...row,'accountKey':'9647712345678'},expected:uid),false);
+    expect(can(row,expected:'foreign'),false);
+  });
+
 }

@@ -1058,8 +1058,100 @@ service cloud.firestore {
           .hasOnly(['status','revision','updatedByUid','updatedAt']);
     }
 
+    function winnerTransitions(b,d) {
+      return (b.status == 'new' && d.status in ['new','reviewing','needs_info','approved','prize_sent','rejected']) ||
+        (b.status == 'reviewing' && d.status in ['reviewing','needs_info','approved','prize_sent','rejected']) ||
+        (b.status == 'needs_info' && d.status in ['needs_info','reviewing','approved','prize_sent','rejected']) ||
+        (b.status == 'approved' && d.status in ['approved','prize_sent','rejected']) ||
+        (b.status == 'prize_sent' && d.status == 'prize_sent') ||
+        (b.status == 'rejected' && d.status in ['rejected','reviewing']);
+    }
+    function winnerAuditValid(a,id,b,d) {
+      let detail = a.details;
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','details','createdAt']) &&
+        a.action == 'prize_winner_status_changed' && a.adminUid == request.auth.uid &&
+        a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' && a.createdAt == request.time &&
+        detail.keys().hasOnly(['sourceCollection','sourceId','targetAccountKey','targetDedaId','oldStatus','newStatus','statusOnlyNoDiamondTransfer']) &&
+        detail.sourceCollection == 'prize_winner_requests' && detail.sourceId == id &&
+        detail.targetAccountKey == request.auth.uid && detail.targetDedaId == b.dedaId &&
+        detail.oldStatus == b.status && detail.newStatus == d.status && detail.statusOnlyNoDiamondTransfer == true;
+    }
+    function winnerReview(b,d,id) {
+      let ap = supportAuditPath(d.adminWinnerAuditId);
+      return labAdmin() && archiveOwner(b) && b.cycleId == 'prize_v1' && id == 'prize_v1_'+request.auth.uid &&
+        b.dedaId == get(/databases/$(database)/documents/deda_lab_uid_authority/$(request.auth.uid)/account/current).data.profile.originalId &&
+        b.rewardCode is string && b.rewardCode.size() == 16 && b.finalReservedPoints == 25000 &&
+        winnerTransitions(b,d) && d.diff(b).affectedKeys().hasOnly(['status','adminMessage','prizeDetails','adminByUid',
+          'adminByName','adminByRole','adminUpdatedAt','updatedAt','prizeSentAt','adminWinnerAuditId']) &&
+        d.adminMessage is string && d.adminMessage.size() <= 800 && d.prizeDetails is string && d.prizeDetails.size() <= 800 &&
+        (d.status != 'needs_info' || d.adminMessage.size() > 0) &&
+        (d.status != 'prize_sent' || d.prizeDetails.size() > 0) && d.adminByUid == request.auth.uid &&
+        d.adminByName == labAdminDoc().displayName && d.adminByRole == 'general_manager' &&
+        d.adminUpdatedAt == request.time && d.updatedAt == request.time &&
+        (d.status == 'prize_sent' && b.status != 'prize_sent' ? d.prizeSentAt == request.time :
+          d.get('prizeSentAt',null) == b.get('prizeSentAt',null)) &&
+        d.adminWinnerAuditId is string && d.adminWinnerAuditId.matches('^[A-Za-z0-9]{20}$') &&
+        !exists(ap) && existsAfter(ap) && winnerAuditValid(getAfter(ap).data,id,b,d);
+    }
+    match /prize_winner_requests/{id} {
+      allow get, list: if labAdmin() && resource.data.ownerUid == request.auth.uid;
+      allow update: if winnerReview(resource.data,request.resource.data,id);
+      allow create, delete: if false;
+    }
+    function accountQueueAuditValid(a,id,b,d) {
+      let detail = a.details;
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','details','createdAt']) &&
+        a.action == 'account_deletion_status_changed' && a.adminUid == request.auth.uid &&
+        a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' && a.createdAt == request.time &&
+        detail.keys().hasOnly(['requestId','targetUserUid','oldStatus','newStatus','note','statusOnlyNoAccountDeletion']) &&
+        detail.requestId == id && detail.targetUserUid == request.auth.uid && detail.oldStatus == b.status &&
+        detail.newStatus == d.status && detail.note == d.reviewNote && detail.statusOnlyNoAccountDeletion == true;
+    }
+    function accountQueueReview(b,d,id) {
+      let ap = supportAuditPath(d.adminAccountReviewAuditId);
+      return labAdmin() && b.requesterUid == request.auth.uid && b.accountKey == request.auth.uid &&
+        ((b.status == 'new' && d.status in ['reviewing','deleted','rejected']) ||
+         (b.status == 'reviewing' && d.status in ['deleted','rejected']) ||
+         (b.status in ['cancelled','rejected'] && d.status == 'deleted')) &&
+        d.diff(b).affectedKeys().hasOnly(['status','reviewNote','reviewedByUid','reviewedByName','reviewedByRole',
+          'updatedAt','completedAt','closedAt','adminAccountReviewAuditId']) &&
+        d.reviewNote is string && d.reviewNote.size() >= 3 && d.reviewNote.size() <= 500 &&
+        d.reviewedByUid == request.auth.uid && d.reviewedByName == labAdminDoc().displayName &&
+        d.reviewedByRole == 'general_manager' && d.updatedAt == request.time &&
+        (d.status == 'deleted' ? d.completedAt == request.time : d.get('completedAt',null) == b.get('completedAt',null)) &&
+        (d.status in ['cancelled','rejected'] ? d.closedAt == request.time : d.get('closedAt',null) == b.get('closedAt',null)) &&
+        d.adminAccountReviewAuditId is string && d.adminAccountReviewAuditId.matches('^[A-Za-z0-9]{20}$') &&
+        !exists(ap) && existsAfter(ap) && accountQueueAuditValid(getAfter(ap).data,id,b,d);
+    }
+    match /account_deletion_requests/{id} {
+      allow get, list: if labAdmin() && resource.data.requesterUid == request.auth.uid;
+      allow update: if accountQueueReview(resource.data,request.resource.data,id);
+      allow create, delete: if false;
+    }
+    function winnerQueueAuditCreate(id,a) {
+      let rid = a.details.sourceId;
+      let rp = sourcePath('prize_winner_requests',rid);
+      let b = get(rp).data;
+      let d = getAfter(rp).data;
+      return owner(request.auth.uid) && archiveOwner(b) && d.adminWinnerAuditId == id &&
+        b.get('adminWinnerAuditId','') != id && d.updatedAt == request.time && winnerAuditValid(a,rid,b,d);
+    }
+    function accountQueueAuditCreate(id,a) {
+      let rid = a.details.requestId;
+      let rp = sourcePath('account_deletion_requests',rid);
+      let b = get(rp).data;
+      let d = getAfter(rp).data;
+      return owner(request.auth.uid) && b.requesterUid == request.auth.uid && b.accountKey == request.auth.uid &&
+        d.adminAccountReviewAuditId == id && b.status != d.status && d.updatedAt == request.time &&
+        accountQueueAuditValid(a,rid,b,d);
+    }
+
     match /admin_audit/{id} {
       allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
+      allow create: if id.matches('^[A-Za-z0-9]{20}$') && request.resource.data.action == 'prize_winner_status_changed' &&
+        winnerQueueAuditCreate(id,request.resource.data);
+      allow create: if id.matches('^[A-Za-z0-9]{20}$') && request.resource.data.action == 'account_deletion_status_changed' &&
+        accountQueueAuditCreate(id,request.resource.data);
       allow create: if request.resource.data.action in ['task_draft_created','task_draft_updated',
         'daily_schedule_preview_prepared','daily_schedule_preview_cancelled','social_task_draft_saved',
         'social_task_scheduled','social_task_cancelled'] && labTaskAuditCreate(id,request.resource.data);
