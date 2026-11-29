@@ -14,6 +14,8 @@ import 'deda_exclusive_ids_admin_page.dart' show DedaExclusiveAdminBridge,
 import 'deda_backend.dart';
 import 'deda_auth_session_runtime.dart';
 import 'deda_stage02_lab_single_uid_2026_11_25.dart';
+import 'deda_stage03_lab_uid_storage_2026_11_25.dart' show
+    DedaStage03ProtectedSnapshot, DedaStage04ProfileView, DedaStage04LeagueRead;
 import 'deda_admin_league_winners_prizes.dart'
     show DedaWeeklyPrizeProjection;
 import 'deda_admin_league_live_data.dart';
@@ -6325,10 +6327,70 @@ class DedaIsolatedAdminIdentity {
     ];
   }
 
+  void _checkLabLeagueOwner() {
+    if (_labOwnerSnapshot == null || !_labOwnerCurrent() ||
+        !_labAdminMatches(DedaStage02LabSingleUid.approvedUid) ||
+        _auth.currentUser?.uid != DedaStage02LabSingleUid.approvedUid) {
+      throw StateError('admin-league-owner-session-changed');
+    }
+  }
+
+  /// Every source is read through the secondary ADMIN SDK. The existing
+  /// profile/league validators remain the only interpretation of evidence.
+  Future<({DedaStage04ProfileView profile,List<DedaAdminLeagueRow> rows,
+      Map<String,Map<String,dynamic>> scores})> _readLabLeagueWeek(String week) async {
+    _checkLabLeagueOwner();
+    final uid=DedaStage02LabSingleUid.approvedUid;
+    final base=_firestore.collection('deda_lab_uid_authority').doc(uid);
+    final weekRef=_firestore.collection('deda_weekly_direct_weeks').doc(week);
+    final query=weekRef.collection('scores').orderBy(FieldPath.documentId).limit(3);
+    final opening=await query.get(const GetOptions(source:Source.server));
+    if(opening.metadata.isFromCache || opening.metadata.hasPendingWrites || opening.docs.length>2) {
+      throw StateError('admin-league-complete-score-set-required');
+    }
+    final captured=await _firestore.runTransaction((tx) async {
+      _checkLabLeagueOwner();
+      final progress=await tx.get(base);
+      final inventory=await tx.get(base.collection('inventory').doc('current'));
+      final account=await tx.get(base.collection('account').doc('current'));
+      final evidence=await tx.get(weekRef);
+      final rows=<String,Map<String,dynamic>>{};
+      for(final row in opening.docs) {
+        final fresh=await tx.get(row.reference);
+        if(!fresh.exists || fresh.metadata.isFromCache || fresh.metadata.hasPendingWrites) {
+          throw StateError('admin-league-score-source-changed');
+        }
+        rows[fresh.id]=fresh.data()!;
+      }
+      for(final row in [progress,inventory,account,evidence]) {
+        if(!row.exists || row.metadata.isFromCache || row.metadata.hasPendingWrites) {
+          throw StateError('admin-league-server-source-required');
+        }
+      }
+      final source=DedaStage03ProtectedSnapshot.decode(expectedUid:uid,
+        progress:progress.data(),inventory:inventory.data(),account:account.data());
+      final profile=DedaStage04ProfileView.fromProtected(source);
+      DedaStage04LeagueRead.projectAdminRanking(profile,week,evidence.data(),rows);
+      _checkLabLeagueOwner();
+      return (profile:profile,proof:evidence.data()!,scores:rows);
+    });
+    // A second complete census catches an added/removed competitor after
+    // the first query; never label a partial keyset as a verified ranking.
+    final closing=await query.get(const GetOptions(source:Source.server));
+    if(closing.metadata.isFromCache || closing.metadata.hasPendingWrites || closing.docs.length>2) {
+      throw StateError('admin-league-census-unconfirmed');
+    }
+    final scores={for(final row in closing.docs)row.id:row.data()};
+    final rows=DedaStage04LeagueRead.projectAdminRanking(captured.profile,week,captured.proof,scores);
+    _checkLabLeagueOwner();
+    return (profile:captured.profile,rows:rows,scores:scores);
+  }
+
   /// Page the ORIGINAL week scores, never rank the first 100 document IDs
   /// as if they were all competitors. No alternate XP ledger or new writer.
   /// Null means the safety cap was reached: never show a partial ranking.
   Future<List<DedaAdminLeagueRow>?> _leagueScores(String week) async {
+    if (_labOwnerSnapshot != null) return (await _readLabLeagueWeek(week)).rows;
     const pageSize=100;
     const maxPages=20; // Bounded reads for Spark; cap is NOT a verified rank.
     final records=<MapEntry<String,Map<String,dynamic>>>[];
@@ -6366,11 +6428,23 @@ class DedaIsolatedAdminIdentity {
     if (week!=currentWeek && !_leagueReviewWeeks().contains(week)) {
       throw StateError('league-week-invalid');
     }
-    final current=await _leagueScores(currentWeek);
-    final other=week==currentWeek?current:await _leagueScores(week);
+    final lab=_labOwnerSnapshot == null ? null : await _readLabLeagueWeek(currentWeek);
+    final current=lab?.rows ?? await _leagueScores(currentWeek);
+    final otherLab=lab!=null && week!=currentWeek ? await _readLabLeagueWeek(week) : lab;
+    if(lab!=null && otherLab!=null && lab.profile.accountRevision!=otherLab.profile.accountRevision) {
+      throw StateError('admin-league-account-revision-changed');
+    }
+    final other=otherLab?.rows ?? (week==currentWeek?current:await _leagueScores(week));
     const opts=GetOptions(source:Source.server);
-    final holds=await _firestore.collection('deda_weekly_direct_reviews')
-      .doc(week).collection('users').limit(100).get(opts);
+    Query<Map<String,dynamic>> holdQuery=_firestore.collection('deda_weekly_direct_reviews')
+      .doc(week).collection('users');
+    if(lab!=null)holdQuery=holdQuery.where('publicId',whereIn:[lab.profile.originalId,'@DEDA-QA5678']);
+    final holds=await holdQuery.limit(lab==null?100:3).get(opts);
+    if(lab!=null && (holds.docs.length>=3 || holds.docs.any((d)=>
+        d.data()['publicId']!=d.id || d.data()['weekId']!=week ||
+        d.data()['frozen'] is! bool || !otherLab!.scores.containsKey(d.id)))) {
+      throw StateError('admin-league-review-evidence-conflict');
+    }
     final control=await _firestore.collection('deda_weekly_direct_control')
       .doc('active').get(opts);
     final plan=await _firestore.collection('deda_weekly_direct_prize_plans')
@@ -6402,8 +6476,10 @@ class DedaIsolatedAdminIdentity {
     }
     Map<String,dynamic> receipts={'verified':false};
     try {
-      final gifts=await _firestore.collection('deda_diamond_gifts')
-        .where('sourceType',isEqualTo:'weekly_league').limit(100).get(opts);
+      Query<Map<String,dynamic>> giftQuery=_firestore.collection('deda_diamond_gifts')
+        .where('sourceType',isEqualTo:'weekly_league');
+      if(lab!=null)giftQuery=giftQuery.where('targetPublicId',isEqualTo:lab.profile.originalId);
+      final gifts=await giftQuery.limit(100).get(opts);
       if (!gifts.metadata.isFromCache && !gifts.metadata.hasPendingWrites) {
         // At the query cap a partial census must NEVER look like a
         // complete, verified count of real pending/received Hadaya gifts.
@@ -6411,6 +6487,10 @@ class DedaIsolatedAdminIdentity {
         if (gifts.docs.length>=100) {
           receipts={'verified':false,'limited':true};
         } else {
+          if (lab != null) {
+            DedaStage04LeagueRead.verifyWeeklyGiftSet(lab.profile,
+                {for (final gift in gifts.docs) gift.id: gift.data()});
+          }
           final accepted=gifts.docs.where((d){
             final x=d.data();
             return x['sourceType']=='weekly_league' && x['giftId'] is String &&
@@ -6430,7 +6510,7 @@ class DedaIsolatedAdminIdentity {
     }
     await _leagueRecheck(dedaPhone,actor);
     // A capped holds read cannot prove whether an unlisted user is frozen.
-    final holdsVerified=holds.docs.length<100;
+    final holdsVerified=lab==null ? holds.docs.length<100 : holds.docs.length<3;
     final frozen={for(final d in holds.docs)d.id:d.data()['frozen']==true};
     List<Map<String,dynamic>> view(List<DedaAdminLeagueRow> rows) => [
       for(final r in rows) <String,dynamic>{
@@ -6504,11 +6584,14 @@ class DedaIsolatedAdminIdentity {
       tx.set(control,{
         'weekId':week,'paused':paused,'reason':why,
         'updatedAt':FieldValue.serverTimestamp(),'updatedBy':actor.uid,
+        if(_labOwnerSnapshot != null)'adminEventId':event.id,
+        if(_labOwnerSnapshot != null)'labWeekStart':Timestamp.fromDate(clock.weekStart),
       });
       tx.set(event,{
         'action':paused?'pause':'resume','weekId':week,'publicId':'',
         'reason':why,'createdAt':FieldValue.serverTimestamp(),
         'createdBy':actor.uid,
+        if(_labOwnerSnapshot != null)'labWeekStart':Timestamp.fromDate(clock.weekStart),
       });
     });
     await _leagueRecheck(dedaPhone,actor);
@@ -6525,6 +6608,10 @@ class DedaIsolatedAdminIdentity {
        !DedaIsolatedAdminProofPolicy.leagueActionAllowed(
          admin:actor.gm,weekId:weekId,publicId:publicId,reason:why)) {
       throw StateError('league-freeze-invalid');
+    }
+    if(_labOwnerSnapshot != null &&
+        (await _readLabLeagueWeek(weekId)).profile.originalId != publicId) {
+      throw StateError('admin-league-review-owner-required');
     }
     final score=_firestore.collection('deda_weekly_direct_weeks')
       .doc(weekId).collection('scores').doc(publicId);
@@ -6549,16 +6636,21 @@ class DedaIsolatedAdminIdentity {
         'weekId':weekId,'publicId':publicId,'frozen':frozen,
         'notice':frozen?frozenText:releasedText,'reason':why,
         'updatedAt':FieldValue.serverTimestamp(),'updatedBy':actor.uid,
+        if(_labOwnerSnapshot != null)'adminEventId':event.id,
+        if(_labOwnerSnapshot != null)'labWeekStart':Timestamp.fromDate(DateTime.parse(weekId+'T03:00:00Z')),
       });
       tx.set(notice,{
         'weekId':weekId,'publicId':publicId,'frozen':frozen,
         'notice':frozen?frozenText:releasedText,
         'updatedAt':FieldValue.serverTimestamp(),'updatedBy':actor.uid,
+        if(_labOwnerSnapshot != null)'adminEventId':event.id,
+        if(_labOwnerSnapshot != null)'labWeekStart':Timestamp.fromDate(DateTime.parse(weekId+'T03:00:00Z')),
       });
       tx.set(event,{
         'action':frozen?'freeze':'unfreeze','weekId':weekId,
         'publicId':publicId,'reason':why,
         'createdAt':FieldValue.serverTimestamp(),'createdBy':actor.uid,
+        if(_labOwnerSnapshot != null)'labWeekStart':Timestamp.fromDate(DateTime.parse(weekId+'T03:00:00Z')),
       });
     });
     await _leagueRecheck(dedaPhone,actor);
@@ -6581,24 +6673,40 @@ class DedaIsolatedAdminIdentity {
     };
     if(!valid.contains(weekId))throw StateError('league-prize-week-incomplete');
     const opts=GetOptions(source:Source.server);
-    final scores=await _firestore.collection('deda_weekly_direct_weeks')
-      .doc(weekId).collection('scores').limit(100).get(opts);
+    final lab=_labOwnerSnapshot == null ? null : await _readLabLeagueWeek(weekId);
+    final scores=lab==null ? await _firestore.collection('deda_weekly_direct_weeks')
+      .doc(weekId).collection('scores').limit(100).get(opts) : null;
     final prefix='deda-weekly-'+weekId+'-';
-    final gifts=await _firestore.collection('deda_diamond_gifts')
-      .orderBy(FieldPath.documentId)
+    Query<Map<String,dynamic>> giftQuery=_firestore.collection('deda_diamond_gifts');
+    if (lab != null) {
+      giftQuery = giftQuery.where('sourceType', isEqualTo: 'weekly_league')
+          .where('targetPublicId', isEqualTo: lab.profile.originalId);
+    }
+    final gifts=await giftQuery.orderBy(FieldPath.documentId)
       .startAt([prefix]).endAt([prefix+'\uf8ff'])
       .limit(100).get(opts);
-    final reviews=await _firestore.collection('deda_weekly_direct_reviews')
-      .doc(weekId).collection('users').limit(100).get(opts);
+    Query<Map<String,dynamic>> reviewQuery=_firestore.collection('deda_weekly_direct_reviews')
+      .doc(weekId).collection('users');
+    if(lab!=null)reviewQuery=reviewQuery.where('publicId',whereIn:[lab.profile.originalId,'@DEDA-QA5678']);
+    final reviews=await reviewQuery.limit(lab==null?100:3).get(opts);
+    if(lab!=null && (reviews.docs.length>=3 || reviews.docs.any((d)=>
+        d.data()['publicId']!=d.id || d.data()['weekId']!=weekId ||
+        d.data()['frozen'] is! bool || !lab.scores.containsKey(d.id)))) {
+      throw StateError('admin-league-prize-review-evidence-conflict');
+    }
     final plan=await _firestore.collection('deda_weekly_direct_prize_plans')
       .doc(weekId).get(opts);
-    if(scores.metadata.isFromCache || scores.metadata.hasPendingWrites ||
+    if((scores!=null && (scores.metadata.isFromCache || scores.metadata.hasPendingWrites)) ||
        gifts.metadata.isFromCache || gifts.metadata.hasPendingWrites ||
        reviews.metadata.isFromCache || reviews.metadata.hasPendingWrites ||
        plan.metadata.isFromCache || plan.metadata.hasPendingWrites ||
-       scores.docs.length>=100 || gifts.docs.length>=100 ||
+       (scores!=null && scores.docs.length>=100) || gifts.docs.length>=100 ||
        reviews.docs.length>=100) {
       throw StateError('league-prizes-unverified-or-truncated');
+    }
+    if (lab != null) {
+      DedaStage04LeagueRead.verifyWeeklyGiftSet(lab.profile,
+          {for (final gift in gifts.docs) gift.id: gift.data()}, week: weekId);
     }
     final savedPlan=plan.data()?['amounts'];
     if (plan.exists && savedPlan is! List) {
@@ -6608,7 +6716,7 @@ class DedaIsolatedAdminIdentity {
       week:weekId,
       // Same approved floor as the existing 100438 payout runner.
       minimumOverride:DedaWeeklyPrizeProjection.minimum,
-      scores:[for(final d in scores.docs)MapEntry(d.id,d.data())],
+      scores:lab!=null ? lab.scores.entries : [for(final d in scores!.docs)MapEntry(d.id,d.data())],
       gifts:{for(final d in gifts.docs)d.id:d.data()},
       frozen:{for(final d in reviews.docs)
         if(d.data()['frozen']==true)d.id},
@@ -6618,7 +6726,8 @@ class DedaIsolatedAdminIdentity {
     return {
       'week':weekId,
       'rows':<Map<String,dynamic>>[
-        for(final r in report.rows){
+        for(final r in report.rows)
+          if(lab==null || r.originalId==lab.profile.originalId){
           'place':r.place,'name':r.name,'id':r.originalId,
           'amount':r.amount,'status':r.status.name,
         },
@@ -6684,11 +6793,14 @@ class DedaIsolatedAdminIdentity {
         'weekId':weekId,'amounts':List<int>.from(amounts),
         'reason':why,'updatedBy':actor.uid,
         'updatedAt':FieldValue.serverTimestamp(),
+        if(_labOwnerSnapshot != null)'adminEventId':event.id,
+        if(_labOwnerSnapshot != null)'labWeekStart':Timestamp.fromDate(clock.weekStart),
       });
       tx.set(event,{
         'action':'prizes_increase','weekId':weekId,'publicId':'',
         'reason':why,'createdAt':FieldValue.serverTimestamp(),
         'createdBy':actor.uid,
+        if(_labOwnerSnapshot != null)'labWeekStart':Timestamp.fromDate(clock.weekStart),
       });
     });
     await _leagueRecheck(dedaPhone,actor);

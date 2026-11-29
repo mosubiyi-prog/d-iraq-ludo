@@ -52,6 +52,39 @@ Map<String,Object?> protectedAccount()=>{'format':1,'uid':uid,'revision':1,'comp
   'profile':{'displayName':'Synthetic QA','originalId':'@DEDA-QA1234','activeId':'@DEDA-QA1234','fixedColor':null},
   'friends':[],'tasks':[],'league':[]};
 void main(){
+  test('04/12 admin ranking uses the existing complete UID proof and cannot show partial or forged XP',(){
+    const week='2026-10-31';
+    final at=DateTime.utc(2026,11,1,10).millisecondsSinceEpoch;
+    const key='2026-11-01|open_map';
+    final account=protectedAccount();
+    account['tasks']=[{'claimKey':key,'dayId':'2026-11-01','taskId':'open_map','completedMs':at,'claimedMs':at+1}];
+    account['league']=[{'weekId':week,'claimedKeys':[key],'completedTasks':1,'weeklyXp':20}];
+    final source=DedaStage03ProtectedSnapshot.decode(expectedUid:uid,
+      progress:protectedProgress(),inventory:protectedInventory(),account:account);
+    final p=DedaStage04ProfileView.fromProtected(source);
+    final proof=<String,dynamic>{'format':1,'synthetic':true,'complete':true,'ownerUid':uid,
+      'weekId':week,'accountRevision':1,'rows':[{'publicId':p.originalId,'ownerUid':uid,'activeId':p.activeId,
+      'displayName':p.displayName,'claimedKeys':[key],'reachedMs':at+1}]};
+    final row=<String,dynamic>{'publicId':p.originalId,'weekId':week,'displayName':p.displayName,
+      'claimedKeys':[key],'weeklyXp':20,'completedTasks':1,'updatedAt':Timestamp.fromMillisecondsSinceEpoch(at+1)};
+    final scores=<String,Map<String,dynamic>>{p.originalId:row};
+    final rows=DedaStage04LeagueRead.projectAdminRanking(p,week,proof,scores);
+    expect(rows.single.publicId,p.originalId);expect(rows.single.xp,20);expect(rows.single.place,1);
+    expect(()=>DedaStage04LeagueRead.projectAdminRanking(p,week,null,scores),throwsStateError);
+    expect(()=>DedaStage04LeagueRead.projectAdminRanking(p,week,{...proof,'accountRevision':2},scores),throwsStateError);
+    expect(()=>DedaStage04LeagueRead.projectAdminRanking(p,week,proof,{}),throwsStateError);
+    expect(()=>DedaStage04LeagueRead.projectAdminRanking(p,week,proof,{p.originalId:{...row,'weeklyXp':40}}),throwsStateError);
+    expect(()=>DedaStage04LeagueRead.projectAdminRanking(p,week,proof,{...scores,'@DEDA-EXTRA1':row}),throwsStateError);
+  });
+  test('04/12 admin ranking cannot turn absent evidence into an empty verified league',(){
+    final p=DedaStage04ProfileView.fromProtected(DedaStage03ProtectedSnapshot.decode(expectedUid:uid,
+      progress:protectedProgress(),inventory:protectedInventory(),account:protectedAccount()));
+    expect(()=>DedaStage04LeagueRead.projectAdminRanking(p,'2026-10-31',null,{}),throwsStateError);
+    final proof=<String,dynamic>{'format':1,'synthetic':true,'complete':true,'ownerUid':uid,
+      'weekId':'2026-10-31','accountRevision':1,'rows':<dynamic>[]};
+    expect(DedaStage04LeagueRead.projectAdminRanking(p,'2026-10-31',proof,{}),isEmpty);
+  });
+
   test('04/09 original settings restore on a second device and stale edits cannot overwrite places',()async{
     final server=Server(), a=Port(server,1), b=Port(server,2);
     final first=DedaPrivateDataSync.uidScoped(a), second=DedaPrivateDataSync.uidScoped(b);
@@ -383,6 +416,9 @@ void main(){
       'adminUid':'deda-weekly-league-system','targetPublicId':'@DEDA-QA1234',
       'amount':250,'status':'pending','createdAt':Timestamp.fromMillisecondsSinceEpoch(at)};
     expect(DedaStage04LeagueRead.verifyWeeklyGift(p(),legacy,gift),gift);
+    DedaStage04LeagueRead.verifyWeeklyGiftSet(p(), {legacy: gift}, week: week);
+    DedaStage04LeagueRead.verifyWeeklyGiftSet(p(), {}, week: '2026-11-07');
+    expect(() => DedaStage04LeagueRead.verifyWeeklyGiftSet(p(), {}), throwsStateError);
     for(final altered in [
       {...gift,'amount':251},{...gift,'targetPublicId':'@DEDA-QA5678'},
       {...gift,'status':'received'},{...gift,'adminUid':'unknown'},

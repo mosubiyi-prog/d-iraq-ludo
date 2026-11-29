@@ -1535,6 +1535,149 @@ service cloud.firestore {
         allow list, delete: if false;
       }
     }
+    // Existing weekly paths only. Scores/proofs and receipts are read-only.
+    function labLeagueOriginalId() {
+      return get(/databases/$(database)/documents/deda_lab_uid_authority/$(request.auth.uid)/account/current).data.profile.originalId;
+    }
+    function labLeagueWeek(w) { return w.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$'); }
+    function labLeagueEvidence(w) {
+      let p = get(/databases/$(database)/documents/deda_weekly_direct_weeks/$(w)).data;
+      return p.format == 1 && p.synthetic == true && p.complete == true && p.ownerUid == request.auth.uid && p.weekId == w;
+    }
+    function labLeaguePad(n) { return (n < 10 ? '0' : '') + string(n); }
+    function labLeagueWeekKey(t) {
+      let local = t + duration.value(3,'h');
+      return string(local.year())+'-'+labLeaguePad(local.month())+'-'+labLeaguePad(local.day());
+    }
+    function labLeagueStart(w,t,current) {
+      return t is timestamp && t.toMillis() >= 1793415600000 &&
+        (t.toMillis()-1793415600000) % 604800000 == 0 && labLeagueWeekKey(t) == w &&
+        t <= request.time && request.time < t + duration.value(current ? 7 : 91,'d');
+    }
+    function labLeagueEventPath(id) {
+      return /databases/$(database)/documents/deda_weekly_direct_admin_events/$(id);
+    }
+    function labLeagueEventValid(e,d,action,id) {
+      return e.keys().hasOnly(['action','weekId','publicId','reason','createdAt','createdBy','labWeekStart']) &&
+        e.action == action && e.weekId == d.weekId && e.publicId == id && e.reason == d.reason &&
+        e.createdAt == request.time && e.createdBy == request.auth.uid && e.labWeekStart == d.labWeekStart;
+    }
+    function labLeagueEventReceipt(d,action,id) {
+      let ep = labLeagueEventPath(d.adminEventId);
+      return d.adminEventId is string && d.adminEventId.matches('^[A-Za-z0-9]{20}$') &&
+        !exists(ep) && existsAfter(ep) && labLeagueEventValid(getAfter(ep).data,d,action,id);
+    }
+    function labLeagueReason(d) {
+      return d.reason is string && d.reason.matches('^[^\\x00-\\x1f\\x7f]{8,200}$');
+    }
+    match /deda_weekly_direct_weeks/{w} {
+      allow get: if mapOwner() && labLeagueWeek(w);
+      allow list, write: if false;
+      match /scores/{id} {
+        allow get: if mapOwner() && labLeagueWeek(w) && labLeagueEvidence(w);
+        allow list: if mapOwner() && labLeagueWeek(w) && labLeagueEvidence(w) && request.query.limit <= 3;
+        allow write: if false;
+      }
+    }
+    match /deda_weekly_direct_control/{id} {
+      allow get: if mapOwner() && id == 'active';
+      allow list, delete: if false;
+      allow create, update: if id == 'active' && labAdmin() &&
+        request.resource.data.keys().hasOnly(['weekId','paused','reason','updatedAt','updatedBy','adminEventId','labWeekStart']) &&
+        request.resource.data.paused is bool && request.resource.data.updatedBy == request.auth.uid &&
+        request.resource.data.updatedAt == request.time && labLeagueReason(request.resource.data) &&
+        labLeagueStart(request.resource.data.weekId,request.resource.data.labWeekStart,true) &&
+        (!exists(/databases/$(database)/documents/deda_weekly_direct_control/active) ||
+         resource.data.weekId != request.resource.data.weekId || resource.data.paused != request.resource.data.paused) &&
+        labLeagueEventReceipt(request.resource.data,request.resource.data.paused ? 'pause' : 'resume','');
+    }
+    function labLeagueFreeze(w,id,b,d) {
+      let np = /databases/$(database)/documents/deda_weekly_direct_notices/$(w)/users/$(id);
+      let expected = d.frozen ? 'تم تعليق اعتماد نقاطك في الدوري الأسبوعي مؤقتاً لغرض المراجعة. تستمر المهام ونقاط المستوى بصورة طبيعية.' :
+        'اكتملت مراجعة نقاط الدوري ورفعت الإدارة التجميد عن مشاركتك.';
+      return labAdmin() && id == labLeagueOriginalId() && d.publicId == id && d.weekId == w &&
+        d.keys().hasOnly(['weekId','publicId','frozen','notice','reason','updatedAt','updatedBy','adminEventId','labWeekStart']) &&
+        d.frozen is bool && (b == null || b.frozen != d.frozen) && d.notice == expected &&
+        d.updatedBy == request.auth.uid && d.updatedAt == request.time && labLeagueReason(d) &&
+        labLeagueStart(w,d.labWeekStart,false) && labLeagueEvidence(w) &&
+        get(/databases/$(database)/documents/deda_weekly_direct_weeks/$(w)/scores/$(id)).data.publicId == id &&
+        getAfter(np).data == {'weekId':w,'publicId':id,'frozen':d.frozen,'notice':expected,
+          'updatedAt':request.time,'updatedBy':request.auth.uid,'adminEventId':d.adminEventId,'labWeekStart':d.labWeekStart} &&
+        labLeagueEventReceipt(d,d.frozen ? 'freeze' : 'unfreeze',id);
+    }
+    match /deda_weekly_direct_reviews/{w}/users/{id} {
+      allow get: if labAdmin() && labLeagueWeek(w) && id in [labLeagueOriginalId(),'@DEDA-QA5678'];
+      allow list: if labAdmin() && labLeagueWeek(w) && request.query.limit <= 3 &&
+        resource.data.publicId in [labLeagueOriginalId(),'@DEDA-QA5678'];
+      allow create, update: if labLeagueFreeze(w,id,
+        exists(/databases/$(database)/documents/deda_weekly_direct_reviews/$(w)/users/$(id)) ? resource.data : null,request.resource.data);
+      allow delete: if false;
+    }
+    match /deda_weekly_direct_notices/{w}/users/{id} {
+      allow get: if mapOwner() && labLeagueWeek(w) && id == labLeagueOriginalId();
+      allow list: if labAdmin() && labLeagueWeek(w) && resource.data.publicId == labLeagueOriginalId();
+      allow create, update: if owner(request.auth.uid) && id == labLeagueOriginalId() &&
+        getAfter(/databases/$(database)/documents/deda_weekly_direct_reviews/$(w)/users/$(id)).data.updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/deda_weekly_direct_reviews/$(w)/users/$(id)).data.adminEventId == request.resource.data.adminEventId &&
+        (!exists(/databases/$(database)/documents/deda_weekly_direct_reviews/$(w)/users/$(id)) ||
+         get(/databases/$(database)/documents/deda_weekly_direct_reviews/$(w)/users/$(id)).data.get('adminEventId','') != request.resource.data.adminEventId);
+      allow delete: if false;
+    }
+    function labLeagueAmount(a,prior,i) {
+      return a[i] is int && a[i] >= prior[i] && a[i] <= 1000000;
+    }
+    function labLeaguePrizeFloor() {
+      return [250,200,150,100,100,100,100,100,100,100];
+    }
+    function labLeaguePrizePriorValid(path) {
+      let floor = labLeaguePrizeFloor();
+      let prior = exists(path) ? get(path).data.amounts : floor;
+      return prior is list && prior.size() == 10 &&
+        labLeagueAmount(prior,floor,0) && labLeagueAmount(prior,floor,1) && labLeagueAmount(prior,floor,2) &&
+        labLeagueAmount(prior,floor,3) && labLeagueAmount(prior,floor,4) && labLeagueAmount(prior,floor,5) &&
+        labLeagueAmount(prior,floor,6) && labLeagueAmount(prior,floor,7) && labLeagueAmount(prior,floor,8) && labLeagueAmount(prior,floor,9);
+    }
+    function labLeaguePrizePlan(w,b,d) {
+      let prior = b == null ? labLeaguePrizeFloor() : b.amounts;
+      let control = get(/databases/$(database)/documents/deda_weekly_direct_control/active).data;
+      return labAdmin() && d.keys().hasOnly(['weekId','amounts','reason','updatedBy','updatedAt','adminEventId','labWeekStart']) &&
+        d.weekId == w && d.updatedBy == request.auth.uid && d.updatedAt == request.time && labLeagueReason(d) &&
+        labLeagueStart(w,d.labWeekStart,true) && labLeagueEvidence(w) &&
+        request.time < d.labWeekStart + duration.value(162,'h') &&
+        control.weekId == w && control.paused == true && prior is list && prior.size() == 10 &&
+        d.amounts is list && d.amounts.size() == 10 && d.amounts != prior &&
+        labLeagueAmount(d.amounts,prior,0) && labLeagueAmount(d.amounts,prior,1) && labLeagueAmount(d.amounts,prior,2) &&
+        labLeagueAmount(d.amounts,prior,3) && labLeagueAmount(d.amounts,prior,4) && labLeagueAmount(d.amounts,prior,5) &&
+        labLeagueAmount(d.amounts,prior,6) && labLeagueAmount(d.amounts,prior,7) && labLeagueAmount(d.amounts,prior,8) && labLeagueAmount(d.amounts,prior,9) &&
+        labLeagueEventReceipt(d,'prizes_increase','');
+    }
+    match /deda_weekly_direct_prize_plans/{w} {
+      allow get: if mapOwner() && labLeagueWeek(w) && labLeagueEvidence(w);
+      allow list, delete: if false;
+      allow create, update: if labLeaguePrizePlan(w,
+        exists(/databases/$(database)/documents/deda_weekly_direct_prize_plans/$(w)) ? resource.data : null,request.resource.data);
+    }
+    match /deda_weekly_direct_admin_events/{id} {
+      allow get, list: if labAdmin() && resource.data.createdBy == request.auth.uid;
+      allow create: if owner(request.auth.uid) && id.matches('^[A-Za-z0-9]{20}$') && labLeagueEventCreate(id,request.resource.data);
+      allow update, delete: if false;
+    }
+    function labLeagueEventCreate(id,e) {
+      let cp = /databases/$(database)/documents/deda_weekly_direct_control/active;
+      let rp = /databases/$(database)/documents/deda_weekly_direct_reviews/$(e.weekId)/users/$(e.publicId == '' ? '_none' : e.publicId);
+      let pp = /databases/$(database)/documents/deda_weekly_direct_prize_plans/$(e.weekId);
+      let target = e.action in ['pause','resume'] ? cp : e.action == 'prizes_increase' ? pp : rp;
+      let d = getAfter(target).data;
+      return e.action in ['pause','resume','freeze','unfreeze','prizes_increase'] && d.adminEventId == id &&
+        d.updatedAt == request.time && (!exists(target) || get(target).data.get('adminEventId','') != id) &&
+        labLeagueEventValid(e,d,e.action,e.publicId) &&
+        (e.action != 'prizes_increase' || labLeaguePrizePriorValid(pp));
+    }
+    match /deda_diamond_gifts/{id} {
+      allow get, list: if mapOwner() && resource.data.sourceType == 'weekly_league' && resource.data.targetPublicId == labLeagueOriginalId();
+      allow write: if false;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }

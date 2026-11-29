@@ -12,6 +12,7 @@ import 'deda_section_operation_context.dart';
 import 'deda_profile_visible_diamonds.dart';
 import 'deda_stage02_lab_single_uid_2026_11_25.dart';
 import 'deda_weekly_league_clock.dart';
+import 'deda_admin_league_live_data.dart' show DedaAdminLeagueRow, DedaAdminLeagueProjection;
 import 'deda_weekly_community_outbox.dart';
 
 /// Read-only envelope. Only the guarded server transaction establishes source
@@ -765,6 +766,26 @@ class DedaStage04LeagueRead {
     return Map<String,dynamic>.unmodifiable(gift);
   }
 
+  static void verifyWeeklyGiftSet(DedaStage04ProfileView profile,
+      Map<String, Map<String, dynamic>> gifts, {String? week}) {
+    final expected = <String>{};
+    for (final raw in profile.diamondGiftRecords) {
+      if (raw is! Map) throw const FormatException('gift-protected-row');
+      if (raw['sourceType'] != 'weekly_league') continue;
+      final recordWeek = raw['weekId'];
+      if (recordWeek is! String) throw const FormatException('league-gift-protected-week');
+      if (week == null || week == recordWeek) {
+        expected.add('deda-weekly-$recordWeek-${profile.originalId.substring(1)}');
+      }
+    }
+    if (expected.length != gifts.length || !expected.containsAll(gifts.keys)) {
+      throw StateError('league-gift-original-receipts-incomplete');
+    }
+    for (final gift in gifts.entries) {
+      verifyWeeklyGift(profile, gift.key, gift.value);
+    }
+  }
+
   Set<String> claims(String id)=>verifiedWeeks(requireCurrent())[id]??const <String>{};
 
   void verifyOwnerScore(String week,Map<String,dynamic>? score){
@@ -833,6 +854,18 @@ class DedaStage04LeagueRead {
     }
     validateOwnerScore(p,week,scores[p.originalId]);
     return Map.unmodifiable(result);
+  }
+
+  /// Administrative formatting over the SAME protected complete proof.
+  /// Reject any row the legacy formatter would silently omit.
+  static List<DedaAdminLeagueRow> projectAdminRanking(DedaStage04ProfileView profile,
+      String week,Map<String,dynamic>? proof,Map<String,Map<String,dynamic>> scores) {
+    verifyRankingProof(profile,week,proof,scores);
+    final rows=DedaAdminLeagueProjection.fromRecords(scores.entries);
+    if(rows.length!=scores.length) {
+      throw StateError('admin-league-projection-would-omit-score');
+    }
+    return rows;
   }
 
   void verifyUnchanged(DedaStage04LeagueRead fresh){

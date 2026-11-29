@@ -2,7 +2,7 @@ import {test,before,after,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp,collection,getDocs,query,where,Timestamp,deleteField,documentId} from 'firebase/firestore';
+import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp,collection,getDocs,query,where,Timestamp,deleteField,documentId,limit} from 'firebase/firestore';
 const uid='PLmG06Uhhheef1hDE2MLfX6DEpg2';
 const projectId='demo-deda-stage03-uid';
 let env;
@@ -983,4 +983,147 @@ test('04/12 admin name editor rejects revoked role, foreign UID, standalone audi
   await assertSucceeds(renameAdmin(db));
   await assertFails(updateDoc(doc(db,'admin_audit','Rcdefghijklmnopqrstu'),{oldDisplayName:'Forged'}));
   await assertFails(deleteDoc(doc(db,'admin_audit','Rcdefghijklmnopqrstu')));
+});
+
+const labLeagueId = '@DEDA-QA1234';
+const leagueWeekMs = 7 * 24 * 60 * 60 * 1000;
+const leagueOriginMs = Date.UTC(2026, 9, 31, 3);
+const leagueReason = 'Synthetic ranking review';
+const leagueEvent = (db, id = auditId) => doc(db, 'deda_weekly_direct_admin_events', id);
+const leagueAccountPath = 'deda_lab_uid_authority/' + uid + '/account/current';
+
+function leagueTestWeek(previous = false) {
+  const elapsed = Math.floor((Date.now() - leagueOriginMs) / leagueWeekMs);
+  const start = new Date(leagueOriginMs + (elapsed - Number(previous)) * leagueWeekMs);
+  return {weekId: start.toISOString().slice(0, 10), labWeekStart: Timestamp.fromDate(start)};
+}
+
+test('04/12 league proof, bounded rankings and weekly receipts are read-only and UID scoped', async () => {
+  const db = client();
+  const {weekId} = leagueTestWeek();
+  const weekPath = 'deda_weekly_direct_weeks/' + weekId;
+  const gift = {sourceType: 'weekly_league', targetPublicId: labLeagueId, amount: 250};
+  await seed({
+    [leagueAccountPath]: {profile: {originalId: labLeagueId}},
+    [weekPath]: {format: 1, synthetic: true, complete: true, ownerUid: uid, weekId},
+    [weekPath + '/scores/' + labLeagueId]: {publicId: labLeagueId, weekId, weeklyXp: 20},
+    'deda_diamond_gifts/original': gift,
+    'deda_diamond_gifts/foreign': {...gift, targetPublicId: '@OTHER'},
+  });
+  const scored = collection(db, weekPath, 'scores');
+  assert.equal((await assertSucceeds(getDocs(query(scored, limit(3))))).size, 1);
+  await assertFails(getDocs(scored));
+  await assertFails(getDoc(doc(client('foreign'), weekPath)));
+  await assertFails(updateDoc(doc(db, weekPath), {complete: false}));
+  await assertFails(updateDoc(doc(db, weekPath, 'scores', labLeagueId), {weeklyXp: 999}));
+  const gifts = collection(db, 'deda_diamond_gifts');
+  assert.equal((await assertSucceeds(getDocs(query(gifts,
+    where('sourceType', '==', 'weekly_league'), where('targetPublicId', '==', labLeagueId))))).size, 1);
+  await assertFails(getDoc(doc(db, 'deda_diamond_gifts', 'foreign')));
+  await assertFails(setDoc(doc(db, 'deda_diamond_gifts', 'minted'), gift));
+});
+
+test('04/12 league pause requires its original immutable audit and a current GM grant', async () => {
+  const db = client();
+  const week = leagueTestWeek();
+  const control = doc(db, 'deda_weekly_direct_control', 'active');
+  const change = {
+    ...week, paused: true, reason: leagueReason, updatedAt: serverTimestamp(),
+    updatedBy: uid, adminEventId: auditId,
+  };
+  const audit = {
+    ...week, action: 'pause', publicId: '', reason: leagueReason,
+    createdBy: uid, createdAt: serverTimestamp(),
+  };
+  const pause = (override = {}) => {
+    const batch = writeBatch(db);
+    batch.set(control, change);
+    batch.set(leagueEvent(db), {...audit, ...override});
+    return batch.commit();
+  };
+  await assertFails(pause());
+  await provisionAdmin();
+  await assertFails(setDoc(control, change));
+  await assertFails(setDoc(leagueEvent(db), audit));
+  await assertFails(pause({action: 'resume'}));
+  await assertSucceeds(pause());
+  assert.equal((await assertSucceeds(getDoc(doc(client(), control.path)))).data().paused, true);
+  await assertFails(pause());
+  await assertFails(updateDoc(leagueEvent(db), {reason: 'Changed after commit'}));
+});
+
+test('04/12 league freeze links owner review, notification and audit atomically', async () => {
+  const db = client();
+  const week = leagueTestWeek(true);
+  const weekPath = 'deda_weekly_direct_weeks/' + week.weekId;
+  const review = doc(db, 'deda_weekly_direct_reviews', week.weekId, 'users', labLeagueId);
+  const notice = doc(db, 'deda_weekly_direct_notices', week.weekId, 'users', labLeagueId);
+  const shared = {
+    ...week, publicId: labLeagueId, frozen: true, updatedAt: serverTimestamp(),
+    updatedBy: uid, adminEventId: auditId,
+    notice: 'تم تعليق اعتماد نقاطك في الدوري الأسبوعي مؤقتاً لغرض المراجعة. تستمر المهام ونقاط المستوى بصورة طبيعية.',
+  };
+  await provisionAdmin();
+  await seed({
+    [leagueAccountPath]: {profile: {originalId: labLeagueId}},
+    [weekPath]: {...week, format: 1, synthetic: true, complete: true, ownerUid: uid},
+    [weekPath + '/scores/' + labLeagueId]: {publicId: labLeagueId, weekId: week.weekId, weeklyXp: 20},
+  });
+  const freeze = (message = shared.notice) => {
+    const batch = writeBatch(db);
+    batch.set(review, {...shared, reason: leagueReason});
+    batch.set(notice, {...shared, notice: message});
+    batch.set(leagueEvent(db), {
+      ...week, action: 'freeze', publicId: labLeagueId, reason: leagueReason,
+      createdBy: uid, createdAt: serverTimestamp(),
+    });
+    return batch.commit();
+  };
+  await assertFails(setDoc(notice, shared));
+  await assertFails(freeze('Unapproved text'));
+  await assertSucceeds(freeze());
+  assert.equal((await assertSucceeds(getDoc(doc(client(), notice.path)))).data().frozen, true);
+  const reviews = collection(db, 'deda_weekly_direct_reviews', week.weekId, 'users');
+  const own = query(reviews, where('publicId', 'in', [labLeagueId, '@DEDA-QA5678']), limit(3));
+  assert.equal((await assertSucceeds(getDocs(own))).size, 1);
+  await assertFails(freeze());
+});
+
+test('04/12 league prize-plan edit requires an audited increase during the paused current week', async () => {
+  const db = client();
+  const week = leagueTestWeek();
+  const plan = doc(db, 'deda_weekly_direct_prize_plans', week.weekId);
+  const weekPath = 'deda_weekly_direct_weeks/' + week.weekId;
+  const proof = {...week, format: 1, synthetic: true, complete: true, ownerUid: uid};
+  const baseline = [250, 200, 150, 100, 100, 100, 100, 100, 100, 100];
+  const amounts = [260, ...baseline.slice(1)];
+  const change = (next, receipt = true, id = auditId) => {
+    const batch = writeBatch(db);
+    batch.set(plan, {
+      ...week, amounts: next, reason: leagueReason, adminEventId: id,
+      updatedBy: uid, updatedAt: serverTimestamp(),
+    });
+    if (receipt) batch.set(leagueEvent(db, id), {
+      ...week, action: 'prizes_increase', publicId: '', reason: leagueReason,
+      createdBy: uid, createdAt: serverTimestamp(),
+    });
+    return batch.commit();
+  };
+  await provisionAdmin();
+  await seed({
+    [weekPath]: proof,
+    'deda_weekly_direct_control/active': {weekId: week.weekId, paused: false},
+  });
+  await assertFails(change(amounts));
+  await seed({'deda_weekly_direct_control/active': {weekId: week.weekId, paused: true}});
+  await assertFails(change(amounts, false));
+  await assertFails(change(baseline));
+  if (Date.now() >= week.labWeekStart.toMillis() + 162 * 60 * 60 * 1000) {
+    await assertFails(change(amounts));
+    assert.equal((await assertSucceeds(getDoc(plan))).exists(), false);
+  } else {
+    await assertSucceeds(change(amounts));
+    assert.deepEqual((await assertSucceeds(getDoc(plan))).data().amounts, amounts);
+    await assertFails(change(baseline, true, 'Bbcdefghijklmnopqrst'));
+  }
 });

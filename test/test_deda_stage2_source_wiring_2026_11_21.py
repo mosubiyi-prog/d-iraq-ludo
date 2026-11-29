@@ -2001,7 +2001,10 @@ class Stage2GoogleAdminSourceTests(unittest.TestCase):
         read=service.split('Future<Map<String,dynamic>> readScopedLeague(',1)[1].split(
             'Future<List<Map<String,dynamic>>> readScopedLeagueArchive(',1)[0]
         self.assertEqual(read.count("collection('deda_diamond_gifts')"),1)
-        self.assertIn(".where('sourceType',isEqualTo:'weekly_league').limit(100)",read)
+        self.assertIn(".where('sourceType',isEqualTo:'weekly_league')",read)
+        self.assertIn("giftQuery.limit(100)",read)
+        self.assertIn("where('targetPublicId',isEqualTo:lab.profile.originalId)",read)
+        self.assertIn("DedaStage04LeagueRead.verifyWeeklyGiftSet(",read)
         self.assertIn("if (gifts.docs.length>=100) {",read)
         self.assertIn("receipts={'verified':false,'limited':true};",read)
         self.assertIn("'verified':true,'count':accepted.length",read)
