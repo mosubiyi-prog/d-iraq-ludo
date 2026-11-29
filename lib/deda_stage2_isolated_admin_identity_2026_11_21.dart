@@ -4215,7 +4215,8 @@ class DedaIsolatedAdminIdentity {
     if (_labOwnerSnapshot == null) return query;
     if (!_labOwnerCurrent()) throw StateError('stage04-admin-owner-session-changed');
     if (collection == 'support_requests' || collection == 'place_requests' ||
-        collection == 'published_places') {
+        collection == 'published_places' ||
+        collection == 'admin_trash_place_requests' || collection == 'admin_trash_places') {
       return query.where('ownerUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
     if (collection == 'admin_audit') {
@@ -5132,7 +5133,11 @@ class DedaIsolatedAdminIdentity {
       final currentTrash = await transaction.get(trashRef);
       final live = currentSource.data();
       final archived = currentTrash.data();
-      if (_auth.currentUser?.uid != uid ||
+      if (!_labOwnerCurrent() || !_labAdminMatches(uid) ||
+          (_labOwnerSnapshot != null &&
+            ((live ?? archived)?['ownerUid'] != uid ||
+             (live ?? archived)?['accountKey'] != uid)) ||
+          _auth.currentUser?.uid != uid ||
           _mainAuth.currentUser?.uid != publicUid ||
           !DedaIsolatedAdminProofPolicy.placeArchiveActionAllowed(
             admin: admin,
@@ -5149,6 +5154,7 @@ class DedaIsolatedAdminIdentity {
         // archive cannot be created or the Firestore rules revoke GM access.
         transaction.set(trashRef, <String, dynamic>{
           ...live!,
+          if (_labOwnerSnapshot != null) 'adminArchiveAuditId': auditRef.id,
           'originalId': recordId,
           'trashKind': sourceCollection == 'place_requests'
               ? 'place_request' : 'published_place',
@@ -5174,6 +5180,9 @@ class DedaIsolatedAdminIdentity {
             restored.remove(key);
           }
           restored['published'] = true;
+        }
+        if (_labOwnerSnapshot != null) {
+          restored['adminArchiveAuditId'] = auditRef.id;
         }
         restored['updatedAt'] = FieldValue.serverTimestamp();
         transaction.set(sourceRef, restored);

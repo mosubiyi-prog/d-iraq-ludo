@@ -188,9 +188,105 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/owner_place_notifications/$(d.adminReviewAuditId)).data,a.sourceId)));
     }
 
+    // 04/12 reversible archive: exact backup + source delete + immutable audit.
+    function archivePath(c,id) {
+      return /databases/$(database)/documents/$(c == 'place_requests' ? 'admin_trash_place_requests' : 'admin_trash_places')/$(id);
+    }
+    function sourcePath(c,id) {
+      return /databases/$(database)/documents/$(c)/$(id);
+    }
+    function archiveMeta() {
+      return ['originalId','trashKind','deletedFromCollection','deletedAt',
+        'deletedByUid','deletedByName','deletedByRole','adminArchiveAuditId'];
+    }
+    function archiveOwner(d) {
+      return d.ownerUid == request.auth.uid && d.accountKey == request.auth.uid;
+    }
+    function archiveAuditValid(a,c,id,d,restore) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole',
+          'sourceCollection','sourceId','placeName','approvalNumber','restoredByUid','createdAt']) &&
+        a.action == (c == 'place_requests' ? (restore ? 'place_request_restored' : 'place_request_deleted') :
+          (restore ? 'published_place_restored_from_trash' : 'published_place_deleted')) &&
+        a.adminUid == request.auth.uid && a.adminName == labAdminDoc().displayName &&
+        a.adminRole == 'general_manager' && a.sourceCollection == c && a.sourceId == id &&
+        a.placeName == d.get('placeName',d.get('name','')) &&
+        a.approvalNumber == d.get('approvalNumber','') && a.createdAt == request.time &&
+        (restore ? a.restoredByUid == request.auth.uid : !a.keys().hasAny(['restoredByUid']));
+    }
+    function archiveReceipt(d,c,id,restore) {
+      let aid = d.adminArchiveAuditId;
+      let ap = supportAuditPath(aid);
+      return aid is string && aid.matches('^[A-Za-z0-9]{20}$') &&
+        !exists(ap) && existsAfter(ap) &&
+        archiveAuditValid(getAfter(ap).data,c,id,d,restore);
+    }
+    function archiveTrash(c,id) {
+      let sp = sourcePath(c,id);
+      let tp = archivePath(c,id);
+      let s = get(sp).data;
+      let t = getAfter(tp).data;
+      return labAdmin() && id.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        exists(sp) && !existsAfter(sp) && !exists(tp) && existsAfter(tp) &&
+        archiveOwner(s) && archiveOwner(t) &&
+        t.diff(s).affectedKeys().hasOnly(archiveMeta()) &&
+        t.keys().hasAll(s.keys()) && t.originalId == id && t.deletedFromCollection == c &&
+        t.trashKind == (c == 'place_requests' ? 'place_request' : 'published_place') &&
+        t.deletedAt == request.time && t.deletedByUid == request.auth.uid &&
+        t.deletedByName == labAdminDoc().displayName && t.deletedByRole == 'general_manager' &&
+        archiveReceipt(t,c,id,false);
+    }
+    function archiveRestore(c,id) {
+      let sp = sourcePath(c,id);
+      let tp = archivePath(c,id);
+      let t = get(tp).data;
+      let s = getAfter(sp).data;
+      return labAdmin() && id.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        !exists(sp) && existsAfter(sp) && exists(tp) && !existsAfter(tp) &&
+        archiveOwner(t) && archiveOwner(s) && t.originalId == id && t.deletedFromCollection == c &&
+        t.trashKind == (c == 'place_requests' ? 'place_request' : 'published_place') &&
+        t.deletedAt is timestamp && t.deletedByUid == request.auth.uid &&
+        s.updatedAt == request.time && !s.keys().hasAny(['originalId','trashKind','deletedFromCollection',
+          'deletedAt','deletedByUid','deletedByName','deletedByRole']) &&
+        s.diff(t).affectedKeys().hasOnly(archiveMeta().concat(['updatedAt',
+          'published','hiddenByManager','hiddenAt','hiddenByUid','hiddenByName'])) &&
+        (c == 'published_places' ? (s.published == true && !s.keys().hasAny([
+          'hiddenByManager','hiddenAt','hiddenByUid','hiddenByName'])) :
+          s.diff(t).affectedKeys().hasOnly(archiveMeta().concat(['updatedAt']))) &&
+        archiveReceipt(s,c,id,true);
+    }
+    function archiveAuditCreate(id,a) {
+      let c = a.sourceCollection;
+      let sid = a.sourceId;
+      let restore = a.action in ['place_request_restored','published_place_restored_from_trash'];
+      let d = getAfter(restore ? sourcePath(c,sid) : archivePath(c,sid)).data;
+      return labAdmin() && c in ['place_requests','published_places'] &&
+        id.matches('^[A-Za-z0-9]{20}$') && sid.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        d.adminArchiveAuditId == id && archiveOwner(d) &&
+        archiveAuditValid(a,c,sid,d,restore) &&
+        (restore ? (!exists(sourcePath(c,sid)) && existsAfter(sourcePath(c,sid)) &&
+          exists(archivePath(c,sid)) && !existsAfter(archivePath(c,sid))) :
+          (exists(sourcePath(c,sid)) && !existsAfter(sourcePath(c,sid)) &&
+          !exists(archivePath(c,sid)) && existsAfter(archivePath(c,sid))));
+    }
+    match /admin_trash_place_requests/{id} {
+      allow get: if labAdmin() && (!exists(archivePath('place_requests',id)) || archiveOwner(resource.data));
+      allow list: if labAdmin() && archiveOwner(resource.data);
+      allow create: if archiveTrash('place_requests',id);
+      allow delete: if archiveRestore('place_requests',id);
+      allow update: if false;
+    }
+    match /admin_trash_places/{id} {
+      allow get: if labAdmin() && (!exists(archivePath('published_places',id)) || archiveOwner(resource.data));
+      allow list: if labAdmin() && archiveOwner(resource.data);
+      allow create: if archiveTrash('published_places',id);
+      allow delete: if archiveRestore('published_places',id);
+      allow update: if false;
+    }
+
     match /admin_audit/{id} {
       allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
-      allow create: if labAdmin() && id.matches('^[A-Za-z0-9]{20}$') &&
+      allow create: if request.resource.data.action in ['support_replied','support_status_changed'] &&
+        labAdmin() && id.matches('^[A-Za-z0-9]{20}$') &&
         request.resource.data.sourceId is string &&
         request.resource.data.sourceId.matches('^[A-Za-z0-9_-]{1,128}$') &&
         getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data.adminAuditId == id &&
@@ -199,7 +295,11 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data.updatedAt == request.time &&
         supportAuditValid(request.resource.data, request.resource.data.sourceId,
           getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data);
-      allow create: if placeAuditCreate(id, request.resource.data);
+      allow create: if request.resource.data.action in ['place_status_changed','owner_notification_sent'] &&
+        placeAuditCreate(id, request.resource.data);
+      allow create: if request.resource.data.action in ['place_request_deleted','place_request_restored',
+        'published_place_deleted','published_place_restored_from_trash'] &&
+        archiveAuditCreate(id, request.resource.data);
       allow update, delete: if false;
     }
     function owner(uid) {
@@ -334,7 +434,8 @@ service cloud.firestore {
       allow update: if mapOwner() && ownPublished(id) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isAvailableNow','updatedAt']) &&
         request.resource.data.isAvailableNow is bool && request.resource.data.updatedAt == request.time;
-      allow create, delete: if false;
+      allow create: if archiveRestore('published_places',id);
+      allow delete: if archiveTrash('published_places',id);
     }
     match /place_requests/{id} {
       allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_requests/$(id)) || resource.data.ownerUid == mapUid());
@@ -352,7 +453,8 @@ service cloud.firestore {
         placeContent(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(placeFields().concat(['status','updatedAt','resubmittedAt']));
       allow update: if placeAdminReview(resource.data,request.resource.data,id);
-      allow delete: if false;
+      allow create: if archiveRestore('place_requests',id);
+      allow delete: if archiveTrash('place_requests',id);
     }
     match /place_deletion_requests/{id} {
       allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_deletion_requests/$(id)) || resource.data.requesterUid == mapUid());

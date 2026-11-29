@@ -321,3 +321,71 @@ test('04/07 two devices share one hazard vote and cannot multiply counters or fo
   await assertFails(setDoc(doc(client(),'road_hazards','h','votes',uid),{uid,present:false,updatedAt:serverTimestamp()}));
 });
 
+
+// Original archive transaction shape, using only synthetic single-owner data.
+const archiveBatch=(db,c,id,original,{restore=false,audit=true,patch={},aid='Zbcdefghijklmnopqrst'}={})=>{
+  const tc=c==='place_requests'?'admin_trash_place_requests':'admin_trash_places';
+  const b=writeBatch(db),sp=doc(db,c,id),tp=doc(db,tc,id);
+  let d;
+  if(restore){
+    d={...original};
+    for(const k of ['originalId','trashKind','deletedFromCollection','deletedAt','deletedByUid','deletedByName','deletedByRole'])delete d[k];
+    if(c==='published_places'){
+      for(const k of ['hiddenByManager','hiddenAt','hiddenByUid','hiddenByName'])delete d[k];
+      d.published=true;
+    }
+    d={...d,updatedAt:serverTimestamp(),adminArchiveAuditId:aid,...patch};
+    b.set(sp,d);b.delete(tp);
+  }else{
+    d={...original,originalId:id,trashKind:c==='place_requests'?'place_request':'published_place',
+      deletedFromCollection:c,deletedAt:serverTimestamp(),deletedByUid:uid,deletedByName:adminName,
+      deletedByRole:'general_manager',adminArchiveAuditId:aid,...patch};
+    b.set(tp,d);b.delete(sp);
+  }
+  if(audit)b.set(doc(db,'admin_audit',aid),{
+    action:c==='place_requests'?(restore?'place_request_restored':'place_request_deleted'):
+      (restore?'published_place_restored_from_trash':'published_place_deleted'),
+    adminUid:uid,adminName,adminRole:'general_manager',sourceCollection:c,sourceId:id,
+    placeName:d.placeName??d.name??'',approvalNumber:d.approvalNumber??'',
+    ...(restore?{restoredByUid:uid}:{}),createdAt:serverTimestamp()});
+  return b.commit();
+};
+for(const c of ['place_requests','published_places']){
+  test(`04/12 ${c} exact reversible archive preserves data across devices and audits both writes`,async()=>{
+    await mapSeed();await provisionAdmin();const db=client(),id='archive-target';
+    const original={...(c==='place_requests'?request():place()),createdAt:Timestamp.now(),updatedAt:Timestamp.now()};
+    await seed({[c+'/'+id]:original});
+    await assertFails(archiveBatch(db,c,id,original,{audit:false}));
+    await assertFails(archiveBatch(db,c,id,original,{patch:{ownerUid:'foreign'}}));
+    await assertFails(archiveBatch(db,c,id,original,{patch:{placeName:'tampered'}}));
+    await assertSucceeds(archiveBatch(db,c,id,original));
+    const tc=c==='place_requests'?'admin_trash_place_requests':'admin_trash_places';
+    const second=client(),archived=(await assertSucceeds(getDoc(doc(second,tc,id)))).data();
+    assert.equal((await getDoc(doc(second,c,id))).exists(),false);
+    assert.equal(archived.placeName,original.placeName);
+    await assertFails(deleteDoc(doc(db,tc,id)));
+    await assertFails(archiveBatch(db,c,id,archived,{restore:true,audit:false,aid:'Ybcdefghijklmnopqrst'}));
+    await assertFails(archiveBatch(db,c,id,archived,{restore:true,aid:'Ybcdefghijklmnopqrst',patch:{accountKey:'foreign'}}));
+    await assertSucceeds(archiveBatch(db,c,id,archived,{restore:true,aid:'Ybcdefghijklmnopqrst'}));
+    assert.equal((await getDoc(doc(second,tc,id))).exists(),false);
+    assert.equal((await getDoc(doc(second,c,id))).data().placeName,original.placeName);
+    await assertFails(archiveBatch(db,c,id,original)); // audit replay
+  });
+  test(`04/12 ${c} archive rejects collision, revoked role and foreign ownership`,async()=>{
+    await mapSeed();await provisionAdmin();const db=client(),id='archive-target';
+    const original={...(c==='place_requests'?request():place()),createdAt:Timestamp.now(),updatedAt:Timestamp.now()};
+    await seed({[c+'/'+id]:original});
+    await assertFails(archiveBatch(client('foreign'),c,id,original));
+    await seed({[c+'/'+id]:{...original,ownerUid:'foreign',accountKey:'foreign'}});
+    await assertFails(archiveBatch(db,c,id,{...original,ownerUid:'foreign',accountKey:'foreign'}));
+    await seed({[c+'/'+id]:original});await provisionAdmin({...adminRole(),active:false});
+    await assertFails(archiveBatch(db,c,id,original));await provisionAdmin();
+    await assertSucceeds(archiveBatch(db,c,id,original));
+    await seed({[c+'/'+id]:{...original,placeName:'New live record'}});
+    const tc=c==='place_requests'?'admin_trash_place_requests':'admin_trash_places';
+    const archived=(await getDoc(doc(db,tc,id))).data();
+    await assertFails(archiveBatch(db,c,id,original,{aid:'Ybcdefghijklmnopqrst'}));
+    await assertFails(archiveBatch(db,c,id,archived,{restore:true,aid:'Ybcdefghijklmnopqrst'}));
+    assert.equal((await getDoc(doc(db,c,id))).data().placeName,'New live record');
+  });
+}
