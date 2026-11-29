@@ -762,3 +762,102 @@ test('04/12 report deletion rejects revoked role, foreign reporter and forged au
   await assertFails(deleteRoad(db,p,{patch:{adminUid:'foreign'}}));
   await seed({'road_hazards/admin-road':{...p,reporterUid:'foreign'}});await assertFails(deleteRoad(db,p));
 });
+
+const taskMeta=['revision','createdByUid','updatedByUid','createdAt','updatedAt'];
+const taskSlots=['share_personal_location','open_map','share_registered_place','open_saved_place','open_received_place','review_added_place','traffic_skills','long_trip'];
+const taskEditable=(slot,title='Synthetic daily task')=>({cycle:'daily',action:slot,titleAr:title,titleEn:title,
+  targetCount:1,rewardUnit:'points',rewardAmount:5,url:'',status:'draft'});
+const taskAudit=(c,id,revision,action,extra={})=>({action,adminUid:uid,adminName,adminRole:'general_manager',
+  sourceCollection:c,sourceId:id,revision,createdAt:serverTimestamp(),...extra});
+const taskAid=(c,id,revision)=>'task_'+c+'_'+id+'_'+revision;
+const saveTaskDraft=async(db,slot,{audit=true,patch={},title,revision}={})=>{
+  const id='daily_slot_'+slot,ref=doc(db,'admin_task_drafts',id),old=(await getDoc(ref)).data();
+  const next=revision??((old?.revision??0)+1),editable=taskEditable(slot,title),b=writeBatch(db);
+  b.set(ref,{...editable,revision:next,createdByUid:uid,updatedByUid:uid,createdAt:old?.createdAt??serverTimestamp(),updatedAt:serverTimestamp(),...patch});
+  if(audit)b.set(doc(db,'admin_audit',taskAid('admin_task_drafts',id,next)),taskAudit('admin_task_drafts',id,next,
+    old?'task_draft_updated':'task_draft_created',{after:editable,...(old?{before:Object.fromEntries(
+      ['titleAr','cycle','action','targetCount','rewardUnit','rewardAmount'].map(k=>[k,old[k]]))}:{})}));
+  return b.commit();
+};
+for(const slot of taskSlots)test(`04/12 original daily admin slot ${slot} saves and updates only with audit and revision`,async()=>{
+  await provisionAdmin();const db=client();
+  await assertFails(saveTaskDraft(db,slot,{audit:false}));await assertSucceeds(saveTaskDraft(db,slot));
+  await assertFails(saveTaskDraft(db,slot,{patch:{status:'published'}}));
+  await assertFails(saveTaskDraft(db,slot,{patch:{rewardAmount:5001}}));
+  await assertSucceeds(saveTaskDraft(db,slot,{title:'Updated synthetic daily task'}));
+  await assertFails(saveTaskDraft(db,slot,{revision:2}));
+  const row=(await getDoc(doc(client(),'admin_task_drafts','daily_slot_'+slot))).data();
+  assert.equal(row.revision,2);assert.equal(row.status,'draft');
+});
+const taskPreview=async(db,slot,{cancel=false,audit=true,patch={}}={})=>{
+  const id='preview_'+slot,ref=doc(db,'admin_daily_schedule_previews',id),old=(await getDoc(ref)).data();
+  const draft=(await getDoc(doc(db,'admin_task_drafts','daily_slot_'+slot))).data();
+  const revision=(old?.revision??0)+1,b=writeBatch(db);
+  const shifted=new Date(Date.now()+3*3600000),nextMidnight=Date.UTC(shifted.getUTCFullYear(),shifted.getUTCMonth(),shifted.getUTCDate()+1)-3*3600000;
+  if(cancel)b.update(ref,{status:'cancelled',revision,updatedByUid:uid,updatedAt:serverTimestamp(),...patch});
+  else b.set(ref,{slotId:slot,action:draft.action,titleAr:draft.titleAr,titleEn:draft.titleAr,targetCount:draft.targetCount,
+    rewardUnit:draft.rewardUnit,rewardAmount:draft.rewardAmount,url:draft.url,status:'pending',revision,
+    effectiveAt:Timestamp.fromMillis(nextMidnight),createdByUid:uid,createdAt:old?.createdAt??serverTimestamp(),
+    updatedByUid:uid,updatedAt:serverTimestamp(),...patch});
+  const after=Object.fromEntries(['cycle','action','titleAr','titleEn','targetCount','rewardUnit','rewardAmount','url','status'].map(k=>[k,draft[k]]));
+  if(audit)b.set(doc(db,'admin_audit',taskAid('admin_daily_schedule_previews',id,revision)),taskAudit('admin_daily_schedule_previews',id,revision,
+    cancel?'daily_schedule_preview_cancelled':'daily_schedule_preview_prepared',{slotId:slot,...(!cancel?{after}:{})}));
+  return b.commit();
+};
+test('04/12 private daily preview preserves template, Baghdad boundary and audited cancellation without publication',async()=>{
+  await provisionAdmin();const db=client();await saveTaskDraft(db,'open_map');
+  await assertFails(taskPreview(db,'open_map',{audit:false}));
+  await assertFails(taskPreview(db,'open_map',{patch:{rewardAmount:77}}));
+  await assertSucceeds(taskPreview(db,'open_map'));
+  assert.equal((await getDoc(doc(client(),'admin_daily_schedule_previews','preview_open_map'))).data().effectiveAt.toDate().getUTCHours(),21);
+  await assertFails(taskPreview(db,'open_map',{cancel:true,audit:false}));
+  await assertSucceeds(taskPreview(db,'open_map',{cancel:true}));
+  await assertFails(setDoc(doc(db,'deda_daily_published_task_slots','open_map'),{rewardAmount:99}));
+  await assertFails(setDoc(doc(db,'deda_lab_uid_authority',uid,'dailyAwards','forged'),{points:99}));
+});
+const socialAudit=(revision,action)=>taskAudit('deda_social_direct_drafts','featured',revision,action);
+const socialSave=async(db,{audit=true,patch={}}={})=>{
+  const ref=doc(db,'deda_social_direct_drafts','featured'),old=(await getDoc(ref)).data(),revision=(old?.revision??0)+1,b=writeBatch(db);
+  b.set(ref,{platform:'telegram',action:'follow',title:'Synthetic Telegram task',url:'https://t.me/dedaqa',rewardUnit:'diamonds',rewardAmount:10,
+    doubleWithRewardedAd:false,otherPlatform:'',otherAction:'',rewardsEnabled:false,status:'draft',revision,scheduledDay:'',activateAt:null,
+    createdByUid:uid,createdAt:old?.createdAt??serverTimestamp(),updatedByUid:uid,updatedAt:serverTimestamp(),...patch});
+  if(audit)b.set(doc(db,'admin_audit',taskAid('deda_social_direct_drafts','featured',revision)),socialAudit(revision,'social_task_draft_saved'));
+  return b.commit();
+};
+const socialSchedule=async(db,{cancel=false,audit=true,day=true,draft=true,dayPatch={}}={})=>{
+  const ref=doc(db,'deda_social_direct_drafts','featured'),old=(await getDoc(ref)).data(),revision=old.revision+1,b=writeBatch(db);
+  const date=new Date(Date.now()+24*3600000+3*3600000),y=date.getUTCFullYear(),m=date.getUTCMonth()+1,d=date.getUTCDate();
+  const dayId=cancel?old.scheduledDay:[y,String(m).padStart(2,'0'),String(d).padStart(2,'0')].join('-');
+  const when=cancel?old.activateAt:Timestamp.fromMillis(Date.UTC(y,m-1,d)-3*3600000);
+  const dp=doc(db,'deda_social_direct_days',dayId);
+  if(day){if(cancel){const previous=(await getDoc(dp)).data();b.update(dp,{status:'cancelled',revision:previous.revision+1,updatedByUid:uid,updatedAt:serverTimestamp(),...dayPatch});}
+    else b.set(dp,{dayId,year:y,month:m,day:d,activateAt:when,status:'scheduled',revision:1,platform:old.platform,action:old.action,
+      title:old.title,url:old.url,rewardUnit:old.rewardUnit,rewardAmount:old.rewardAmount,doubleWithRewardedAd:old.doubleWithRewardedAd,
+      rewardsEnabled:false,rewardClaimMode:'blocked-until-trusted-proof-and-ssv-ledger',createdByUid:uid,createdAt:serverTimestamp(),
+      updatedByUid:uid,updatedAt:serverTimestamp(),...dayPatch});}
+  if(draft)b.update(ref,{status:cancel?'cancelled':'scheduled',revision,...(!cancel?{scheduledDay:dayId,activateAt:when}:{}),updatedByUid:uid,updatedAt:serverTimestamp()});
+  if(audit)b.set(doc(db,'admin_audit',taskAid('deda_social_direct_drafts','featured',revision)),socialAudit(revision,cancel?'social_task_cancelled':'social_task_scheduled'));
+  return b.commit();
+};
+test('04/12 social task remains private and reward-disabled through audited save, schedule and cancel',async()=>{
+  await provisionAdmin();const db=client();await assertFails(socialSave(db,{audit:false}));
+  await assertFails(socialSave(db,{patch:{rewardsEnabled:true}}));await assertSucceeds(socialSave(db));
+  await assertFails(socialSchedule(db,{day:false}));await assertFails(socialSchedule(db,{draft:false}));
+  await assertFails(socialSchedule(db,{audit:false}));await assertFails(socialSchedule(db,{dayPatch:{rewardAmount:11}}));
+  await assertSucceeds(socialSchedule(db));
+  const scheduled=(await getDoc(doc(client(),'deda_social_direct_drafts','featured'))).data();
+  assert.equal(scheduled.rewardsEnabled,false);assert.equal(scheduled.activateAt.toDate().getUTCHours(),21);
+  await assertFails(socialSchedule(db,{cancel:true,day:false}));
+  await assertFails(socialSchedule(db,{cancel:true,draft:false}));
+  await assertSucceeds(socialSchedule(db,{cancel:true}));
+  assert.equal((await getDoc(doc(client(),'deda_social_direct_drafts','featured'))).data().status,'cancelled');
+  await assertFails(setDoc(doc(db,'deda_lab_uid_authority',uid,'taskAwardHistory','forged'),{diamonds:10}));
+});
+test('04/12 task controls deny revoked role, foreign ownership, arbitrary slot and audit-only forgery',async()=>{
+  await provisionAdmin();const db=client();await assertSucceeds(saveTaskDraft(db,'open_map'));
+  await assertSucceeds(getDocs(query(collection(db,'admin_task_drafts'),where('createdByUid','==',uid))));
+  await assertFails(getDocs(collection(db,'admin_task_drafts')));
+  await assertFails(saveTaskDraft(db,'arbitrary_slot'));
+  await provisionAdmin({...adminRole(),active:false});await assertFails(saveTaskDraft(db,'open_map'));await provisionAdmin();
+  await assertFails(setDoc(doc(db,'admin_audit',taskAid('admin_task_drafts','daily_slot_open_map',99)),taskAudit('admin_task_drafts','daily_slot_open_map',99,'task_draft_updated',{after:taskEditable('open_map')})));
+});

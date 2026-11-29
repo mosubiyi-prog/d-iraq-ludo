@@ -4289,6 +4289,10 @@ class DedaIsolatedAdminIdentity {
     if (collection == 'admins') {
       return query.where(FieldPath.documentId, isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
+    if (const <String>{'admin_task_drafts','admin_daily_schedule_previews',
+        'deda_social_direct_days'}.contains(collection)) {
+      return query.where('createdByUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
+    }
     if (collection == 'admin_invites') {
       return query.where('createdByUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
@@ -5848,15 +5852,35 @@ class DedaIsolatedAdminIdentity {
     }
   }
 
+  DocumentReference<Map<String, dynamic>> _scopedTaskAudit(
+      String collection, String id, int revision) {
+    if (_labOwnerSnapshot != null && !_labOwnerCurrent()) {
+      throw StateError('stage04-admin-task-session-changed');
+    }
+    return _firestore.collection('admin_audit').doc(_labOwnerSnapshot == null
+        ? null : 'task_${collection}_${id}_$revision');
+  }
+
+  void _auditLabSocialTask(Transaction tx, {required String uid,
+      required String name, required int revision, required String action}) {
+    if (_labOwnerSnapshot == null) return;
+    tx.set(_scopedTaskAudit('deda_social_direct_drafts','featured',revision),
+        <String,dynamic>{
+      'action':action,'adminUid':uid,'adminName':name,
+      'adminRole':'general_manager','sourceCollection':'deda_social_direct_drafts',
+      'sourceId':'featured','revision':revision,'createdAt':FieldValue.serverTimestamp(),
+    });
+  }
+
   /// One manager card; no public user's task ledger or wallet ever queried.
   Future<Map<String,dynamic>> readScopedTaskManagement({
     required String dedaPhone,
   }) async {
     final actor=await _tasksManager(dedaPhone);
     const opts=GetOptions(source:Source.server);
-    final draftsFuture=_firestore.collection('admin_task_drafts')
+    final draftsFuture=_labAdminReadQuery('admin_task_drafts', _firestore.collection('admin_task_drafts'))
       .limit(100).get(opts);
-    final previewsFuture=_firestore.collection('admin_daily_schedule_previews')
+    final previewsFuture=_labAdminReadQuery('admin_daily_schedule_previews', _firestore.collection('admin_daily_schedule_previews'))
       .limit(20).get(opts);
     final socialFuture=_firestore.collection('deda_social_direct_drafts')
       .doc('featured').get(opts);
@@ -5898,7 +5922,6 @@ class DedaIsolatedAdminIdentity {
     }
     final editable=draft.toEditableMap();
     final ref=_firestore.collection('admin_task_drafts').doc(slot.draftId);
-    final audit=_firestore.collection('admin_audit').doc();
     await _firestore.runTransaction((tx) async {
       final snap=await tx.get(ref);
       final previous=snap.data();
@@ -5917,6 +5940,7 @@ class DedaIsolatedAdminIdentity {
       }
       await _tasksRecheck(dedaPhone,actor);
       final revision=(previous?['revision'] as int?)??0;
+      final audit=_scopedTaskAudit('admin_task_drafts',ref.id,revision+1);
       if(snap.exists) {
         tx.update(ref,{
           ...editable,'revision':revision+1,
@@ -5938,6 +5962,7 @@ class DedaIsolatedAdminIdentity {
         'adminRole':'general_manager',
         'sourceCollection':'admin_task_drafts',
         'sourceId':ref.id,
+        if (_labOwnerSnapshot != null) 'revision':revision+1,
         if(snap.exists)'before':<String,dynamic>{
           'titleAr':previous?['titleAr'],
           'cycle':previous?['cycle'],
@@ -5964,7 +5989,6 @@ class DedaIsolatedAdminIdentity {
       .doc(slot.draftId);
     final ref=_firestore.collection('admin_daily_schedule_previews')
       .doc(DedaDailySchedulePolicy.previewId(dailySlotId));
-    final audit=_firestore.collection('admin_audit').doc();
     await _firestore.runTransaction((tx) async {
       final draftDoc=await tx.get(draftRef);
       final previous=await tx.get(ref);
@@ -5993,6 +6017,7 @@ class DedaIsolatedAdminIdentity {
         effectiveAt:when,trustedNow:now);
       final old=previous.data();
       final revision=(old?['revision'] as int?)??0;
+      final audit=_scopedTaskAudit('admin_daily_schedule_previews',ref.id,revision+1);
       await _tasksRecheck(dedaPhone,actor);
       final editable=model.toEditableMap();
       final values=<String,dynamic>{
@@ -6035,7 +6060,6 @@ class DedaIsolatedAdminIdentity {
     final actor=await _tasksManager(dedaPhone);
     final ref=_firestore.collection('admin_daily_schedule_previews')
       .doc(DedaDailySchedulePolicy.previewId(dailySlotId));
-    final audit=_firestore.collection('admin_audit').doc();
     await _firestore.runTransaction((tx) async {
       final snap=await tx.get(ref);
       final old=snap.data();
@@ -6048,6 +6072,7 @@ class DedaIsolatedAdminIdentity {
       }
       await _tasksRecheck(dedaPhone,actor);
       final rev=(old?['revision'] as int?)??0;
+      final audit=_scopedTaskAudit('admin_daily_schedule_previews',ref.id,rev+1);
       tx.update(ref,{
         'status':DedaDailySchedulePolicy.cancelled,
         'revision':rev+1,'updatedByUid':actor.uid,
@@ -6112,6 +6137,9 @@ class DedaIsolatedAdminIdentity {
         },
       };
       if(doc.exists){tx.update(ref,values);}else{tx.set(ref,values);}
+      _auditLabSocialTask(tx,uid:actor.uid,
+          name:(actor.gm['displayName']??'').toString(),
+          revision:revision+1,action:'social_task_draft_saved');
     });
     await _tasksRecheck(dedaPhone,actor);
   }
@@ -6170,6 +6198,9 @@ class DedaIsolatedAdminIdentity {
         'updatedByUid':actor.uid,
         'updatedAt':FieldValue.serverTimestamp(),
       });
+      _auditLabSocialTask(tx,uid:actor.uid,
+          name:(actor.gm['displayName']??'').toString(),
+          revision:expectedRevision+1,action:'social_task_scheduled');
     });
     await _tasksRecheck(dedaPhone,actor);
   }
@@ -6206,6 +6237,9 @@ class DedaIsolatedAdminIdentity {
         'status':'cancelled','revision':expectedRevision+1,
         'updatedByUid':actor.uid,'updatedAt':FieldValue.serverTimestamp(),
       });
+      _auditLabSocialTask(tx,uid:actor.uid,
+          name:(actor.gm['displayName']??'').toString(),
+          revision:expectedRevision+1,action:'social_task_cancelled');
     });
     await _tasksRecheck(dedaPhone,actor);
   }
