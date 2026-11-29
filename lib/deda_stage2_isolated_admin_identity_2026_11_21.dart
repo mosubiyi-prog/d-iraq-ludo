@@ -2533,10 +2533,39 @@ class DedaIsolatedAdminIdentity {
         _mainAuth.currentUser?.uid != publicUid) {
       throw StateError('deda-admin-isolated-name-not-authorized');
     }
-    await _firestore.collection('admins').doc(uid).update({
-      'displayName': clean,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    if (_labOwnerSnapshot == null) {
+      await _firestore.collection('admins').doc(uid).update({
+        'displayName': clean,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      final profile = _firestore.collection('admins').doc(uid);
+      final audit = _firestore.collection('admin_audit').doc();
+      await _firestore.runTransaction((tx) async {
+        final snapshot = await tx.get(profile);
+        final before = snapshot.data();
+        if (!snapshot.exists || snapshot.metadata.isFromCache ||
+            snapshot.metadata.hasPendingWrites || before == null ||
+            !_labOwnerCurrent() || !_labAdminMatches(uid) ||
+            _auth.currentUser?.uid != uid ||
+            _mainAuth.currentUser?.uid != publicUid || !await proof()) {
+          throw StateError('stage04-admin-name-session-or-proof-changed');
+        }
+        tx.update(profile, <String, dynamic>{
+          'displayName': clean,
+          'updatedAt': FieldValue.serverTimestamp(),
+          'adminProfileAuditId': audit.id,
+        });
+        tx.set(audit, <String, dynamic>{
+          'action': 'admin_display_name_updated',
+          'adminUid': uid, 'adminName': clean,
+          'adminRole': 'general_manager',
+          'sourceCollection': 'admins', 'sourceId': uid,
+          'oldDisplayName': before['displayName'],
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      });
+    }
     // Confirm the committed identity after a new fresh server proof. The
     // old main-app session must remain exactly the same throughout.
     final refreshed = await readVerifiedAdminProfile(dedaPhone: dedaPhone);

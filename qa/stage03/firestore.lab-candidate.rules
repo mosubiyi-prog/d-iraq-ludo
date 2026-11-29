@@ -52,7 +52,37 @@ service cloud.firestore {
       return owner(request.auth.uid) && labAdminRecord(d) &&
         labGatewayRecord(labGateway(d.accountKey), d.accountKey);
     }
+    // Existing admin Settings name editor; no role, gateway or user-profile write.
+    function adminNameAuditValid(a,b,d) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole',
+          'sourceCollection','sourceId','oldDisplayName','createdAt']) &&
+        a.action == 'admin_display_name_updated' && a.adminUid == request.auth.uid &&
+        a.adminName == d.displayName && a.adminRole == 'general_manager' &&
+        a.sourceCollection == 'admins' && a.sourceId == request.auth.uid &&
+        a.oldDisplayName == b.displayName && a.createdAt == request.time;
+    }
+    function adminNameUpdate(id,b,d) {
+      let ap = supportAuditPath(d.adminProfileAuditId);
+      return id == request.auth.uid && labAdmin() &&
+        d.diff(b).affectedKeys().hasOnly(['displayName','updatedAt','adminProfileAuditId']) &&
+        d.displayName is string && d.displayName.size() >= 2 && d.displayName.size() <= 100 &&
+        d.displayName.matches('^[^\\x00-\\x1f]{2,100}$') &&
+        d.updatedAt == request.time && d.adminProfileAuditId is string &&
+        d.adminProfileAuditId.matches('^[A-Za-z0-9]{20}$') &&
+        b.get('adminProfileAuditId','') != d.adminProfileAuditId &&
+        !exists(ap) && existsAfter(ap) && adminNameAuditValid(getAfter(ap).data,b,d);
+    }
+    function adminNameAuditCreate(id,a) {
+      let p = /databases/$(database)/documents/admins/$(request.auth.uid);
+      let b = get(p).data;
+      let d = getAfter(p).data;
+      return owner(request.auth.uid) && d.adminProfileAuditId == id &&
+        b.get('adminProfileAuditId','') != id && d.updatedAt == request.time &&
+        adminNameAuditValid(a,b,d);
+    }
+
     match /admins/{uid} {
+      allow update: if adminNameUpdate(uid,resource.data,request.resource.data);
       allow get: if owner(uid);
       allow list: if labAdmin() && uid == request.auth.uid;
       allow write: if false;
@@ -1147,6 +1177,8 @@ service cloud.firestore {
     }
 
     match /admin_audit/{id} {
+      allow create: if id.matches('^[A-Za-z0-9]{20}$') && request.resource.data.action == 'admin_display_name_updated' &&
+        adminNameAuditCreate(id,request.resource.data);
       allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
       allow create: if id.matches('^[A-Za-z0-9]{20}$') && request.resource.data.action == 'prize_winner_status_changed' &&
         winnerQueueAuditCreate(id,request.resource.data);

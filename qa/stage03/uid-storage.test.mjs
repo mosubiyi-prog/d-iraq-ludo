@@ -941,3 +941,46 @@ test('04/12 account queue refuses revoked role, standalone audit and foreign acc
   await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'account_deletion_requests','own-queue'),{accountKey:'foreign'}));
   await assertFails(accountQueueDecision(db));
 });
+
+
+const renameAdmin=(db,{name='Updated QA manager',audit=true,patch={},auditPatch={},aid='Rcdefghijklmnopqrstu'}={})=>{
+  const b=writeBatch(db);
+  b.update(doc(db,'admins',uid),{displayName:name,updatedAt:serverTimestamp(),adminProfileAuditId:aid,...patch});
+  if(audit)b.set(doc(db,'admin_audit',aid),{action:'admin_display_name_updated',adminUid:uid,adminName:name,
+    adminRole:'general_manager',sourceCollection:'admins',sourceId:uid,oldDisplayName:adminName,createdAt:serverTimestamp(),...auditPatch});
+  return b.commit();
+};
+test('04/12 existing admin Settings name editor commits a fresh audit and preserves role, gateway and central profile',async()=>{
+  await provisionAdmin();await centralUserFixture();const db=client();
+  await assertSucceeds(renameAdmin(db));
+  const row=(await getDoc(doc(client(),'admins',uid))).data();
+  assert.equal(row.displayName,'Updated QA manager');assert.equal(row.role,'general_manager');
+  assert.equal(row.uid,uid);assert.equal(row.email,'deda-qa-test@example.com');assert.equal(row.accountKey,adminPhone);
+  assert.equal((await getDoc(doc(client(),'admin_entry_access',adminPhone))).data().adminUid,uid);
+  assert.equal((await getDoc(doc(client(),'deda_lab_uid_authority',uid,'account','current'))).data().profile.displayName,'Central QA owner');
+  assert.equal((await getDoc(doc(client(),'admin_audit','Rcdefghijklmnopqrstu'))).data().oldDisplayName,adminName);
+  await assertSucceeds(renameAdmin(db,{name:'Another QA manager',aid:'Scdefghijklmnopqrstu',auditPatch:{oldDisplayName:'Updated QA manager'}}));
+  assert.equal((await getDoc(doc(client(),'admins',uid))).data().displayName,'Another QA manager');
+});
+test('04/12 admin name changes reject missing or forged audit, replay, invalid text and permission changes',async()=>{
+  await provisionAdmin();const db=client();
+  await assertFails(renameAdmin(db,{audit:false}));
+  for(const name of ['A','X'.repeat(101),'First\nSecond','First\nSecond\nThird','First\u0000Second'])
+    await assertFails(renameAdmin(db,{name}));
+  for(const patch of [{role:'employee'},{permissions:{viewUsers:true}},{uid:'foreign'},{accountKey:'9647700000001'},{email:'foreign@example.com'},{active:false},{status:'suspended'}])
+    await assertFails(renameAdmin(db,{patch}));
+  await assertFails(renameAdmin(db,{auditPatch:{oldDisplayName:'Forged prior name'}}));
+  await assertSucceeds(renameAdmin(db));
+  await assertFails(renameAdmin(db,{name:'Replay name'}));
+  assert.equal((await getDoc(doc(db,'admins',uid))).data().displayName,'Updated QA manager');
+});
+test('04/12 admin name editor rejects revoked role, foreign UID, standalone audit and modifications of the audit',async()=>{
+  await provisionAdmin();const db=client();
+  await assertFails(setDoc(doc(db,'admin_audit','Rcdefghijklmnopqrstu'),{action:'admin_display_name_updated',adminUid:uid,
+    adminName:'Forged name',adminRole:'general_manager',sourceCollection:'admins',sourceId:uid,oldDisplayName:adminName,createdAt:serverTimestamp()}));
+  await assertFails(renameAdmin(client('foreign')));
+  await provisionAdmin({...adminRole(),active:false});await assertFails(renameAdmin(db));await provisionAdmin();
+  await assertSucceeds(renameAdmin(db));
+  await assertFails(updateDoc(doc(db,'admin_audit','Rcdefghijklmnopqrstu'),{oldDisplayName:'Forged'}));
+  await assertFails(deleteDoc(doc(db,'admin_audit','Rcdefghijklmnopqrstu')));
+});
