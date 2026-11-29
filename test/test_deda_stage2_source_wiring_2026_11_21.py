@@ -527,6 +527,14 @@ class Stage2GoogleAdminSourceTests(unittest.TestCase):
         self.assertIn("requiredPermission: 'viewTeam'",listing)
         self.assertIn('!await proof()',listing)
         self.assertNotIn('FirebaseAuth.instance',listing)
+        self.assertIn('onAuthorizedGateway: lab',listing)
+        self.assertIn('verified == null || !_labOwnerCurrent() || !_labAdminMatches(uid)',listing)
+        self.assertLess(listing.index('return [verified];'),
+                        listing.index("_firestore.collection('admin_entry_access')"))
+        proof=backend.split('Future<bool> _serverAuthorizedAdmin(',1)[1].split(
+            'Future<String?> verifyRestoredAdminSession(',1)[0]
+        self.assertIn('if (granted && entry != null)',proof)
+        self.assertIn('onAuthorizedGateway?.call(entryProof.id, entry);',proof)
         addition=backend.split('Future<void> addScopedGeneralManagerGateway(',1)[1].split(
             '  /// Fail closed on ambiguous',1)[0]
         self.assertIn('_firestore.runTransaction((tx) async {',addition)
@@ -547,6 +555,8 @@ class Stage2GoogleAdminSourceTests(unittest.TestCase):
         self.assertIn('!await proof()',removal)
         self.assertNotIn('FirebaseAuth.instance',removal)
         self.assertNotIn('FirebaseFirestore.instance',removal)
+        for mutation in (addition, removal):
+            self.assertIn('if (!dedaIsolatedAdminIdentityEnabled || _labOwnerSnapshot != null)',mutation)
 
 
     def test_isolated_staff_activation_claim_and_secondary_only(self):

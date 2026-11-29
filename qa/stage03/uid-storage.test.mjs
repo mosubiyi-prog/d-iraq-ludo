@@ -75,7 +75,11 @@ test('04/12 admin proof uses the exact existing UID and server-bound gateway; no
   await provisionAdmin();
   assert.equal((await assertSucceeds(getDoc(a))).data().uid,uid);
   assert.equal((await assertSucceeds(getDoc(g))).data().adminUid,uid);
+  assert.equal((await assertSucceeds(getDoc(doc(client(),'admin_entry_access',adminPhone)))).id,adminPhone);
   await assertFails(getDoc(doc(db,'admin_entry_access','9647700000001')));
+  await assertFails(getDoc(doc(client('foreign'),'admin_entry_access',adminPhone)));
+  await assertFails(getDocs(query(collection(db,'admin_entry_access'),
+    where('accessType','==','general_manager_gateway'),limit(51))));
   await assertFails(getDoc(doc(client('foreign'),'admins',uid)));
   await assertFails(updateDoc(a,{role:'employee'}));await assertFails(deleteDoc(g));
   await assertFails(getDocs(collection(db,'admins')));

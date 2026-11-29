@@ -1240,6 +1240,7 @@ class DedaIsolatedAdminIdentity {
     required String? expectedPublicUid,
     String? requiredPermission,
     void Function(Map<String, dynamic>)? onAuthorizedAdmin,
+    void Function(String, Map<String, dynamic>)? onAuthorizedGateway,
   }) async {
     final phone = DedaIsolatedAdminProofPolicy.canonicalIraqiPhone(dedaPhone);
     if (phone.isEmpty || uid.isEmpty ||
@@ -1294,6 +1295,9 @@ class DedaIsolatedAdminIdentity {
         ));
     if (granted && verifiedAdmin != null) {
       onAuthorizedAdmin?.call(Map<String, dynamic>.from(verifiedAdmin));
+    }
+    if (granted && entry != null) {
+      onAuthorizedGateway?.call(entryProof.id, entry);
     }
     return granted;
   }
@@ -4035,12 +4039,33 @@ class DedaIsolatedAdminIdentity {
     }
     final uid = user.uid;
     final publicUid = _mainAuth.currentUser?.uid;
+    Map<String, dynamic> gatewayRow(String id, Map<String, dynamic> entry) => {
+      'id': id,
+      'accountKey': entry['accountKey'],
+      'phone': entry['phone'],
+      'active': entry['active'],
+      'status': entry['status'],
+      'accessType': entry['accessType'],
+      'allowedRole': entry['allowedRole'],
+    };
+    final lab = _labOwnerSnapshot != null;
+    Map<String, dynamic>? gateway;
     Future<bool> proof() => _serverAuthorizedAdmin(
       uid: uid, dedaPhone: dedaPhone, expectedPublicUid: publicUid,
       requiredPermission: 'viewTeam',
+      onAuthorizedGateway: lab
+          ? (id, entry) => gateway = gatewayRow(id, entry)
+          : null,
     );
     if (publicUid == null || !await proof()) {
       throw StateError('deda-admin-isolated-gateway-list-denied');
+    }
+    if (lab) {
+      final verified = gateway;
+      if (verified == null || !_labOwnerCurrent() || !_labAdminMatches(uid)) {
+        throw StateError('deda-admin-isolated-gateway-list-proof-changed');
+      }
+      return [verified];
     }
     final snap = await _firestore.collection('admin_entry_access')
         .where('accessType', isEqualTo: 'general_manager_gateway')
@@ -4052,15 +4077,8 @@ class DedaIsolatedAdminIdentity {
         !await proof()) {
       throw StateError('deda-admin-isolated-gateway-list-proof-changed');
     }
-    final rows = snap.docs.map((doc) => <String, dynamic>{
-      'id': doc.id,
-      'accountKey': doc.data()['accountKey'],
-      'phone': doc.data()['phone'],
-      'active': doc.data()['active'],
-      'status': doc.data()['status'],
-      'accessType': doc.data()['accessType'],
-      'allowedRole': doc.data()['allowedRole'],
-    }).toList(growable: false);
+    final rows = snap.docs.map((doc) => gatewayRow(doc.id, doc.data()))
+        .toList(growable: false);
     rows.sort((a, b) =>
         (a['id'] ?? '').toString().compareTo((b['id'] ?? '').toString()));
     return rows;
@@ -4072,7 +4090,7 @@ class DedaIsolatedAdminIdentity {
     required String dedaPhone,
     required String targetPhone,
   }) async {
-    if (!dedaIsolatedAdminIdentityEnabled) {
+    if (!dedaIsolatedAdminIdentityEnabled || _labOwnerSnapshot != null) {
       throw StateError('deda-admin-isolated-gateway-add-disabled');
     }
     final targetPhoneKey =
@@ -4141,7 +4159,7 @@ class DedaIsolatedAdminIdentity {
     required String targetPhone,
     required String reason,
   }) async {
-    if (!dedaIsolatedAdminIdentityEnabled) {
+    if (!dedaIsolatedAdminIdentityEnabled || _labOwnerSnapshot != null) {
       throw StateError('deda-admin-isolated-gateway-remove-disabled');
     }
     final targetPhoneKey =
