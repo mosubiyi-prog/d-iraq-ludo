@@ -15,6 +15,32 @@ const head=db=>doc(db,'deda_lab_uid_private',uid);
 const receipt=(db,id)=>doc(db,'deda_lab_uid_private',uid,'versions',id);
 const data=(v=1,id='a'.repeat(48),extra={})=>({format:1,uid,version:v,mutationId:id,payload:'{"favorites":["lab-only"]}',updatedAt:serverTimestamp(),...extra});
 const commit=(db,d)=>{const b=writeBatch(db);b.set(head(db),d);b.set(receipt(db,d.mutationId),d);return b.commit()};
+const ticket=()=>({ownerUid:uid,accountKey:uid,type:'problem',name:'Synthetic owner',phone:'Synthetic',
+  message:'Synthetic support message',imageUrls:[],imageMimeTypes:[],imageUrl:null,imageBase64:null,
+  imageMimeType:null,status:'new',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+test('04/11 same UID creates original support ticket; second device sees reply; no phone history',async()=>{
+  const db=client(),ref=doc(db,'support_requests','synthetic-ticket');
+  await assertSucceeds(setDoc(ref,ticket()));
+  await env.withSecurityRulesDisabled(async ctx=>{await updateDoc(doc(ctx.firestore(),'support_requests','synthetic-ticket'),{status:'replied',adminReply:'Synthetic reply'});});
+  const second=client();
+  const records=await assertSucceeds(getDocs(query(collection(second,'support_requests'),where('ownerUid','==',uid))));
+  assert.equal(records.size,1);assert.equal(records.docs[0].data().adminReply,'Synthetic reply');
+  await assertFails(getDocs(query(collection(second,'support_requests'),where('accountKey','==',uid))));
+});
+test('04/11 wrong owner, guest, anonymous, role injection, forged reply and edits are denied',async()=>{
+  for(const db of [client('other'),client(uid,'anonymous'),env.unauthenticatedContext().firestore()]) {
+    await assertFails(setDoc(doc(db,'support_requests','foreign'),ticket()));
+  }
+  const db=client(),ref=doc(db,'support_requests','synthetic-ticket');
+  await assertFails(setDoc(ref,{...ticket(),role:'admin'}));
+  await assertFails(setDoc(ref,{...ticket(),accountKey:'07700000000'}));
+  await assertFails(setDoc(ref,{...ticket(),status:'replied',adminReply:'fake'}));
+  await assertSucceeds(setDoc(ref,ticket()));
+  await assertFails(updateDoc(ref,{adminReply:'fake',status:'closed'}));
+  await assertFails(deleteDoc(ref));
+  await assertFails(getDoc(doc(client('other'),'support_requests','synthetic-ticket')));
+  await assertFails(getDocs(collection(db,'support_requests')));
+});
 test('atomic commit and fresh client server read',async()=>{await assertSucceeds(commit(client(),data())); const s=await assertSucceeds(getDoc(head(client())));assert.equal(s.data().version,1);});
 test('wrong UID, anonymous provider, signed out and collection list denied',async()=>{await assertSucceeds(commit(client(),data()));for(const db of [client('other'),client(uid,'anonymous'),env.unauthenticatedContext().firestore()]){await assertFails(getDoc(head(db)));await assertFails(commit(db,data(2,'b'.repeat(48))));}await assertFails(getDocs(collection(client(),'deda_lab_uid_private')));});
 test('head alone, receipt alone, skipped version and repeated receipt denied',async()=>{let db=client();await assertFails(setDoc(head(db),data()));await assertFails(setDoc(receipt(db,'a'.repeat(48)),data()));await assertSucceeds(commit(db,data()));await assertFails(commit(db,data(3,'b'.repeat(48))));await assertFails(commit(db,data(2)));await assertSucceeds(commit(db,data(2,'b'.repeat(48))));await assertFails(deleteDoc(head(db)));await assertFails(deleteDoc(receipt(db,'a'.repeat(48))));});
@@ -162,3 +188,4 @@ test('04/07 two devices share one hazard vote and cannot multiply counters or fo
   await assertFails(setDoc(doc(client(),'road_hazards','h','votes','other'),{uid:'other',present:true,updatedAt:serverTimestamp()}));
   await assertFails(setDoc(doc(client(),'road_hazards','h','votes',uid),{uid,present:false,updatedAt:serverTimestamp()}));
 });
+
