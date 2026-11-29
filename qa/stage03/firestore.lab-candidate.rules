@@ -253,8 +253,9 @@ service cloud.firestore {
         (c == 'published_places' ? (s.published == true && !s.keys().hasAny([
           'hiddenByManager','hiddenAt','hiddenByUid','hiddenByName'])) :
           (s.diff(t).affectedKeys().hasOnly(archiveMeta().concat(['updatedAt'])) &&
-           (!(s.status in ['pending','reviewing']) || lockAvailable() ||
-            get(/databases/$(database)/documents/place_request_locks/$(request.auth.uid)).data.requestId == id))) &&
+           (!(s.status in ['pending','reviewing']) ||
+            (getAfter(/databases/$(database)/documents/place_request_locks/$(request.auth.uid)).data.requestId == id &&
+             getAfter(/databases/$(database)/documents/place_request_locks/$(request.auth.uid)).data.updatedAt == request.time)))) &&
         archiveReceipt(s,c,id,true);
     }
     function archiveAuditCreate(id,a) {
@@ -760,8 +761,19 @@ service cloud.firestore {
         !exists(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)) ||
         !(get(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)).data.status in ['pending','reviewing']);
     }
+    function restoredRequestLock(d) {
+      let rp = reviewRequestPath(d.requestId);
+      let tp = archivePath('place_requests',d.requestId);
+      return labAdmin() && d.keys().hasOnly(['requestId','updatedAt']) &&
+        d.requestId.matches('^[A-Za-z0-9_-]{1,128}$') && d.updatedAt == request.time &&
+        (lockAvailable() || get(/databases/$(database)/documents/place_request_locks/$(request.auth.uid)).data.requestId == d.requestId) &&
+        exists(tp) && !existsAfter(tp) && !exists(rp) && existsAfter(rp) &&
+        getAfter(rp).data.status in ['pending','reviewing'] && archiveOwner(getAfter(rp).data) &&
+        getAfter(rp).data.get('adminArchiveAuditId','').matches('^[A-Za-z0-9]{20}$');
+    }
     match /place_request_locks/{uid} {
       allow get: if mapOwner() && uid == mapUid();
+      allow create, update: if uid == request.auth.uid && restoredRequestLock(request.resource.data);
       allow create, update: if mapOwner() && uid == mapUid() && lockAvailable() &&
         request.resource.data.keys().hasOnly(['requestId','updatedAt']) &&
         request.resource.data.requestId is string && request.resource.data.requestId.matches('^[A-Za-z0-9_-]{1,128}$') &&

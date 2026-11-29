@@ -5234,6 +5234,14 @@ class DedaIsolatedAdminIdentity {
         }
         restored['updatedAt'] = FieldValue.serverTimestamp();
         transaction.set(sourceRef, restored);
+        if (_labOwnerSnapshot != null && sourceCollection == 'place_requests' &&
+            const <String>{'pending', 'reviewing'}.contains(restored['status'])) {
+          transaction.set(_firestore.collection('place_request_locks').doc(uid),
+              <String, dynamic>{
+            'requestId': recordId,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
         transaction.delete(trashRef);
       } else {
         // Permanent delete is ONLY of the already archived document.

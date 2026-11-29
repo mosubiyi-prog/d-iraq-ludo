@@ -323,7 +323,7 @@ test('04/07 two devices share one hazard vote and cannot multiply counters or fo
 
 
 // Original archive transaction shape, using only synthetic single-owner data.
-const archiveBatch=(db,c,id,original,{restore=false,audit=true,patch={},aid='Zbcdefghijklmnopqrst'}={})=>{
+const archiveBatch=(db,c,id,original,{restore=false,restoreLock=true,audit=true,patch={},aid='Zbcdefghijklmnopqrst'}={})=>{
   const tc=c==='place_requests'?'admin_trash_place_requests':'admin_trash_places';
   const b=writeBatch(db),sp=doc(db,c,id),tp=doc(db,tc,id);
   let d;
@@ -335,7 +335,10 @@ const archiveBatch=(db,c,id,original,{restore=false,audit=true,patch={},aid='Zbc
       d.published=true;
     }
     d={...d,updatedAt:serverTimestamp(),adminArchiveAuditId:aid,...patch};
-    b.set(sp,d);b.delete(tp);
+    b.set(sp,d);
+    if(restoreLock&&c==='place_requests'&&['pending','reviewing'].includes(d.status))
+      b.set(doc(db,'place_request_locks',uid),{requestId:id,updatedAt:serverTimestamp()});
+    b.delete(tp);
   }else{
     d={...original,originalId:id,trashKind:c==='place_requests'?'place_request':'published_place',
       deletedFromCollection:c,deletedAt:serverTimestamp(),deletedByUid:uid,deletedByName:adminName,
@@ -648,3 +651,18 @@ for(const c of ['place_requests','published_places']){
     assert.equal((await getDoc(doc(client(),'admin_audit','purge_Zbcdefghijklmnopqrst'))).data().deletedByUid,uid);
   });
 }
+
+
+test('04/12 restored pending request rebinds the lock after a newer request finishes',async()=>{
+  await mapSeed();await provisionAdmin();const db=client(),id='archived-pending';
+  await assertSucceeds(commitRequest(db,id,request()));
+  const original=(await getDoc(doc(db,'place_requests',id))).data();
+  await assertSucceeds(archiveBatch(db,'place_requests',id,original));
+  await assertSucceeds(commitRequest(db,'newer-finished',request()));
+  await seed({'place_requests/newer-finished':{...original,status:'approved'}});
+  const archived=(await getDoc(doc(db,'admin_trash_place_requests',id))).data();
+  await assertFails(archiveBatch(db,'place_requests',id,archived,{restore:true,restoreLock:false,aid:'Ybcdefghijklmnopqrst'}));
+  await assertSucceeds(archiveBatch(db,'place_requests',id,archived,{restore:true,aid:'Ybcdefghijklmnopqrst'}));
+  assert.equal((await getDoc(doc(client(),'place_request_locks',uid))).data().requestId,id);
+  await assertFails(commitRequest(client(),'must-not-duplicate',request()));
+});
