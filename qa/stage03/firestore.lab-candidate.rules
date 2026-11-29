@@ -54,7 +54,8 @@ service cloud.firestore {
     }
     match /admins/{uid} {
       allow get: if owner(uid);
-      allow list, write: if false;
+      allow list: if labAdmin() && uid == request.auth.uid;
+      allow write: if false;
     }
     match /admin_entry_access/{phone} {
       allow get: if owner(request.auth.uid) && labAdminRecord(labAdminDoc()) &&
@@ -615,8 +616,90 @@ service cloud.firestore {
         archivePurgeAuditValid(a,a.sourceCollection,a.sourceId,t);
     }
 
+    // Read the existing protected account; never create a second users row.
+    function readUserAudit(a) {
+      let p = get(/databases/$(database)/documents/deda_lab_uid_authority/$(request.auth.uid)/account/current).data;
+      return labAdmin() && a.keys().hasOnly(['action','ownerUid','accountKey','targetUserName','targetUserPhone',
+          'sourceCollection','sourceId','adminUid','adminName','adminRole','createdAt']) &&
+        a.action == 'read_user_account' && a.ownerUid == request.auth.uid && a.accountKey == request.auth.uid &&
+        a.sourceCollection == 'users' && a.sourceId == request.auth.uid &&
+        a.targetUserName == p.profile.displayName && a.targetUserPhone == '' &&
+        p.uid == request.auth.uid && p.complete == true &&
+        a.adminUid == request.auth.uid && a.adminName == labAdminDoc().displayName &&
+        a.adminRole == 'general_manager' && a.createdAt == request.time;
+    }
+    match /admin_invites/{id} {
+      allow get, list: if labAdmin() && resource.data.createdByUid == request.auth.uid;
+      allow write: if false;
+    }
+    match /admin_recovery_requests/{id} {
+      allow get, list: if labAdmin() && resource.data.targetAdminUid == request.auth.uid;
+      allow write: if false;
+    }
+    function userRecoveryAuditValid(a,id,d) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','sourceCollection','sourceId','reason','createdAt']) &&
+        a.action == (d.status == 'review' ? 'recovery_reviewed' : 'recovery_rejected') &&
+        a.adminUid == request.auth.uid && a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' &&
+        a.sourceCollection == 'recovery_requests' && a.sourceId == id &&
+        a.reason == (d.status == 'review' ? d.reviewNote : d.rejectionReason) && a.createdAt == request.time;
+    }
+    function userRecoveryReview(b,d,id) {
+      let ap = supportAuditPath(d.adminRecoveryAuditId);
+      return labAdmin() && b.requesterUid == request.auth.uid && b.accountKey == request.auth.uid &&
+        d.adminRecoveryAuditId is string && d.adminRecoveryAuditId.matches('^[A-Za-z0-9]{20}$') &&
+        !exists(ap) && existsAfter(ap) && d.updatedAt == request.time &&
+        ((b.status == 'new' && d.status == 'review' &&
+          d.diff(b).affectedKeys().hasOnly(['status','reviewNote','reviewedBy','updatedAt','adminRecoveryAuditId']) &&
+          d.reviewedBy == request.auth.uid && d.reviewNote is string && d.reviewNote.size() >= 5 && d.reviewNote.size() <= 250) ||
+         (b.status in ['new','review'] && d.status == 'rejected' &&
+          d.diff(b).affectedKeys().hasOnly(['status','rejectionReason','rejectedBy','updatedAt','rejectedAt','adminRecoveryAuditId']) &&
+          d.rejectedBy == request.auth.uid && d.rejectedAt == request.time &&
+          d.rejectionReason is string && d.rejectionReason.size() >= 5 && d.rejectionReason.size() <= 250)) &&
+        userRecoveryAuditValid(getAfter(ap).data,id,d);
+    }
+    match /recovery_requests/{id} {
+      allow get, list: if labAdmin() && resource.data.requesterUid == request.auth.uid;
+      allow update: if request.resource.data.status in ['review','rejected'] && userRecoveryReview(resource.data,request.resource.data,id);
+      allow create, delete: if false;
+    }
+    function userRecoveryAuditCreate(id,a) {
+      let rp = /databases/$(database)/documents/recovery_requests/$(a.sourceId);
+      let b = get(rp).data;
+      let d = getAfter(rp).data;
+      return owner(request.auth.uid) && b.requesterUid == request.auth.uid && b.accountKey == request.auth.uid &&
+        b.status != d.status && b.status in ['new','review'] && d.status in ['review','rejected'] &&
+        d.updatedAt == request.time && d.adminRecoveryAuditId == id && userRecoveryAuditValid(a,a.sourceId,d);
+    }
+    function roadAuditPath(id,d) {
+      return supportAuditPath('road_'+id+'_'+string(d.createdAt.toMillis()));
+    }
+    function roadAuditValid(a,id,d) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','details','createdAt']) &&
+        a.action == 'road_hazard_deleted' && a.adminUid == request.auth.uid &&
+        a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' && a.createdAt == request.time &&
+        a.details.keys().hasOnly(['targetId','reason','hazardType','adminUid']) &&
+        a.details.targetId == id && a.details.adminUid == request.auth.uid && a.details.hazardType == d.type &&
+        a.details.reason is string && a.details.reason.size() > 0 && a.details.reason.size() <= 500;
+    }
+    function roadDelete(id,d) {
+      let ap = roadAuditPath(id,d);
+      return labAdmin() && d.reporterUid == request.auth.uid && d.createdAt is timestamp &&
+        id.matches('^[A-Za-z0-9_-]{1,128}$') && !exists(ap) && existsAfter(ap) && roadAuditValid(getAfter(ap).data,id,d);
+    }
+    function roadAuditCreate(id,a) {
+      let target = a.details.targetId;
+      let hp = /databases/$(database)/documents/road_hazards/$(target);
+      let d = get(hp).data;
+      return owner(request.auth.uid) && d.reporterUid == request.auth.uid && !existsAfter(hp) &&
+        id == 'road_'+target+'_'+string(d.createdAt.toMillis()) && roadAuditValid(a,target,d);
+    }
+
     match /admin_audit/{id} {
       allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
+      allow create: if id.matches('^[A-Za-z0-9]{20}$') && request.resource.data.action == 'read_user_account' && readUserAudit(request.resource.data);
+      allow create: if id.matches('^[A-Za-z0-9]{20}$') && request.resource.data.action in ['recovery_reviewed','recovery_rejected'] &&
+        userRecoveryAuditCreate(id,request.resource.data);
+      allow create: if request.resource.data.action == 'road_hazard_deleted' && roadAuditCreate(id,request.resource.data);
       allow create: if request.resource.data.action in ['support_replied','support_status_changed'] &&
         labAdmin() && id.matches('^[A-Za-z0-9]{20}$') &&
         request.resource.data.sourceId is string &&
@@ -936,6 +1019,8 @@ service cloud.firestore {
           : after.lastConfirmedAt == before.lastConfirmedAt && after.expiresAt == before.expiresAt);
     }
     match /road_hazards/{id} {
+      allow get: if labAdmin() && !exists(/databases/$(database)/documents/road_hazards/$(id));
+      allow delete: if roadDelete(id,resource.data);
       allow get, list: if mapOwner() && resource.data.status == 'active';
       allow create: if mapOwner() && request.resource.data.keys().hasOnly([
           'reporterUid','type','latitude','longitude','heading','status','confirmations','resolvedReports',

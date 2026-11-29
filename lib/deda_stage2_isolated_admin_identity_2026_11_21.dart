@@ -2611,8 +2611,8 @@ class DedaIsolatedAdminIdentity {
     if (publicUid == null || !await proof()) {
       throw StateError('deda-admin-isolated-road-role-denied');
     }
-    final snapshot = await _firestore.collection('road_hazards')
-        .where('status', isEqualTo: 'active')
+    final snapshot = await _labAdminReadQuery('road_hazards',
+        _firestore.collection('road_hazards')).where('status', isEqualTo: 'active')
         .limit(500).get(const GetOptions(source: Source.server));
     if (snapshot.metadata.isFromCache ||
         snapshot.metadata.hasPendingWrites ||
@@ -2708,7 +2708,7 @@ class DedaIsolatedAdminIdentity {
       throw StateError('deda-admin-isolated-road-delete-role-denied');
     }
     final docRef = _firestore.collection('road_hazards').doc(cleanId);
-    final auditRef = _firestore.collection('admin_audit').doc();
+    final fallbackAuditRef = _firestore.collection('admin_audit').doc();
     await _firestore.runTransaction((transaction) async {
       final target = await transaction.get(docRef);
       if (!target.exists) {
@@ -2722,6 +2722,15 @@ class DedaIsolatedAdminIdentity {
           verifiedAdmin?['role'] == 'province_agent') {
         throw StateError('deda-admin-isolated-road-delete-proof-changed');
       }
+      final created = target.data()?['createdAt'];
+      if (_labOwnerSnapshot != null &&
+          (!_labOwnerCurrent() || !_labAdminMatches(uid) ||
+           target.data()?['reporterUid'] != uid || created is! Timestamp)) {
+        throw StateError('stage04-admin-road-owner-denied');
+      }
+      final auditRef = _labOwnerSnapshot == null ? fallbackAuditRef
+          : _firestore.collection('admin_audit').doc(
+              'road_${cleanId}_${(created as Timestamp).millisecondsSinceEpoch}');
       transaction.delete(docRef);
       transaction.set(auditRef, <String, dynamic>{
         'action': 'road_hazard_deleted',
@@ -2774,6 +2783,13 @@ class DedaIsolatedAdminIdentity {
     );
     if (scope == null || scope.isNotEmpty) {
       throw StateError('deda-admin-isolated-user-directory-scope-unknown');
+    }
+    if (_labOwnerSnapshot != null) {
+      final profile = await readScopedAdminRecord(
+        dedaPhone: dedaPhone, collection: 'users',
+        recordId: DedaStage02LabSingleUid.approvedUid,
+      );
+      return profile == null ? <Map<String, dynamic>>[] : [profile];
     }
     final records = <Map<String, dynamic>>[];
     QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
@@ -2857,7 +2873,7 @@ class DedaIsolatedAdminIdentity {
       final queries = <Query<Map<String, dynamic>>>[
         _firestore.collection(collection)
             .where('ownerUid', isEqualTo: userUid),
-        if (accountKey.isNotEmpty)
+        if (_labOwnerSnapshot == null && accountKey.isNotEmpty)
           _firestore.collection(collection)
               .where('accountKey', isEqualTo: accountKey),
       ];
@@ -2901,7 +2917,8 @@ class DedaIsolatedAdminIdentity {
     // writing reviewed-by metadata into their public account.
     final auditId = 'read_' + adminUid + '_' + userUid + '_' +
         (DateTime.now().millisecondsSinceEpoch ~/ 5000).toString();
-    await _firestore.collection('admin_audit').doc(auditId).set(
+    await _firestore.collection('admin_audit').doc(
+      _labOwnerSnapshot == null ? auditId : null).set(
       <String, dynamic>{
         'action': 'read_user_account',
         'ownerUid': userUid,
@@ -3016,8 +3033,8 @@ class DedaIsolatedAdminIdentity {
             startAfter.metadata.hasPendingWrites)) {
       throw StateError('deda-isolated-user-recovery-cursor-denied');
     }
-    Query<Map<String, dynamic>> query = _firestore.collection(collection)
-        .orderBy('createdAt', descending: true);
+    Query<Map<String, dynamic>> query = _labAdminReadQuery(
+        collection, _firestore.collection(collection)).orderBy('createdAt', descending: true);
     if (startAfter != null) query = query.startAfterDocument(startAfter);
     final snapshot = await query.limit(51)
         .get(const GetOptions(source: Source.server));
@@ -3060,6 +3077,19 @@ class DedaIsolatedAdminIdentity {
     required String accountKey,
     required String requestedName,
   }) async {
+    if (_labOwnerSnapshot != null) {
+      if (accountKey != DedaStage02LabSingleUid.approvedUid || requestedName.trim().isEmpty) {
+        throw StateError('stage04-admin-recovery-account-denied');
+      }
+      final profile = await readScopedAdminRecord(
+        dedaPhone: dedaPhone, collection: 'users', recordId: accountKey,
+      );
+      String normalized(String value) =>
+          value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+      return (directoryActive: profile != null, profileExists: profile != null,
+          nameMatches: profile != null &&
+            normalized((profile['name'] ?? '').toString()) == normalized(requestedName));
+    }
     final phone = DedaIsolatedAdminProofPolicy.canonicalIraqiPhone(accountKey);
     if (!dedaIsolatedAdminIdentityEnabled || phone.isEmpty ||
         requestedName.trim().isEmpty) {
@@ -3148,8 +3178,11 @@ class DedaIsolatedAdminIdentity {
           data['requesterUid'] is! String ||
           !DedaIsolatedAdminProofPolicy.validScopedDocumentId(
               data['requesterUid'] as String) ||
-          DedaIsolatedAdminProofPolicy.canonicalIraqiPhone(
-              (data['accountKey'] ?? '').toString()).isEmpty ||
+          (_labOwnerSnapshot != null
+            ? (data['requesterUid'] != uid || data['accountKey'] != uid ||
+               !_labOwnerCurrent() || !_labAdminMatches(uid))
+            : DedaIsolatedAdminProofPolicy.canonicalIraqiPhone(
+                (data['accountKey'] ?? '').toString()).isEmpty) ||
           _auth.currentUser?.uid != uid ||
           _mainAuth.currentUser?.uid != publicUid ||
           !await proof() || gm?['role'] != 'general_manager') {
@@ -3158,6 +3191,7 @@ class DedaIsolatedAdminIdentity {
       // A review/rejection changes only queue metadata, not credential.
       tx.update(request, <String, dynamic>{
         'status': action == 'review' ? 'review' : 'rejected',
+        if (_labOwnerSnapshot != null) 'adminRecoveryAuditId': audit.id,
         if (action == 'review') 'reviewNote': note,
         if (action == 'reject') 'rejectionReason': note,
         if (action == 'review') 'reviewedBy': uid,
@@ -3220,6 +3254,13 @@ class DedaIsolatedAdminIdentity {
     );
     if (filters == null) {
       throw StateError('deda-admin-isolated-query-scope-unverified');
+    }
+    if (_labOwnerSnapshot != null && collection == 'users') {
+      final profile = await readScopedAdminRecord(
+        dedaPhone: dedaPhone, collection: 'users',
+        recordId: DedaStage02LabSingleUid.approvedUid,
+      );
+      return profile == null ? <Map<String, dynamic>>[] : [profile];
     }
     Query<Map<String, dynamic>> query = _labAdminReadQuery(collection, _firestore.collection(collection));
     final since = filters['createdAtMin'];
@@ -4187,12 +4228,35 @@ class DedaIsolatedAdminIdentity {
     if (!await proof()) {
       throw StateError('deda-admin-isolated-detail-permission-denied');
     }
-    final snapshot = await _firestore.collection(collection).doc(recordId)
-        .get(const GetOptions(source: Source.server));
+    final labUser = _labOwnerSnapshot != null && collection == 'users';
+    if (labUser && recordId != DedaStage02LabSingleUid.approvedUid) {
+      throw StateError('stage04-admin-user-uid-denied');
+    }
+    final snapshot = labUser
+        ? await _firestore.doc('deda_lab_uid_authority/$recordId/account/current')
+            .get(const GetOptions(source: Source.server))
+        : await _firestore.collection(collection).doc(recordId)
+            .get(const GetOptions(source: Source.server));
     if (snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) {
       throw StateError('deda-admin-isolated-detail-server-required');
     }
-    final data = snapshot.data();
+    final raw = snapshot.data();
+    Map<String, dynamic>? data = raw;
+    if (labUser && raw != null) {
+      final profile = raw['profile'];
+      if (raw['uid'] != recordId || raw['complete'] != true ||
+          profile is! Map || profile['displayName'] is! String ||
+          (profile['displayName'] as String).trim().isEmpty ||
+          profile['originalId'] is! String || profile['activeId'] is! String) {
+        throw StateError('stage04-admin-user-projection-invalid');
+      }
+      data = <String, dynamic>{
+        'id': recordId, 'uid': recordId, 'ownerUid': recordId,
+        'accountKey': recordId, 'name': profile['displayName'],
+        'originalId': profile['originalId'], 'activeId': profile['activeId'],
+        'fixedColor': profile['fixedColor'],
+      };
+    }
     bool inScope() => data == null ||
         DedaIsolatedAdminProofPolicy.scopedDocumentMatches(
           admin: verifiedAdmin, collection: collection, data: data,
@@ -4203,7 +4267,7 @@ class DedaIsolatedAdminIdentity {
       throw StateError('deda-admin-isolated-detail-proof-changed');
     }
     if (!snapshot.exists || data == null) return null;
-    return <String, dynamic>{...data, 'id': snapshot.id};
+    return <String, dynamic>{...data, 'id': labUser ? recordId : snapshot.id};
   }
 
 
@@ -4222,7 +4286,19 @@ class DedaIsolatedAdminIdentity {
     if (collection == 'admin_audit') {
       return query.where('adminUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
-    if (collection == 'place_deletion_requests') {
+    if (collection == 'admins') {
+      return query.where(FieldPath.documentId, isEqualTo: DedaStage02LabSingleUid.approvedUid);
+    }
+    if (collection == 'admin_invites') {
+      return query.where('createdByUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
+    }
+    if (collection == 'admin_recovery_requests') {
+      return query.where('targetAdminUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
+    }
+    if (collection == 'road_hazards') {
+      return query.where('reporterUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
+    }
+    if (collection == 'place_deletion_requests' || collection == 'recovery_requests') {
       return query.where('requesterUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
     return query;

@@ -2,7 +2,7 @@ import {test,before,after,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp,collection,getDocs,query,where,Timestamp,deleteField} from 'firebase/firestore';
+import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp,collection,getDocs,query,where,Timestamp,deleteField,documentId} from 'firebase/firestore';
 const uid='PLmG06Uhhheef1hDE2MLfX6DEpg2';
 const projectId='demo-deda-stage03-uid';
 let env;
@@ -665,4 +665,100 @@ test('04/12 restored pending request rebinds the lock after a newer request fini
   await assertSucceeds(archiveBatch(db,'place_requests',id,archived,{restore:true,aid:'Ybcdefghijklmnopqrst'}));
   assert.equal((await getDoc(doc(client(),'place_request_locks',uid))).data().requestId,id);
   await assertFails(commitRequest(client(),'must-not-duplicate',request()));
+});
+
+const centralUserFixture=async()=>seed({[`deda_lab_uid_authority/${uid}/account/current`]:{
+  format:1,uid,revision:1,complete:true,profile:{displayName:'Central QA owner',originalId:'@DEDA-QA1234',activeId:'@DEDA-QA1234',fixedColor:'gold'},friends:[],tasks:[],league:[]}});
+const readUserReceipt=()=>({action:'read_user_account',ownerUid:uid,accountKey:uid,targetUserName:'Central QA owner',targetUserPhone:'',
+  sourceCollection:'users',sourceId:uid,adminUid:uid,adminName,adminRole:'general_manager',createdAt:serverTimestamp()});
+test('04/12 admin user view audits the existing protected profile without creating a users copy',async()=>{
+  const db=client();await centralUserFixture();
+  await assertFails(setDoc(doc(db,'admin_audit','Ucdefghijklmnopqrstu'),readUserReceipt()));await provisionAdmin();
+  const p=(await getDoc(doc(client(),'deda_lab_uid_authority',uid,'account','current'))).data();
+  assert.equal(p.profile.displayName,'Central QA owner');
+  await assertFails(setDoc(doc(db,'users',uid),{name:'Duplicate'}));
+  await assertFails(setDoc(doc(db,'admin_audit','Ucdefghijklmnopqrstu'),{...readUserReceipt(),sourceId:'foreign'}));
+  await assertFails(setDoc(doc(db,'admin_audit','Ucdefghijklmnopqrstu'),{...readUserReceipt(),targetUserName:'Forged'}));
+  await assertSucceeds(setDoc(doc(db,'admin_audit','Ucdefghijklmnopqrstu'),readUserReceipt()));
+  await assertSucceeds(setDoc(doc(db,'admin_audit','Tcdefghijklmnopqrstu'),readUserReceipt()));
+  assert.equal((await getDoc(doc(db,'deda_lab_uid_authority',uid,'account','current'))).data().revision,1);
+  await assertFails(updateDoc(doc(db,'deda_lab_uid_authority',uid,'account','current'),{revision:2}));
+});
+const recoveryFixture=async()=>{await provisionAdmin();await seed({'recovery_requests/recovery-test':{
+  requesterUid:uid,accountKey:uid,fullName:'Central QA owner',phone:'Synthetic',status:'new',
+  createdAt:Timestamp.now(),updatedAt:Timestamp.now(),syntheticCredentialMarker:'preserve'}});};
+const recoveryDecision=(db,{reject=false,audit=true,patch={},aid='Kcdefghijklmnopqrstu'}={})=>{
+  const b=writeBatch(db),reason='Synthetic recovery review reason';
+  b.update(doc(db,'recovery_requests','recovery-test'),{status:reject?'rejected':'review',updatedAt:serverTimestamp(),
+    adminRecoveryAuditId:aid,...(reject?{rejectionReason:reason,rejectedBy:uid,rejectedAt:serverTimestamp()}:
+      {reviewNote:reason,reviewedBy:uid}),...patch});
+  if(audit)b.set(doc(db,'admin_audit',aid),{action:reject?'recovery_rejected':'recovery_reviewed',adminUid:uid,
+    adminName,adminRole:'general_manager',sourceCollection:'recovery_requests',sourceId:'recovery-test',reason,createdAt:serverTimestamp()});
+  return b.commit();
+};
+test('04/12 user recovery review and rejection keep UID and credentials intact across devices',async()=>{
+  await recoveryFixture();const db=client();
+  await assertSucceeds(getDocs(query(collection(db,'recovery_requests'),where('requesterUid','==',uid))));
+  await assertFails(getDocs(collection(db,'recovery_requests')));
+  await assertFails(recoveryDecision(db,{audit:false}));
+  await assertFails(recoveryDecision(db,{patch:{accountKey:'9647700000000'}}));
+  await assertFails(recoveryDecision(db,{patch:{syntheticCredentialMarker:'overwrite'}}));
+  await assertSucceeds(recoveryDecision(db));
+  assert.equal((await getDoc(doc(client(),'recovery_requests','recovery-test'))).data().status,'review');
+  await assertFails(recoveryDecision(db,{reject:true,aid:'Lcdefghijklmnopqrstu',patch:{status:'approved',recoveryPin:'123456'}}));
+  await assertSucceeds(recoveryDecision(db,{reject:true,aid:'Lcdefghijklmnopqrstu'}));
+  const d=(await getDoc(doc(client(),'recovery_requests','recovery-test'))).data();
+  assert.equal(d.requesterUid,uid);assert.equal(d.syntheticCredentialMarker,'preserve');assert.equal(d.status,'rejected');
+  await assertFails(recoveryDecision(db,{reject:true,aid:'Mcdefghijklmnopqrstu'}));
+  await assertFails(setDoc(doc(db,'deda_account_directory','9647700000000'),{ownerUid:uid}));
+});
+test('04/12 recovery rejects foreign identity, revoked role and standalone receipt',async()=>{
+  await recoveryFixture();const db=client();await provisionAdmin({...adminRole(),active:false});
+  await assertFails(recoveryDecision(db));await provisionAdmin();
+  await seed({'recovery_requests/recovery-test':{requesterUid:'foreign',accountKey:'foreign',status:'new'}});
+  await assertFails(recoveryDecision(db));await recoveryFixture();
+  await assertFails(setDoc(doc(db,'admin_audit','Kcdefghijklmnopqrstu'),{action:'recovery_reviewed',adminUid:uid,adminName,
+    adminRole:'general_manager',sourceCollection:'recovery_requests',sourceId:'recovery-test',reason:'Synthetic',createdAt:serverTimestamp()}));
+});
+test('04/12 team reads only existing bound role, own invites and own recovery without granting roles',async()=>{
+  await provisionAdmin();const db=client();
+  await seed({'admin_invites/own':{createdByUid:uid,createdAt:Timestamp.now(),status:'pending'},
+    'admin_invites/foreign':{createdByUid:'foreign',status:'pending'},
+    'admin_recovery_requests/own':{targetAdminUid:uid,status:'new'},
+    'admin_recovery_requests/foreign':{targetAdminUid:'foreign',status:'new'}});
+  const team=await assertSucceeds(getDocs(query(collection(db,'admins'),where(documentId(),'==',uid))));
+  assert.equal(team.size,1);await assertFails(getDocs(collection(db,'admins')));
+  await assertSucceeds(getDocs(query(collection(db,'admin_invites'),where('createdByUid','==',uid))));
+  await assertSucceeds(getDocs(query(collection(db,'admin_recovery_requests'),where('targetAdminUid','==',uid))));
+  await assertFails(getDoc(doc(db,'admin_invites','foreign')));
+  await assertFails(getDocs(collection(db,'admin_recovery_requests')));
+  await assertFails(setDoc(doc(db,'admin_invites','new'),{createdByUid:uid,status:'pending'}));
+  await assertFails(updateDoc(doc(db,'admins',uid),{permissions:{manageReports:true}}));
+  await provisionAdmin({...adminRole(),active:false});
+  await assertFails(getDocs(query(collection(db,'admins'),where(documentId(),'==',uid))));
+});
+const roadFixture=async()=>{await provisionAdmin();const p={...hazard(),createdAt:Timestamp.fromMillis(1795950000123),updatedAt:Timestamp.now(),
+  lastConfirmedAt:Timestamp.now(),expiresAt:Timestamp.fromMillis(Date.now()+3600000)};
+  await seed({'road_hazards/admin-road':p});return p;};
+const deleteRoad=(db,p,{audit=true,id,patch={}}={})=>{
+  const b=writeBatch(db);b.delete(doc(db,'road_hazards','admin-road'));
+  if(audit)b.set(doc(db,'admin_audit',id??('road_admin-road_'+p.createdAt.toMillis())),{action:'road_hazard_deleted',adminUid:uid,
+    adminName,adminRole:'general_manager',details:{targetId:'admin-road',reason:'Synthetic obsolete report',hazardType:p.type,adminUid:uid},
+    createdAt:serverTimestamp(),...patch});return b.commit();
+};
+test('04/12 reports reuse active scoped data and delete only with matching immutable audit',async()=>{
+  const p=await roadFixture(),db=client();
+  const rows=await assertSucceeds(getDocs(query(collection(db,'road_hazards'),where('reporterUid','==',uid),where('status','==','active'))));
+  assert.equal(rows.size,1);await assertFails(deleteRoad(db,p,{audit:false}));
+  await assertFails(deleteRoad(db,p,{id:'wrong-generation'}));
+  await assertSucceeds(deleteRoad(db,p));assert.equal((await getDoc(doc(client(),'road_hazards','admin-road'))).exists(),false);
+  const next={...p,createdAt:Timestamp.fromMillis(1795950001123)};
+  await seed({'road_hazards/admin-road':next});await assertFails(deleteRoad(db,p));
+  await assertSucceeds(deleteRoad(db,next));
+});
+test('04/12 report deletion rejects revoked role, foreign reporter and forged audit contents',async()=>{
+  const p=await roadFixture(),db=client();await provisionAdmin({...adminRole(),active:false});
+  await assertFails(deleteRoad(db,p));await provisionAdmin();
+  await assertFails(deleteRoad(db,p,{patch:{adminUid:'foreign'}}));
+  await seed({'road_hazards/admin-road':{...p,reporterUid:'foreign'}});await assertFails(deleteRoad(db,p));
 });
