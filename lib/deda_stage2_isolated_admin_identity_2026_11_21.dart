@@ -12,6 +12,8 @@ import 'deda_exclusive_ids_admin_page.dart' show DedaExclusiveAdminBridge,
     DedaExclusiveAdminSnapshot, DedaExclusiveAdminSnapshotVerifier;
 
 import 'deda_backend.dart';
+import 'deda_auth_session_runtime.dart';
+import 'deda_stage02_lab_single_uid_2026_11_25.dart';
 import 'deda_admin_league_winners_prizes.dart'
     show DedaWeeklyPrizeProjection;
 import 'deda_admin_league_live_data.dart';
@@ -1135,9 +1137,30 @@ typedef DedaIsolatedAutomationState = ({
 });
 
 class DedaIsolatedAdminIdentity {
-  DedaIsolatedAdminIdentity._(this._auth, this._firestore, this._mainAuth);
+  DedaIsolatedAdminIdentity._(this._auth, this._firestore, this._mainAuth,
+      this._labOwnerSnapshot);
 
-  static const String isolatedAppName = 'deda-admin-private-auth-v1';
+  static const String isolatedAppName = DedaStage02LabSingleUid.adminAppName;
+  final DedaAuthSnapshot? _labOwnerSnapshot;
+
+  bool _labOwnerCurrent() {
+    final before = _labOwnerSnapshot;
+    if (before == null) return !DedaStage02LabSingleUid.adminLabMode;
+    try {
+      final after = DedaAuthRuntime.capture();
+      return after != null && before.matches(after) &&
+          DedaStage02LabSingleUid.inspect(
+            expectedUid: DedaStage02LabSingleUid.approvedUid) ==
+              DedaStage02LabSingleUid.approvedUid &&
+          _mainAuth.currentUser?.uid == DedaStage02LabSingleUid.approvedUid &&
+          _mainAuth.currentUser?.email == DedaStage02LabSingleUid.approvedEmail;
+    } catch (_) { return false; }
+  }
+
+  bool _labAdminMatches(String uid) =>
+      _labOwnerSnapshot == null ||
+      (uid == DedaStage02LabSingleUid.approvedUid &&
+       _auth.currentUser?.email == DedaStage02LabSingleUid.approvedEmail);
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
   final FirebaseAuth _mainAuth;
@@ -1165,6 +1188,16 @@ class DedaIsolatedAdminIdentity {
     if (!enabled) throw StateError('deda-admin-isolated-auth-not-enabled');
     if (Firebase.apps.isEmpty) throw StateError('firebase-not-ready');
     final publicApp = Firebase.app();
+    DedaAuthSnapshot? labOwner;
+    if (DedaStage02LabSingleUid.adminLabMode ||
+        publicApp.options.projectId == 'deda-qa-uid-lab-20261108') {
+      if (!DedaStage02LabSingleUid.adminLabMode) {
+        throw StateError('stage04-admin-lab-disabled');
+      }
+      // Verify the existing primary account, never create/switch its UID.
+      labOwner = await DedaStage02LabSingleUid.verifyServer(
+          expectedUid: DedaStage02LabSingleUid.approvedUid);
+    }
     FirebaseApp secondary;
     try {
       secondary = Firebase.app(isolatedAppName);
@@ -1176,11 +1209,19 @@ class DedaIsolatedAdminIdentity {
     if (secondary.name == publicApp.name) {
       throw StateError('deda-admin-auth-app-not-isolated');
     }
-    return DedaIsolatedAdminIdentity._(
+    if (labOwner != null) {
+      DedaStage02LabSingleUid.requireLab(publicApp);
+      DedaAuthRuntime.checkSnapshot(labOwner);
+    }
+    final result = DedaIsolatedAdminIdentity._(
       FirebaseAuth.instanceFor(app: secondary),
       FirebaseFirestore.instanceFor(app: secondary),
-      FirebaseAuth.instance,
+      FirebaseAuth.instance, labOwner,
     );
+    if (!result._labOwnerCurrent()) {
+      throw StateError('stage04-admin-owner-session-changed');
+    }
+    return result;
   }
 
   /// The source of truth for BOTH freshly signed-in and restored admin Auth.
@@ -1195,6 +1236,7 @@ class DedaIsolatedAdminIdentity {
   }) async {
     final phone = DedaIsolatedAdminProofPolicy.canonicalIraqiPhone(dedaPhone);
     if (phone.isEmpty || uid.isEmpty ||
+        !_labOwnerCurrent() || !_labAdminMatches(uid) ||
         _auth.currentUser?.uid != uid ||
         _auth.currentUser?.isAnonymous != false ||
         _mainAuth.currentUser?.uid != expectedPublicUid) {
@@ -1205,7 +1247,8 @@ class DedaIsolatedAdminIdentity {
     final entryProof = await _firestore.collection('admin_entry_access')
         .doc(phone).get(const GetOptions(source: Source.server));
     // A session change during either server read invalidates the proof.
-    if (_auth.currentUser?.uid != uid ||
+    if (!_labOwnerCurrent() || !_labAdminMatches(uid) ||
+        _auth.currentUser?.uid != uid ||
         _mainAuth.currentUser?.uid != expectedPublicUid) { return false; }
     final entry = entryProof.data();
     final expires = entry?['expiresAt'];
@@ -1270,6 +1313,14 @@ class DedaIsolatedAdminIdentity {
     if (email.trim().isEmpty || password.isEmpty) {
       throw StateError('deda-admin-login-credentials-required');
     }
+    if (_labOwnerSnapshot != null &&
+        (!_labOwnerCurrent() ||
+         email.trim() != DedaStage02LabSingleUid.approvedEmail ||
+         (_auth.currentUser != null &&
+          (!_labAdminMatches(_auth.currentUser!.uid) ||
+           _auth.currentUser!.isAnonymous)))) {
+      throw StateError('stage04-admin-existing-approved-account-required');
+    }
     final initialPublicUid = _mainAuth.currentUser?.uid;
     // Only the secondary Auth principal changes here. Both fresh login and
     // restored sessions share the same server-side authorization function.
@@ -1279,6 +1330,7 @@ class DedaIsolatedAdminIdentity {
       );
       final uid = credential.user?.uid;
       if (uid == null || uid.isEmpty ||
+          !_labOwnerCurrent() || !_labAdminMatches(uid) ||
           _auth.currentUser?.uid != uid ||
           _mainAuth.currentUser?.uid != initialPublicUid) {
         throw StateError('deda-admin-isolated-session-mismatch');
@@ -1310,6 +1362,10 @@ class DedaIsolatedAdminIdentity {
     required String activationCode,
     required String password,
   }) async {
+    if (_labOwnerSnapshot != null || DedaStage02LabSingleUid.adminLabMode) {
+      // The single-account lab may not create another Firebase UID.
+      throw StateError('stage04-admin-lab-enrollment-disabled');
+    }
     if (!dedaIsolatedAdminIdentityEnabled) {
       throw StateError('deda-isolated-invite-disabled');
     }

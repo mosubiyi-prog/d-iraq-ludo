@@ -26,6 +26,24 @@ void main() {
     expect(lab(name: 'admin'), isFalse);
     expect(lab(count: 2), isFalse);
   });
+  test('04/12 permits only the exact named secondary SDK in the explicit lab mode', () {
+    const main = '[DEFAULT]';
+    const admin = DedaStage02LabSingleUid.adminAppName;
+    bool allowed(List<String> names, {bool enabled = true, bool same = true}) =>
+        DedaStage02LabSingleUid.matchesAppSet(names: names,
+            adminEnabled: enabled, secondaryOptionsMatch: same);
+    expect(allowed([main]), isTrue);
+    expect(allowed([main, admin]), isTrue);
+    expect(allowed([admin, main]), isTrue);
+    expect(allowed([main, admin], enabled: false), isFalse);
+    expect(allowed([main, admin], same: false), isFalse);
+    expect(allowed([main, 'other']), isFalse);
+    expect(allowed([main, admin, 'third']), isFalse);
+    expect(allowed([admin]), isFalse);
+    expect(allowed([main, main]), isFalse);
+    expect(allowed([]), isFalse);
+  });
+
   test('same UID is required and signed-out or anonymous never qualifies', () {
     expect(principal(DedaStage02LabSingleUid.approvedUid, DedaSessionAuthKind.authenticated), isTrue);
     expect(principal('different', DedaSessionAuthKind.authenticated), isFalse);

@@ -13,6 +13,9 @@ class DedaStage02LabSingleUid {
 
   static const approvedUid = 'PLmG06Uhhheef1hDE2MLfX6DEpg2';
   static const approvedEmail = 'deda-qa-test@example.com';
+  // Section 04/12: a second SDK app is not a second user UID.
+  static const adminLabMode = bool.fromEnvironment('DEDA_STAGE04_ADMIN_LAB');
+  static const adminAppName = 'deda-admin-private-auth-v1';
 
   static bool matchesLab({
     required String projectId,
@@ -34,12 +37,37 @@ class DedaStage02LabSingleUid {
   }) => expectedUid == approvedUid &&
       uid == expectedUid && kind == DedaSessionAuthKind.authenticated;
 
+  /// Preserve the original one-app policy unless the explicit Section 04/12
+  /// lab switch is enabled. The sole exception has the exact existing admin
+  /// app name and the same pinned lab configuration, never a third app.
+  static bool matchesAppSet({
+    required List<String> names,
+    required bool adminEnabled,
+    required bool secondaryOptionsMatch,
+  }) {
+    if (names.length == 1) return names.single == '[DEFAULT]';
+    return adminEnabled && names.length == 2 &&
+        names.contains('[DEFAULT]') && names.contains(adminAppName) &&
+        secondaryOptionsMatch;
+  }
+
   static void requireLab(FirebaseApp app) {
     final o = app.options;
+    final apps = Firebase.apps;
+    bool secondaryMatches = false;
+    for (final secondary in apps.where((candidate) => candidate.name == adminAppName)) {
+      final s = secondary.options;
+      secondaryMatches = s.projectId == o.projectId && s.appId == o.appId &&
+          s.messagingSenderId == o.messagingSenderId &&
+          s.storageBucket == o.storageBucket && s.apiKey == o.apiKey &&
+          s.authDomain == o.authDomain && s.databaseURL == o.databaseURL;
+    }
     if (!DedaAuthRuntime.enabled ||
         !matchesLab(projectId: o.projectId, appId: o.appId,
           senderId: o.messagingSenderId, storageBucket: o.storageBucket,
-          appName: app.name, appCount: Firebase.apps.length)) {
+          appName: app.name, appCount: 1) ||
+        !matchesAppSet(names: apps.map((a) => a.name).toList(),
+          adminEnabled: adminLabMode, secondaryOptionsMatch: secondaryMatches)) {
       throw StateError('stage02-lab-project-or-shared-guardian-not-ready');
     }
   }
