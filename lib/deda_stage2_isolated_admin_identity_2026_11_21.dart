@@ -5164,7 +5164,16 @@ class DedaIsolatedAdminIdentity {
     final role = DedaBackend.normalizeAdminRole(
       admin['role'] ?? admin['jobTitle'],
     );
-    final auditRef = _firestore.collection('admin_audit').doc();
+    final archiveReceipt = trashBefore.data()?['adminArchiveAuditId'];
+    if (_labOwnerSnapshot != null && action == 'permanent' &&
+        (archiveReceipt is! String ||
+         !RegExp(r'^[A-Za-z0-9]{20}$').hasMatch(archiveReceipt))) {
+      throw StateError('deda-admin-isolated-archive-receipt-required');
+    }
+    final auditRef = _firestore.collection('admin_audit').doc(
+      _labOwnerSnapshot != null && action == 'permanent'
+          ? 'purge_$archiveReceipt' : null,
+    );
     await _firestore.runTransaction((transaction) async {
       final currentSource = await transaction.get(sourceRef);
       final currentTrash = await transaction.get(trashRef);
@@ -5176,6 +5185,8 @@ class DedaIsolatedAdminIdentity {
              (live ?? archived)?['accountKey'] != uid)) ||
           _auth.currentUser?.uid != uid ||
           _mainAuth.currentUser?.uid != publicUid ||
+          (_labOwnerSnapshot != null && action == 'permanent' &&
+            archived?['adminArchiveAuditId'] != archiveReceipt) ||
           !DedaIsolatedAdminProofPolicy.placeArchiveActionAllowed(
             admin: admin,
             sourceCollection: sourceCollection,
@@ -5622,10 +5633,11 @@ class DedaIsolatedAdminIdentity {
     final placeRef = _firestore.collection('published_places').doc(id);
     final trashRef = _firestore.collection('admin_trash_places').doc(id);
     final type = status == 'deleted' ? 'deletion_approved' : 'deletion_rejected';
-    final noticeRef = _firestore.collection('owner_place_notifications')
-        .doc('${type}_$id');
     final auditRef = _firestore.collection('admin_audit').doc();
-    final noticeAuditRef = _firestore.collection('admin_audit').doc();
+    final noticeRef = _firestore.collection('owner_place_notifications')
+        .doc(_labOwnerSnapshot == null ? '${type}_$id' : '${type}_${auditRef.id}');
+    final noticeAuditRef = _firestore.collection('admin_audit').doc(
+        _labOwnerSnapshot == null ? null : 'notice_${auditRef.id}');
 
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(requestRef);
@@ -5645,6 +5657,12 @@ class DedaIsolatedAdminIdentity {
              trashSnap == null || trashSnap.exists) ||
           noticeSnap != null && noticeSnap.exists ||
           !await proof() || gm?['role'] != 'general_manager' ||
+          !_labOwnerCurrent() || !_labAdminMatches(uid) ||
+          (_labOwnerSnapshot != null &&
+            (request['requesterUid'] != uid || request['accountKey'] != uid ||
+             (status == 'deleted' &&
+              (placeSnap?.data()?['ownerUid'] != uid ||
+               placeSnap?.data()?['accountKey'] != uid)))) ||
           _auth.currentUser?.uid != uid ||
           _mainAuth.currentUser?.uid != publicUid ||
           !DedaIsolatedAdminProofPolicy.placeDeletionDecisionAllowed(
@@ -5658,6 +5676,7 @@ class DedaIsolatedAdminIdentity {
       if (status == 'deleted') {
         tx.set(trashRef, <String, dynamic>{
           ...placeSnap!.data()!,
+          if (_labOwnerSnapshot != null) 'adminDeletionAuditId': auditRef.id,
           'originalId': id,
           'trashKind': 'owner_requested_place_deletion',
           'deletedFromCollection': 'published_places',
@@ -5670,6 +5689,7 @@ class DedaIsolatedAdminIdentity {
       }
       tx.update(requestRef, <String, dynamic>{
         'status': status, 'updatedAt': FieldValue.serverTimestamp(),
+        if (_labOwnerSnapshot != null) 'adminDeletionAuditId': auditRef.id,
         'reviewedByUid': uid, 'reviewedByName': name,
         'reviewedByRole': 'general_manager', 'reviewNote': reason,
         if (status == 'deleted') 'completedAt': FieldValue.serverTimestamp(),

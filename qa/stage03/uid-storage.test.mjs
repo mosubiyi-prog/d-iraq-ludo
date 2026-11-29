@@ -541,3 +541,110 @@ test('04/12 visibility refuses unpublished origin, foreign ownership, standalone
     adminUid:uid,adminName,adminRole:'general_manager',sourceCollection:'published_places',sourceId:'visible',
     placeName:'Synthetic place',approvalNumber:'DEDA-2026-0000001',restoredByUid:uid,createdAt:serverTimestamp()}));
 });
+
+const deleteId='Dcdefghijklmnopqrstu';
+const ownerDeletionRow=()=>({requesterUid:uid,accountKey:uid,placeId:'owned',placeName:'Synthetic place',
+  approvalNumber:'DEDA-2026-0000001',governorate:'Test',address:'Test',phone:'synthetic',latitude:33.3,longitude:44.4,
+  reason:'Synthetic owner removal request',status:'new',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+const deletionFixture=async()=>{
+  await mapSeed();await seed({'published_places/owned':{...place(),approvalNumber:'DEDA-2026-0000001'}});
+  await setDoc(doc(client(),'place_deletion_requests','owned'),ownerDeletionRow());await provisionAdmin();
+};
+const decideDeletion=async(db,status,{audit=true,archive=true,notice=true,noticeAudit=true,aid=deleteId,patch={},archivePatch={},noticePatch={}}={})=>{
+  const rp=doc(db,'place_deletion_requests','owned'),old=(await getDoc(rp)).data();
+  const b=writeBatch(db),reason='Synthetic manager review note',approved=status==='deleted',type=approved?'deletion_approved':'deletion_rejected';
+  if(approved){
+    const p=(await getDoc(doc(db,'published_places','owned'))).data();
+    if(archive)b.set(doc(db,'admin_trash_places','owned'),{...p,originalId:'owned',trashKind:'owner_requested_place_deletion',
+      deletedFromCollection:'published_places',deletionRequestId:'owned',deletedAt:serverTimestamp(),deletedByUid:uid,
+      deletedByName:adminName,deletedByRole:'general_manager',adminDeletionAuditId:aid,...archivePatch});
+    b.delete(doc(db,'published_places','owned'));
+  }
+  b.update(rp,{status,updatedAt:serverTimestamp(),reviewedByUid:uid,reviewedByName:adminName,
+    reviewedByRole:'general_manager',reviewNote:reason,adminDeletionAuditId:aid,
+    ...(approved?{completedAt:serverTimestamp()}:{}),...(status==='rejected'?{closedAt:serverTimestamp()}:{}),...patch});
+  if(audit)b.set(doc(db,'admin_audit',aid),{action:'place_deletion_status_changed',adminUid:uid,adminName,
+    adminRole:'general_manager',details:{requestId:'owned',placeId:'owned',placeName:old.placeName,
+      approvalNumber:old.approvalNumber,requesterUid:old.requesterUid,oldStatus:old.status,newStatus:status,note:reason,placeArchived:approved},createdAt:serverTimestamp()});
+  if(status!=='reviewing'){
+    const n={type,accountKey:uid,ownerUid:uid,placeId:'owned',placeName:old.placeName,approvalNumber:old.approvalNumber,
+      governorate:old.governorate,titleAr:approved?'تمت الموافقة على حذف المكان':'تم رفض طلب الحذف',
+      titleEn:approved?'Place deletion approved':'Place deletion request rejected',
+      bodyAr:approved?'بناءً على طلبك السابق، تمت الموافقة على حذف «'+old.placeName+'» من DEDA. يمكنك الآن إنشاء مكان جديد من قسم «إدارة مكاني».':
+        'تمت مراجعة طلب حذف «'+old.placeName+'» ولم تتم الموافقة عليه. ملاحظة الإدارة: '+reason,
+      bodyEn:approved?'Based on your previous request, “'+old.placeName+'” was removed from DEDA. You can now create a new place from Manage my place.':
+        'The deletion request for “'+old.placeName+'” was reviewed and not approved. Administration note: '+reason,
+      sourceType:'place_deletion_requests',sourceId:'owned',createdByUid:uid,createdByName:adminName,createdByRole:'general_manager',createdAt:serverTimestamp()};
+    if(notice)b.set(doc(db,'owner_place_notifications',type+'_'+aid),{...n,...noticePatch});
+    if(noticeAudit)b.set(doc(db,'admin_audit','notice_'+aid),{action:'owner_notification_sent',adminUid:uid,adminName,
+      adminRole:'general_manager',notificationType:type,sourceType:'place_deletion_requests',sourceId:'owned',placeId:'owned',
+      placeName:old.placeName,accountKey:uid,title:n.titleAr,message:n.bodyAr,createdAt:serverTimestamp()});
+  }
+  return b.commit();
+};
+test('04/12 owner deletion review and rejection preserve map and send exact audited decision',async()=>{
+  await deletionFixture();const db=client();
+  await assertFails(decideDeletion(db,'reviewing',{audit:false}));
+  await assertSucceeds(decideDeletion(db,'reviewing'));
+  await assertFails(decideDeletion(db,'rejected',{aid:'Ecdefghijklmnopqrstu',notice:false}));
+  await assertFails(decideDeletion(db,'rejected',{aid:'Ecdefghijklmnopqrstu',noticeAudit:false}));
+  await assertFails(decideDeletion(db,'rejected',{aid:'Ecdefghijklmnopqrstu',noticePatch:{ownerUid:'foreign'}}));
+  await assertSucceeds(decideDeletion(db,'rejected',{aid:'Ecdefghijklmnopqrstu'}));
+  assert.equal((await getDoc(doc(client(),'published_places','owned'))).exists(),true);
+  assert.equal((await getDoc(doc(client(),'place_deletion_requests','owned'))).data().status,'rejected');
+  assert.equal((await getDoc(doc(client(),'owner_place_notifications','deletion_rejected_Ecdefghijklmnopqrstu'))).data().type,'deletion_rejected');
+  await assertFails(decideDeletion(db,'deleted',{aid:'Fcdefghijklmnopqrstu'}));
+});
+test('04/12 owner deletion approval requires intact backup, request, both audits and owner notice',async()=>{
+  await deletionFixture();const db=client();
+  await assertFails(decideDeletion(db,'deleted',{archive:false}));
+  await assertFails(decideDeletion(db,'deleted',{audit:false}));
+  await assertFails(decideDeletion(db,'deleted',{notice:false}));
+  await assertFails(decideDeletion(db,'deleted',{noticeAudit:false}));
+  await assertFails(decideDeletion(db,'deleted',{archivePatch:{approvalNumber:'Forged'}}));
+  await assertSucceeds(decideDeletion(db,'deleted'));
+  assert.equal((await getDoc(doc(client(),'published_places','owned'))).exists(),false);
+  const backup=(await getDoc(doc(client(),'admin_trash_places','owned'))).data();
+  assert.equal(backup.approvalNumber,'DEDA-2026-0000001');assert.equal(backup.ownerUid,uid);
+  assert.equal(backup.trashKind,'owner_requested_place_deletion');
+  assert.equal((await getDoc(doc(client(),'place_deletion_requests','owned'))).data().status,'deleted');
+  assert.equal((await getDoc(doc(client(),'owner_place_notifications','deletion_approved_'+deleteId))).data().type,'deletion_approved');
+});
+test('04/12 owner deletion rejects revoked role, ownership mismatch and archive collision',async()=>{
+  await deletionFixture();const db=client();await provisionAdmin({...adminRole(),active:false});
+  await assertFails(decideDeletion(db,'deleted'));await provisionAdmin();
+  await seed({'published_places/owned':{...place(),ownerUid:'foreign',accountKey:'foreign',approvalNumber:'DEDA-2026-0000001'}});
+  await assertFails(decideDeletion(db,'deleted'));
+  await seed({'published_places/owned':{...place(),approvalNumber:'DEDA-2026-0000001'},'admin_trash_places/owned':{...place(),placeName:'Existing archive'}});
+  await assertFails(decideDeletion(db,'deleted'));
+  assert.equal((await getDoc(doc(db,'admin_trash_places','owned'))).data().placeName,'Existing archive');
+  assert.equal((await getDoc(doc(db,'published_places','owned'))).exists(),true);
+});
+
+const purgeArchive=async(db,c,id,{audit=true,aid,deleteLive=false}={})=>{
+  const tc=c==='place_requests'?'admin_trash_place_requests':'admin_trash_places';
+  const t=(await getDoc(doc(db,tc,id))).data(),b=writeBatch(db);
+  b.delete(doc(db,tc,id));if(deleteLive)b.delete(doc(db,c,id));
+  if(audit)b.set(doc(db,'admin_audit',aid??('purge_'+t.adminArchiveAuditId)),{
+    action:c==='place_requests'?'place_request_permanently_deleted':'published_place_permanently_deleted',
+    adminUid:uid,adminName,adminRole:'general_manager',sourceCollection:c,sourceId:id,
+    placeName:t.placeName??t.name??'',approvalNumber:t.approvalNumber??'',deletedByUid:uid,createdAt:serverTimestamp()});
+  return b.commit();
+};
+for(const c of ['place_requests','published_places']){
+  test(`04/12 ${c} permanent archive cleanup is audited and never deletes replacement live data`,async()=>{
+    await mapSeed();await provisionAdmin();const db=client(),id='permanent-target';
+    const original={...(c==='place_requests'?request():place()),createdAt:Timestamp.now(),updatedAt:Timestamp.now()};
+    await seed({[c+'/'+id]:original});await assertSucceeds(archiveBatch(db,c,id,original));
+    await seed({[c+'/'+id]:{...original,placeName:'New live replacement'}});
+    await assertFails(purgeArchive(db,c,id,{audit:false}));
+    await assertFails(purgeArchive(db,c,id,{aid:'Fcdefghijklmnopqrstu'}));
+    await assertFails(purgeArchive(db,c,id,{deleteLive:true}));
+    await provisionAdmin({...adminRole(),active:false});await assertFails(purgeArchive(db,c,id));await provisionAdmin();
+    await assertSucceeds(purgeArchive(db,c,id));
+    assert.equal((await getDoc(doc(client(),c,id))).data().placeName,'New live replacement');
+    const tc=c==='place_requests'?'admin_trash_place_requests':'admin_trash_places';
+    assert.equal((await getDoc(doc(client(),tc,id))).exists(),false);
+    assert.equal((await getDoc(doc(client(),'admin_audit','purge_Zbcdefghijklmnopqrst'))).data().deletedByUid,uid);
+  });
+}

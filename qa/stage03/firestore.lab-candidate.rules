@@ -276,13 +276,16 @@ service cloud.firestore {
       allow list: if labAdmin() && archiveOwner(resource.data);
       allow create: if archiveTrash('place_requests',id);
       allow delete: if archiveRestore('place_requests',id);
+      allow delete: if archivePurge('place_requests',id);
       allow update: if false;
     }
     match /admin_trash_places/{id} {
       allow get: if labAdmin() && (!exists(archivePath('published_places',id)) || archiveOwner(resource.data));
       allow list: if labAdmin() && archiveOwner(resource.data);
       allow create: if archiveTrash('published_places',id);
+      allow create: if request.resource.data.get('trashKind','') == 'owner_requested_place_deletion' && deletionArchive(id);
       allow delete: if archiveRestore('published_places',id);
+      allow delete: if archivePurge('published_places',id);
       allow update: if false;
     }
 
@@ -479,6 +482,138 @@ service cloud.firestore {
         visibilityAuditValid(a,a.sourceId,p,p.published == false);
     }
 
+    function deletionRequestPath(id) {
+      return /databases/$(database)/documents/place_deletion_requests/$(id);
+    }
+    function deletionNoticePath(d) {
+      return /databases/$(database)/documents/owner_place_notifications/$(
+        (d.status == 'deleted' ? 'deletion_approved_' : 'deletion_rejected_')+d.adminDeletionAuditId);
+    }
+    function deletionAuditValid(a,b,d,id) {
+      let detail = a.details;
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','details','createdAt']) &&
+        a.action == 'place_deletion_status_changed' && a.adminUid == request.auth.uid &&
+        a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' && a.createdAt == request.time &&
+        detail.keys().hasOnly(['requestId','placeId','placeName','approvalNumber','requesterUid',
+          'oldStatus','newStatus','note','placeArchived']) &&
+        detail.requestId == id && detail.placeId == id && detail.placeName == b.placeName &&
+        detail.approvalNumber == b.approvalNumber && detail.requesterUid == request.auth.uid &&
+        detail.oldStatus == b.status && detail.newStatus == d.status && detail.note == d.reviewNote &&
+        detail.placeArchived == (d.status == 'deleted');
+    }
+    function deletionTransition(b,d,id) {
+      let ap = supportAuditPath(d.adminDeletionAuditId);
+      return labAdmin() && b.requesterUid == request.auth.uid && b.accountKey == request.auth.uid && b.placeId == id &&
+        b.placeName is string && b.placeName.size() > 0 && b.approvalNumber is string && b.approvalNumber.size() > 0 &&
+        ((b.status == 'new' && d.status in ['reviewing','deleted','rejected']) ||
+         (b.status == 'reviewing' && d.status in ['deleted','rejected'])) &&
+        d.diff(b).affectedKeys().hasOnly(['status','updatedAt','reviewedByUid','reviewedByName',
+          'reviewedByRole','reviewNote','completedAt','closedAt','adminDeletionAuditId']) &&
+        d.updatedAt == request.time && d.reviewedByUid == request.auth.uid &&
+        d.reviewedByName == labAdminDoc().displayName && d.reviewedByRole == 'general_manager' &&
+        d.reviewNote is string && d.reviewNote.size() >= 3 && d.reviewNote.size() <= 500 &&
+        d.adminDeletionAuditId is string && d.adminDeletionAuditId.matches('^[A-Za-z0-9]{20}$') &&
+        !exists(ap) && existsAfter(ap) && deletionAuditValid(getAfter(ap).data,b,d,id) &&
+        (d.status == 'deleted' ? (d.completedAt == request.time &&
+          !existsAfter(sourcePath('published_places',id)) &&
+          getAfter(archivePath('published_places',id)).data.adminDeletionAuditId == d.adminDeletionAuditId) :
+          d.diff(b).affectedKeys().hasOnly(['status','updatedAt','reviewedByUid','reviewedByName',
+            'reviewedByRole','reviewNote','closedAt','adminDeletionAuditId'])) &&
+        (d.status == 'rejected' ? d.closedAt == request.time :
+          d.get('closedAt',null) == b.get('closedAt',null)) &&
+        (d.status == 'reviewing' ? true :
+          (!exists(deletionNoticePath(d)) && existsAfter(deletionNoticePath(d)) &&
+           getAfter(deletionNoticePath(d)).data.sourceId == id &&
+           !exists(supportAuditPath('notice_'+d.adminDeletionAuditId)) &&
+           existsAfter(supportAuditPath('notice_'+d.adminDeletionAuditId))));
+    }
+    function deletionArchive(id) {
+      let rp = deletionRequestPath(id);
+      let b = get(rp).data;
+      let d = getAfter(rp).data;
+      let sp = sourcePath('published_places',id);
+      let tp = archivePath('published_places',id);
+      let p = get(sp).data;
+      let t = getAfter(tp).data;
+      return owner(request.auth.uid) && b.status in ['new','reviewing'] &&
+        d.status == 'deleted' && d.updatedAt == request.time && d.requesterUid == request.auth.uid &&
+        d.accountKey == request.auth.uid && archiveOwner(p) && archiveOwner(t) &&
+        d.placeId == id && d.approvalNumber == p.approvalNumber &&
+        exists(sp) && !existsAfter(sp) && !exists(tp) && existsAfter(tp) &&
+        t.diff(p).affectedKeys().hasOnly(['originalId','trashKind','deletedFromCollection','deletionRequestId',
+          'deletedAt','deletedByUid','deletedByName','deletedByRole','adminDeletionAuditId']) &&
+        t.keys().hasAll(p.keys()) && t.originalId == id && t.trashKind == 'owner_requested_place_deletion' &&
+        t.deletedFromCollection == 'published_places' && t.deletionRequestId == id &&
+        t.deletedAt == request.time && t.deletedByUid == request.auth.uid &&
+        t.deletedByName == labAdminDoc().displayName && t.deletedByRole == 'general_manager' &&
+        t.adminDeletionAuditId == d.adminDeletionAuditId;
+    }
+    function deletionNoticeValid(n,d,id) {
+      let approved = d.status == 'deleted';
+      return n.keys().hasOnly(['type','accountKey','ownerUid','placeId','placeName','approvalNumber','governorate',
+          'titleAr','titleEn','bodyAr','bodyEn','sourceType','sourceId','createdByUid','createdByName','createdByRole','createdAt']) &&
+        n.type == (approved ? 'deletion_approved' : 'deletion_rejected') && archiveOwner(n) &&
+        n.placeId == id && n.placeName == d.placeName && n.approvalNumber == d.approvalNumber &&
+        n.governorate == d.get('governorate','') && n.sourceType == 'place_deletion_requests' && n.sourceId == id &&
+        n.createdByUid == request.auth.uid && n.createdByName == labAdminDoc().displayName &&
+        n.createdByRole == 'general_manager' && n.createdAt == request.time &&
+        n.titleAr == (approved ? 'تمت الموافقة على حذف المكان' : 'تم رفض طلب الحذف') &&
+        n.titleEn == (approved ? 'Place deletion approved' : 'Place deletion request rejected') &&
+        n.bodyAr == (approved ? 'بناءً على طلبك السابق، تمت الموافقة على حذف «'+d.placeName+'» من DEDA. يمكنك الآن إنشاء مكان جديد من قسم «إدارة مكاني».' :
+          'تمت مراجعة طلب حذف «'+d.placeName+'» ولم تتم الموافقة عليه. ملاحظة الإدارة: '+d.reviewNote) &&
+        n.bodyEn == (approved ? 'Based on your previous request, “'+d.placeName+'” was removed from DEDA. You can now create a new place from Manage my place.' :
+          'The deletion request for “'+d.placeName+'” was reviewed and not approved. Administration note: '+d.reviewNote);
+    }
+    function deletionNoticeAuditValid(a,n,id) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','notificationType','sourceType','sourceId',
+          'placeId','placeName','accountKey','title','message','createdAt']) &&
+        a.action == 'owner_notification_sent' && a.adminUid == request.auth.uid &&
+        a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' &&
+        a.notificationType == n.type && a.sourceType == 'place_deletion_requests' && a.sourceId == id &&
+        a.placeId == id && a.placeName == n.placeName && a.accountKey == request.auth.uid &&
+        a.title == n.titleAr && a.message == n.bodyAr && a.createdAt == request.time;
+    }
+    function deletionAuditCreate(id,a) {
+      let rid = a.action == 'place_deletion_status_changed' ? a.details.requestId : a.sourceId;
+      let b = get(deletionRequestPath(rid)).data;
+      let d = getAfter(deletionRequestPath(rid)).data;
+      return owner(request.auth.uid) && b.requesterUid == request.auth.uid && b.accountKey == request.auth.uid &&
+        b.status in ['new','reviewing'] && b.status != d.status && d.updatedAt == request.time &&
+        ((a.action == 'place_deletion_status_changed' && id == d.adminDeletionAuditId &&
+          deletionAuditValid(a,b,d,rid)) ||
+         (a.action == 'owner_notification_sent' && id == 'notice_'+d.adminDeletionAuditId &&
+          d.status in ['deleted','rejected'] && deletionNoticeAuditValid(a,getAfter(deletionNoticePath(d)).data,rid)));
+    }
+
+    function archivePurgeAuditValid(a,c,id,t) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','sourceCollection','sourceId',
+          'placeName','approvalNumber','deletedByUid','createdAt']) &&
+        a.action == (c == 'place_requests' ? 'place_request_permanently_deleted' : 'published_place_permanently_deleted') &&
+        a.adminUid == request.auth.uid && a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' &&
+        a.sourceCollection == c && a.sourceId == id && a.placeName == t.get('placeName',t.get('name','')) &&
+        a.approvalNumber == t.get('approvalNumber','') && a.deletedByUid == request.auth.uid && a.createdAt == request.time;
+    }
+    function archivePurge(c,id) {
+      let tp = archivePath(c,id);
+      let t = get(tp).data;
+      let sp = sourcePath(c,id);
+      let ap = supportAuditPath('purge_'+t.adminArchiveAuditId);
+      return labAdmin() && archiveOwner(t) && t.originalId == id && t.deletedFromCollection == c &&
+        t.trashKind == (c == 'place_requests' ? 'place_request' : 'published_place') &&
+        t.deletedAt is timestamp && t.deletedByUid == request.auth.uid &&
+        t.adminArchiveAuditId is string && t.adminArchiveAuditId.matches('^[A-Za-z0-9]{20}$') &&
+        !existsAfter(tp) && !exists(ap) && existsAfter(ap) &&
+        archivePurgeAuditValid(getAfter(ap).data,c,id,t) &&
+        (exists(sp) ? (existsAfter(sp) && get(sp).data == getAfter(sp).data) : !existsAfter(sp));
+    }
+    function archivePurgeAuditCreate(id,a) {
+      let tp = archivePath(a.sourceCollection,a.sourceId);
+      let t = get(tp).data;
+      return owner(request.auth.uid) && a.sourceCollection in ['place_requests','published_places'] &&
+        id == 'purge_'+t.adminArchiveAuditId && !existsAfter(tp) && archiveOwner(t) &&
+        archivePurgeAuditValid(a,a.sourceCollection,a.sourceId,t);
+    }
+
     match /admin_audit/{id} {
       allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
       allow create: if request.resource.data.action in ['support_replied','support_status_changed'] &&
@@ -497,9 +632,15 @@ service cloud.firestore {
       allow create: if request.resource.data.action in ['place_request_deleted','place_request_restored',
         'published_place_deleted','published_place_restored_from_trash'] &&
         archiveAuditCreate(id, request.resource.data);
+      allow create: if request.resource.data.action in ['place_request_permanently_deleted','published_place_permanently_deleted'] &&
+        archivePurgeAuditCreate(id,request.resource.data);
+      allow create: if (request.resource.data.action == 'place_deletion_status_changed' ||
+        (request.resource.data.action == 'owner_notification_sent' && request.resource.data.get('sourceType','') == 'place_deletion_requests')) &&
+        deletionAuditCreate(id,request.resource.data);
       allow create: if request.resource.data.action in ['published_place_hidden','published_place_restored'] &&
         visibilityAuditCreate(id,request.resource.data);
-      allow create: if request.resource.data.action in ['place_approval_prepared','place_approved','owner_notification_sent'] &&
+      allow create: if (request.resource.data.action in ['place_approval_prepared','place_approved'] ||
+        (request.resource.data.action == 'owner_notification_sent' && request.resource.data.get('notificationType','') == 'edit_approved')) &&
         approvalAuditCreate(id,request.resource.data);
       allow update, delete: if false;
     }
@@ -646,6 +787,8 @@ service cloud.firestore {
         !exists(supportAuditPath(request.resource.data.adminApprovalAuditId)) && approvalPublished(id);
       allow create: if exists(archivePath('published_places',id)) && archiveRestore('published_places',id);
       allow delete: if archiveTrash('published_places',id);
+      allow delete: if exists(deletionRequestPath(id)) &&
+        getAfter(deletionRequestPath(id)).data.get('status','') == 'deleted' && deletionArchive(id);
     }
     match /place_requests/{id} {
       allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_requests/$(id)) || resource.data.ownerUid == mapUid());
@@ -673,6 +816,8 @@ service cloud.firestore {
       allow delete: if archiveTrash('place_requests',id);
     }
     match /place_deletion_requests/{id} {
+      allow update: if request.resource.data.status in ['reviewing','deleted','rejected'] &&
+        deletionTransition(resource.data,request.resource.data,id);
       allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_deletion_requests/$(id)) || resource.data.requesterUid == mapUid());
       allow list: if mapOwner() && resource.data.requesterUid == mapUid();
       allow create: if mapOwner() && ownPublished(id) && request.resource.data.keys().hasOnly([
@@ -690,6 +835,12 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /owner_place_notifications/{id} {
+      allow create: if owner(request.auth.uid) && request.resource.data.sourceType == 'place_deletion_requests' &&
+        get(deletionRequestPath(request.resource.data.sourceId)).data.status in ['new','reviewing'] &&
+        getAfter(deletionRequestPath(request.resource.data.sourceId)).data.status in ['deleted','rejected'] &&
+        getAfter(deletionRequestPath(request.resource.data.sourceId)).data.updatedAt == request.time &&
+        /databases/$(database)/documents/owner_place_notifications/$(id) == deletionNoticePath(getAfter(deletionRequestPath(request.resource.data.sourceId)).data) &&
+        deletionNoticeValid(request.resource.data,getAfter(deletionRequestPath(request.resource.data.sourceId)).data,request.resource.data.sourceId);
       // The same-UID notice is authorized by the required atomic request transition;
       // that transition verifies the live role and bound gateway.
       allow create: if owner(request.auth.uid) && request.resource.data.type == 'edit_approved' &&
