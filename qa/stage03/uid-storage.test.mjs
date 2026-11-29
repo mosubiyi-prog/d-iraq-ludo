@@ -49,6 +49,80 @@ test('financial or role fields and foreign paths denied; authority read only',as
 const seed=async rows=>env.withSecurityRulesDisabled(async ctx=>{
   for(const [path,row] of Object.entries(rows))await setDoc(doc(ctx.firestore(),path),row);
 });
+
+const adminPhone='9647700000000',adminName='Synthetic QA manager';
+const adminRole=()=>({uid,accountKey:adminPhone,email:'deda-qa-test@example.com',
+  active:true,status:'active',role:'general_manager',displayName:adminName});
+const adminGateway=()=>({accountKey:adminPhone,adminUid:uid,active:true,status:'active',
+  accessType:'general_manager_gateway',allowedRole:'general_manager'});
+const auditId='Abcdefghijklmnopqrst';
+const provisionAdmin=async(role=adminRole(),gateway=adminGateway())=>seed({
+  ['admins/'+uid]:role,['admin_entry_access/'+adminPhone]:gateway});
+const supportReplyBatch=(db,{audit=true,patch={},auditPatch={},id=auditId}={})=>{
+  const b=writeBatch(db);
+  b.update(doc(db,'support_requests','synthetic-ticket'),{status:'replied',
+    adminAuditId:id,updatedAt:serverTimestamp(),adminReply:'Synthetic reply',
+    adminReplyAt:serverTimestamp(),adminReplyByUid:uid,adminReplyByName:adminName,
+    adminReplyByRole:'general_manager',...patch});
+  if(audit)b.set(doc(db,'admin_audit',id),{action:'support_replied',adminUid:uid,
+    adminName,adminRole:'general_manager',sourceCollection:'support_requests',
+    sourceId:'synthetic-ticket',createdAt:serverTimestamp(),...auditPatch});
+  return b.commit();
+};
+test('04/12 admin proof uses the exact existing UID and server-bound gateway; no client role creation',async()=>{
+  const db=client(),a=doc(db,'admins',uid),g=doc(db,'admin_entry_access',adminPhone);
+  await assertFails(setDoc(a,adminRole()));await assertFails(setDoc(g,adminGateway()));
+  await provisionAdmin();
+  assert.equal((await assertSucceeds(getDoc(a))).data().uid,uid);
+  assert.equal((await assertSucceeds(getDoc(g))).data().adminUid,uid);
+  await assertFails(getDoc(doc(db,'admin_entry_access','9647700000001')));
+  await assertFails(getDoc(doc(client('foreign'),'admins',uid)));
+  await assertFails(updateDoc(a,{role:'employee'}));await assertFails(deleteDoc(g));
+  await assertFails(getDocs(collection(db,'admins')));
+});
+test('04/12 original support reply and audit commit atomically; second device sees reply',async()=>{
+  const db=client(),ticketRef=doc(db,'support_requests','synthetic-ticket');
+  await assertSucceeds(setDoc(ticketRef,ticket()));await provisionAdmin();
+  await assertSucceeds(supportReplyBatch(db));
+  const second=client();
+  const found=await assertSucceeds(getDocs(query(collection(second,'support_requests'),where('ownerUid','==',uid))));
+  assert.equal(found.docs[0].data().adminReply,'Synthetic reply');
+  const audit=await assertSucceeds(getDoc(doc(second,'admin_audit',auditId)));
+  assert.equal(audit.data().sourceId,'synthetic-ticket');
+  await assertFails(supportReplyBatch(db));await assertFails(deleteDoc(doc(db,'admin_audit',auditId)));
+  await assertFails(updateDoc(doc(db,'admin_audit',auditId),{adminName:'changed'}));
+});
+test('04/12 role missing, revoked, wrong gateway UID, missing audit or payload manipulation fails',async()=>{
+  const db=client(),ref=doc(db,'support_requests','synthetic-ticket');
+  await assertSucceeds(setDoc(ref,ticket()));
+  await assertFails(supportReplyBatch(db));
+  await provisionAdmin({...adminRole(),active:false});await assertFails(supportReplyBatch(db));
+  await provisionAdmin(adminRole(),{...adminGateway(),adminUid:'foreign'});await assertFails(supportReplyBatch(db));
+  await provisionAdmin();
+  await assertFails(supportReplyBatch(db,{audit:false}));
+  await assertFails(supportReplyBatch(db,{patch:{ownerUid:'foreign'}}));
+  await assertFails(supportReplyBatch(db,{patch:{message:'changed'}}));
+  await assertFails(supportReplyBatch(db,{auditPatch:{sourceId:'wrong'}}));
+  await assertFails(supportReplyBatch(client('foreign')));
+  await assertFails(setDoc(doc(db,'admin_audit',auditId),{action:'support_replied',adminUid:uid,
+    adminName,adminRole:'general_manager',sourceCollection:'support_requests',
+    sourceId:'synthetic-ticket',createdAt:serverTimestamp()}));
+  assert.equal((await assertSucceeds(getDoc(ref))).data().status,'new');
+});
+test('04/12 audited support status update remains visible to owner without changing ticket body',async()=>{
+  const db=client(),ref=doc(db,'support_requests','synthetic-ticket');
+  await assertSucceeds(setDoc(ref,ticket()));await provisionAdmin();
+  const batch=writeBatch(db);
+  batch.update(ref,{status:'closed',updatedAt:serverTimestamp(),closedAt:serverTimestamp(),
+    reviewedBy:uid,reviewedByName:adminName,reviewedByRole:'general_manager',adminAuditId:auditId});
+  batch.set(doc(db,'admin_audit',auditId),{action:'support_status_changed',adminUid:uid,
+    adminName,adminRole:'general_manager',sourceCollection:'support_requests',
+    sourceId:'synthetic-ticket',newStatus:'closed',createdAt:serverTimestamp()});
+  await assertSucceeds(batch.commit());
+  const result=await assertSucceeds(getDoc(doc(client(),'support_requests','synthetic-ticket')));
+  assert.equal(result.data().status,'closed');assert.equal(result.data().message,'Synthetic support message');
+});
+
 const place=()=>({ownerUid:uid,accountKey:uid,published:true,placeName:'Synthetic place',
   latitude:33.3,longitude:44.4,isAvailableNow:true,sharePlaceId:'@DEDA-P-QA1234'});
 const request=()=>({ownerUid:uid,accountKey:uid,requestType:'create',status:'pending',

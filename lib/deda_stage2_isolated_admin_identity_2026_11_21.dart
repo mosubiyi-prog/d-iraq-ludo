@@ -1251,6 +1251,21 @@ class DedaIsolatedAdminIdentity {
         _auth.currentUser?.uid != uid ||
         _mainAuth.currentUser?.uid != expectedPublicUid) { return false; }
     final entry = entryProof.data();
+    // The lab never uses the legacy unbound phone/email gateway fallback.
+    // Both server-owned records must explicitly bind the approved UID.
+    if (_labOwnerSnapshot != null) {
+      final labAdmin = adminProof.data();
+      if (labAdmin == null || entry == null ||
+          labAdmin['uid'] != uid || labAdmin['accountKey'] != phone ||
+          labAdmin['email'] != DedaStage02LabSingleUid.approvedEmail ||
+          labAdmin['role'] != 'general_manager' ||
+          labAdmin['status'] != 'active' ||
+          labAdmin['displayName'] is! String ||
+          (labAdmin['displayName'] as String).trim().isEmpty ||
+          entry['adminUid'] != uid || entry['status'] != 'active' ||
+          entry['accessType'] != 'general_manager_gateway' ||
+          entry['allowedRole'] != 'general_manager') return false;
+    }
     final expires = entry?['expiresAt'];
     final allowed = DedaIsolatedAdminProofPolicy.authorized(
       authUid: uid,
@@ -3206,7 +3221,7 @@ class DedaIsolatedAdminIdentity {
     if (filters == null) {
       throw StateError('deda-admin-isolated-query-scope-unverified');
     }
-    Query<Map<String, dynamic>> query = _firestore.collection(collection);
+    Query<Map<String, dynamic>> query = _labAdminReadQuery(collection, _firestore.collection(collection));
     final since = filters['createdAtMin'];
     final province = filters['governorate'];
     if (since is Timestamp) {
@@ -4193,6 +4208,21 @@ class DedaIsolatedAdminIdentity {
 
 
 
+  // Scope the original lab inboxes and audit to the same approved UID;
+  // no phone-account query and no broad enumeration of another account.
+  Query<Map<String, dynamic>> _labAdminReadQuery(
+      String collection, Query<Map<String, dynamic>> query) {
+    if (_labOwnerSnapshot == null) return query;
+    if (!_labOwnerCurrent()) throw StateError('stage04-admin-owner-session-changed');
+    if (collection == 'support_requests' || collection == 'place_requests') {
+      return query.where('ownerUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
+    }
+    if (collection == 'admin_audit') {
+      return query.where('adminUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
+    }
+    return query;
+  }
+
   /// Live request subscription for the existing admin request-list widget.
   /// Does not hand a raw database to the UI. Each event is verified with
   /// fresh server authorization, while cache and scope drift fail closed.
@@ -4248,7 +4278,7 @@ class DedaIsolatedAdminIdentity {
         )) {
       throw StateError('deda-admin-isolated-watch-page-cursor-denied');
     }
-    Query<Map<String, dynamic>> query = _firestore.collection(collection);
+    Query<Map<String, dynamic>> query = _labAdminReadQuery(collection, _firestore.collection(collection));
     final since = initialFilters['createdAtMin'];
     final province = initialFilters['governorate'];
     if (since is Timestamp) {
@@ -5223,6 +5253,9 @@ class DedaIsolatedAdminIdentity {
     }
     final createdAt = snapshot.data()!['createdAt'];
     bool inScope() {
+      if (_labOwnerSnapshot != null &&
+          (snapshot.data()?['ownerUid'] != DedaStage02LabSingleUid.approvedUid ||
+           snapshot.data()?['accountKey'] != DedaStage02LabSingleUid.approvedUid)) return false;
       final filters = DedaIsolatedAdminProofPolicy.scopedReadQueryFilters(
         admin: verifiedAdmin, collection: 'support_requests',
       );
@@ -5246,7 +5279,9 @@ class DedaIsolatedAdminIdentity {
     final name = (admin['displayName'] ?? admin['name'] ??
         current.email ?? 'DEDA Admin').toString();
     final isReply = reply != null;
+    final auditRef = _firestore.collection('admin_audit').doc();
     final patch = <String, dynamic>{
+      if (_labOwnerSnapshot != null) 'adminAuditId': auditRef.id,
       'status': status,
       'updatedAt': FieldValue.serverTimestamp(),
       if (isReply) ...<String, dynamic>{
@@ -5264,7 +5299,7 @@ class DedaIsolatedAdminIdentity {
     };
     final batch = _firestore.batch();
     batch.update(request, patch);
-    batch.set(_firestore.collection('admin_audit').doc(), <String, dynamic>{
+    batch.set(auditRef, <String, dynamic>{
       'action': isReply ? 'support_replied' : 'support_status_changed',
       'adminUid': uid,
       'adminName': name,

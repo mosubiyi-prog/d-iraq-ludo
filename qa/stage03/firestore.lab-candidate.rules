@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // 04/11: original support transport, restricted to the single lab owner.
-    // Candidate only; no deployment and no admin/reply permission is granted.
+    // Candidate only; admin replies require an explicitly provisioned server role and atomic audit.
     match /support_requests/{requestId} {
       allow create: if owner(request.resource.data.ownerUid) &&
         request.resource.data.accountKey == request.auth.uid &&
@@ -23,6 +23,1155 @@ service cloud.firestore {
           (request.resource.data.imageBase64 is string && request.resource.data.imageBase64.size() <= 900000)) &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
       allow read: if owner(resource.data.ownerUid);
+      allow update: if labAdmin() && resource.data.ownerUid == request.auth.uid &&
+        resource.data.accountKey == request.auth.uid &&
+        supportAdminUpdate(resource.data, request.resource.data, requestId);
+      allow delete: if false;
+    }
+    // Auth is the same UID for both SDK apps. A second app is NOT a role.
+    // Only a trusted server can provision BOTH of these exact bound documents.
+    function labAdminDoc() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+    function labGateway(phone) {
+      return get(/databases/$(database)/documents/admin_entry_access/$(phone)).data;
+    }
+    function labAdminRecord(d) {
+      return d.uid == request.auth.uid && d.active == true && d.status == 'active' &&
+        d.role == 'general_manager' && d.email == 'deda-qa-test@example.com' &&
+        d.accountKey is string && d.accountKey.matches('^9647[0-9]{9}
+      return request.auth != null && request.auth.uid == uid &&
+        uid == 'PLmG06Uhhheef1hDE2MLfX6DEpg2' &&
+        request.auth.token.firebase.sign_in_provider == 'password';
+    }
+    function valid(uid, d) {
+      return d.keys().hasOnly(['format','uid','version','mutationId','payload','updatedAt']) &&
+        d.keys().hasAll(['format','uid','version','mutationId','payload','updatedAt']) &&
+        d.format == 1 && d.uid == uid && d.version is int &&
+        d.version > 0 && d.version <= 9007199254740990 &&
+        d.mutationId is string && d.mutationId.matches('^[a-f0-9]{48}$') &&
+        d.payload is string && d.payload.size() <= 200000 && d.updatedAt == request.time;
+    }
+    function newReceipt(uid,d) {
+      let path = /databases/$(database)/documents/deda_lab_uid_private/$(uid)/versions/$(d.mutationId);
+      return !exists(path) && getAfter(path).data == d;
+    }
+    match /deda_lab_uid_private/{uid} {
+      allow get: if owner(uid);
+      allow create: if owner(uid) && valid(uid,request.resource.data) &&
+        request.resource.data.version == 1 && newReceipt(uid,request.resource.data);
+      allow update: if owner(uid) && valid(uid,request.resource.data) &&
+        request.resource.data.version == resource.data.version + 1 &&
+        newReceipt(uid,request.resource.data);
+      allow list, delete: if false;
+      match /versions/{id} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && valid(uid,request.resource.data) &&
+          request.resource.data.mutationId == id &&
+          getAfter(/databases/$(database)/documents/deda_lab_uid_private/$(uid)).data == request.resource.data &&
+          (!exists(/databases/$(database)/documents/deda_lab_uid_private/$(uid)) ||
+           get(/databases/$(database)/documents/deda_lab_uid_private/$(uid)).data.mutationId != id);
+        allow list, update, delete: if false;
+      }
+    }
+    // Financial/progression authority is server-only. No client minting.
+    // This is a candidate lab namespace, not a deployed ledger or a balance.
+    match /deda_lab_uid_authority/{uid} {
+      allow get: if owner(uid);
+      allow list, create, update, delete: if false;
+      // Candidate only: owner may read the verified inventory projection.
+      // Sources and history remain denied by the default rule.
+      match /inventory/current {
+        allow get: if owner(uid);
+        allow list, create, update, delete: if false;
+      }
+      // UNPUBLISHED candidate: same owner-only account snapshot.
+      // No client can produce this snapshot, its sources or its history.
+      // Requests have no financial authority. Only the trusted demo worker
+      // writes canonical task history, receipts, responses and quiz outcomes.
+      match /taskCommands/{id} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && request.resource.data.keys().hasOnly([
+          'format','uid','dayId','action','target','choice','selection','createdAt']) &&
+          request.resource.data.keys().hasAll(['format','uid','dayId','action','target','choice','selection','createdAt']) &&
+          request.resource.data.format == 1 && request.resource.data.uid == uid &&
+          request.resource.data.dayId is string && request.resource.data.dayId.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') &&
+          request.resource.data.action in ['complete','claim','login','quiz_open','answer','ad_task','ad_diamonds'] &&
+          request.resource.data.target is string && request.resource.data.target.matches('^[a-z0-9_]{1,96}$') &&
+          id == request.resource.data.dayId + '__' + request.resource.data.action + '__' + request.resource.data.target &&
+          request.resource.data.createdAt == request.time &&
+          (request.resource.data.action == 'answer'
+            ? request.resource.data.choice is int && request.resource.data.choice >= 0 && request.resource.data.choice <= 3
+            : request.resource.data.choice == null) &&
+          (request.resource.data.action == 'quiz_open'
+            ? request.resource.data.selection is list && request.resource.data.selection.size() == 5
+            : request.resource.data.selection == null);
+        allow list, update, delete: if false;
+      }
+      match /taskAwardHistory/current { allow get: if owner(uid); allow list, write: if false; }
+      match /taskResponses/{id} { allow get: if owner(uid); allow list, write: if false; }
+      match /quizCycles/current { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyQuiz/{day} { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyAwards/{day} { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyLogin/{dayId} {
+        allow get: if owner(uid);
+        allow list, write: if false;
+      }
+      match /account/current {
+        allow get: if owner(uid);
+        allow list, create, update, delete: if false;
+      }
+    }
+    // 04/07 candidate only: ORIGINAL map contracts in the isolated project.
+    // No user/alias registration, approval, deletion, admin or money authority.
+    function mapOwner() { return owner('PLmG06Uhhheef1hDE2MLfX6DEpg2'); }
+    function mapUid() { return 'PLmG06Uhhheef1hDE2MLfX6DEpg2'; }
+    function coordinates(d) {
+      return d.latitude is number && d.latitude >= -90 && d.latitude <= 90 &&
+        d.longitude is number && d.longitude >= -180 && d.longitude <= 180;
+    }
+    function placeFields() {
+      return ['placeName','name','category','themeIndex','logoUrl','categoryLabelAr','categoryLabelEn',
+        'otherCategory','otherCategoryLabelAr','otherCategoryLabelEn','otherCategoryText','phone',
+        'governorate','address','openingHours','hours','description','latitude','longitude',
+        'isAvailableNow','submittedByName'];
+    }
+    function placeContent(d) {
+      return coordinates(d) && d.placeName is string && d.placeName.size() > 0 &&
+        d.placeName.size() <= 200 && d.category is string && d.phone is string &&
+        d.governorate is string && d.address is string && d.isAvailableNow is bool;
+    }
+    function ownPublished(id) {
+      let p = get(/databases/$(database)/documents/published_places/$(id)).data;
+      return p.ownerUid == mapUid() && p.accountKey == mapUid() && p.published == true;
+    }
+    function lockedRequest(id) {
+      let lock = getAfter(/databases/$(database)/documents/place_request_locks/$(mapUid())).data;
+      return lock.requestId == id && lock.updatedAt == request.time;
+    }
+    function lockAvailable() {
+      let path = /databases/$(database)/documents/place_request_locks/$(mapUid());
+      return !exists(path) || !(get(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)).data.status in ['pending','reviewing']);
+    }
+    match /place_request_locks/{uid} {
+      allow get: if mapOwner() && uid == mapUid();
+      allow create, update: if mapOwner() && uid == mapUid() && lockAvailable() &&
+        request.resource.data.keys().hasOnly(['requestId','updatedAt']) &&
+        request.resource.data.requestId is string && request.resource.data.requestId.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        request.resource.data.updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.ownerUid == uid &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.accountKey == uid &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.status == 'pending';
+      allow list, delete: if false;
+    }
+    match /published_places/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/published_places/$(id)) ||
+        resource.data.published == true || resource.data.ownerUid == mapUid());
+      allow list: if mapOwner() && (resource.data.published == true || resource.data.ownerUid == mapUid());
+      allow update: if mapOwner() && ownPublished(id) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isAvailableNow','updatedAt']) &&
+        request.resource.data.isAvailableNow is bool && request.resource.data.updatedAt == request.time;
+      allow create, delete: if false;
+    }
+    match /place_requests/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_requests/$(id)) || resource.data.ownerUid == mapUid());
+      allow list: if mapOwner() && resource.data.ownerUid == mapUid();
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly(placeFields().concat([
+          'ownerUid','accountKey','requestType','originalPlaceId','status','createdAt','updatedAt'])) &&
+        lockedRequest(id) && placeContent(request.resource.data) && request.resource.data.ownerUid == mapUid() &&
+        request.resource.data.accountKey == mapUid() && request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        ((request.resource.data.requestType == 'create' && !request.resource.data.keys().hasAny(['originalPlaceId'])) ||
+         (request.resource.data.requestType == 'update' && ownPublished(request.resource.data.originalPlaceId)));
+      allow update: if mapOwner() && resource.data.ownerUid == mapUid() && resource.data.accountKey == mapUid() &&
+        resource.data.status == 'needs_changes' && request.resource.data.status == 'pending' && lockedRequest(id) &&
+        request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
+        placeContent(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(placeFields().concat(['status','updatedAt','resubmittedAt']));
+      allow delete: if false;
+    }
+    match /place_deletion_requests/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_deletion_requests/$(id)) || resource.data.requesterUid == mapUid());
+      allow list: if mapOwner() && resource.data.requesterUid == mapUid();
+      allow create: if mapOwner() && ownPublished(id) && request.resource.data.keys().hasOnly([
+          'requesterUid','accountKey','placeId','placeName','approvalNumber','governorate','address',
+          'phone','latitude','longitude','reason','status','createdAt','updatedAt']) &&
+        request.resource.data.requesterUid == mapUid() && request.resource.data.accountKey == mapUid() &&
+        request.resource.data.placeId == id && request.resource.data.status == 'new' &&
+        request.resource.data.reason is string && request.resource.data.reason.size() <= 2048 &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if mapOwner() && resource.data.requesterUid == mapUid() && resource.data.accountKey == mapUid() &&
+        resource.data.status in ['rejected','cancelled','pending'] && request.resource.data.status == 'new' &&
+        request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
+        request.resource.data.reason is string && request.resource.data.reason.size() <= 2048 &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reason','updatedAt','resubmittedAt']);
+      allow delete: if false;
+    }
+    match /owner_place_notifications/{id} {
+      allow get, list: if mapOwner() && resource.data.accountKey == mapUid();
+      allow update: if mapOwner() && resource.data.accountKey == mapUid() && resource.data.ownerUid == mapUid() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
+      allow create, delete: if false;
+    }
+    match /deda_share_ids/{id} {
+      allow get: if mapOwner();
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'publicId','ownerUid','kind','displayName','active','createdAt','updatedAt']) &&
+        id == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.originalId &&
+        request.resource.data.publicId == id && request.resource.data.ownerUid == mapUid() &&
+        request.resource.data.kind == 'personal' && request.resource.data.active == true &&
+        request.resource.data.displayName == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.displayName &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow list, update, delete: if false;
+    }
+    function shareId(id) { return get(/databases/$(database)/documents/deda_share_ids/$(id)).data; }
+    function shareSender(d) {
+      let sender = shareId(d.senderPublicId);
+      return sender.ownerUid == mapUid() && sender.active == true &&
+        ((d.shareType == 'current' && sender.kind == 'personal' && d.placeId == '' &&
+          d.senderName == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.displayName) ||
+         (d.shareType == 'place' && sender.kind == 'place' && sender.placeId == d.placeId &&
+          ownPublished(d.placeId) && d.latitude == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.latitude &&
+          d.longitude == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.longitude &&
+          d.placeName == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.placeName && d.senderName == d.placeName));
+    }
+    match /deda_location_shares/{id} {
+      allow get, list: if mapOwner() && (resource.data.recipientUid == mapUid() || resource.data.senderUid == mapUid());
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'senderUid','senderPublicId','senderName','recipientUid','recipientPublicId','shareType',
+          'placeName','placeId','latitude','longitude','durationMinutes','status','createdAt','updatedAt','expiresAt']) &&
+        request.resource.data.senderUid == mapUid() && coordinates(request.resource.data) &&
+        request.resource.data.durationMinutes in [15,30,60] && request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(request.resource.data.durationMinutes + 2,'m') &&
+        shareId(request.resource.data.recipientPublicId).active == true &&
+        shareId(request.resource.data.recipientPublicId).kind == 'personal' &&
+        shareId(request.resource.data.recipientPublicId).ownerUid == request.resource.data.recipientUid && shareSender(request.resource.data);
+      allow update: if mapOwner() && resource.data.recipientUid == mapUid() && resource.data.status == 'pending' &&
+        resource.data.expiresAt > request.time && request.resource.data.status in ['accepted','rejected'] &&
+        request.resource.data.updatedAt == request.time && request.resource.data.readAt == request.time &&
+        (request.resource.data.status == 'accepted'
+          ? request.resource.data.acceptedAt == request.time && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','updatedAt','readAt','acceptedAt'])
+          : request.resource.data.rejectedAt == request.time && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','updatedAt','readAt','rejectedAt']));
+      allow delete: if false;
+    }
+    function hazardHours(type) {
+      return type == 'congestion' ? 1 : type in ['accident','road_object'] ? 2 : type == 'checkpoint' ? 4 :
+        type == 'flooded' ? 6 : type in ['detour','roadworks','maintenance'] ? 12 : 720;
+    }
+    function votePath(id) { return /databases/$(database)/documents/road_hazards/$(id)/votes/$(mapUid()); }
+    function validVote(id,before,after) {
+      let next = getAfter(votePath(id)).data;
+      let oldConfirmation = exists(votePath(id)) ? (get(votePath(id)).data.present ? 1 : 0) : (before.reporterUid == mapUid() ? 1 : 0);
+      let oldResolved = exists(votePath(id)) && get(votePath(id)).data.present == false ? 1 : 0;
+      return next.uid == mapUid() && next.present is bool && next.updatedAt == request.time &&
+        after.confirmations == before.confirmations + (next.present ? 1 : 0) - oldConfirmation &&
+        after.resolvedReports == before.resolvedReports + (next.present ? 0 : 1) - oldResolved &&
+        after.confirmations >= 0 && after.resolvedReports >= 0 &&
+        after.diff(before).affectedKeys().hasOnly(['confirmations','resolvedReports','updatedAt','lastConfirmedAt','expiresAt']) &&
+        after.updatedAt == request.time &&
+        (next.present ? after.lastConfirmedAt == request.time && after.expiresAt > request.time &&
+          after.expiresAt <= request.time + duration.value(hazardHours(before.type) * 60 + 2,'m')
+          : after.lastConfirmedAt == before.lastConfirmedAt && after.expiresAt == before.expiresAt);
+    }
+    match /road_hazards/{id} {
+      allow get, list: if mapOwner() && resource.data.status == 'active';
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'reporterUid','type','latitude','longitude','heading','status','confirmations','resolvedReports',
+          'createdAt','updatedAt','lastConfirmedAt','expiresAt']) && coordinates(request.resource.data) &&
+        (request.resource.data.heading == null || (request.resource.data.heading is number &&
+          request.resource.data.heading >= -1 && request.resource.data.heading <= 360)) &&
+        request.resource.data.reporterUid == mapUid() && request.resource.data.type in [
+          'bump','roadworks','maintenance','detour','speed_camera','checkpoint','accident','congestion','road_object','flooded'] &&
+        request.resource.data.status == 'active' && request.resource.data.confirmations == 1 && request.resource.data.resolvedReports == 0 &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.lastConfirmedAt == request.time && request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(hazardHours(request.resource.data.type) * 60 + 2,'m');
+      allow update: if mapOwner() && resource.data.status == 'active' && validVote(id,resource.data,request.resource.data);
+      allow delete: if false;
+      match /votes/{voter} {
+        allow get: if mapOwner() && voter == mapUid();
+        allow create, update: if mapOwner() && voter == mapUid() && request.resource.data.keys().hasOnly(['uid','present','updatedAt']) &&
+          request.resource.data.uid == mapUid() && request.resource.data.present is bool && request.resource.data.updatedAt == request.time &&
+          validVote(id,get(/databases/$(database)/documents/road_hazards/$(id)).data,
+            getAfter(/databases/$(database)/documents/road_hazards/$(id)).data);
+        allow list, delete: if false;
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
+
+) &&
+        d.displayName is string && d.displayName.size() > 0 && d.displayName.size() <= 120;
+    }
+    function labGatewayRecord(d, phone) {
+      return d.accountKey == phone && d.adminUid == request.auth.uid &&
+        d.active == true && d.status == 'active' &&
+        d.accessType == 'general_manager_gateway' && d.allowedRole == 'general_manager';
+    }
+    function labAdmin() {
+      return owner(request.auth.uid) && labAdminRecord(labAdminDoc()) &&
+        labGatewayRecord(labGateway(labAdminDoc().accountKey), labAdminDoc().accountKey);
+    }
+    match /admins/{uid} {
+      allow get: if owner(uid);
+      allow list, write: if false;
+    }
+    match /admin_entry_access/{phone} {
+      allow get: if owner(request.auth.uid) && labAdminRecord(labAdminDoc()) &&
+        labAdminDoc().accountKey == phone;
+      allow list, write: if false;
+    }
+    function supportAuditPath(id) {
+      return /databases/$(database)/documents/admin_audit/$(id);
+    }
+    function supportAuditValid(a, id, afterData) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole',
+        'sourceCollection','sourceId','newStatus','createdAt']) &&
+        a.adminUid == request.auth.uid && a.adminName == labAdminDoc().displayName &&
+        a.adminRole == 'general_manager' && a.sourceCollection == 'support_requests' &&
+        a.sourceId == id && a.createdAt == request.time &&
+        ((a.action == 'support_replied' && !a.keys().hasAny(['newStatus']) &&
+          afterData.status == 'replied' && afterData.adminReplyAt == request.time) ||
+         (a.action == 'support_status_changed' && a.newStatus == afterData.status));
+    }
+    function supportAdminUpdate(beforeData, afterData, id) {
+      let changes = afterData.diff(beforeData).affectedKeys();
+      let audit = supportAuditPath(afterData.adminAuditId);
+      return afterData.adminAuditId is string && afterData.adminAuditId.matches('^[A-Za-z0-9]{20}
+      return request.auth != null && request.auth.uid == uid &&
+        uid == 'PLmG06Uhhheef1hDE2MLfX6DEpg2' &&
+        request.auth.token.firebase.sign_in_provider == 'password';
+    }
+    function valid(uid, d) {
+      return d.keys().hasOnly(['format','uid','version','mutationId','payload','updatedAt']) &&
+        d.keys().hasAll(['format','uid','version','mutationId','payload','updatedAt']) &&
+        d.format == 1 && d.uid == uid && d.version is int &&
+        d.version > 0 && d.version <= 9007199254740990 &&
+        d.mutationId is string && d.mutationId.matches('^[a-f0-9]{48}$') &&
+        d.payload is string && d.payload.size() <= 200000 && d.updatedAt == request.time;
+    }
+    function newReceipt(uid,d) {
+      let path = /databases/$(database)/documents/deda_lab_uid_private/$(uid)/versions/$(d.mutationId);
+      return !exists(path) && getAfter(path).data == d;
+    }
+    match /deda_lab_uid_private/{uid} {
+      allow get: if owner(uid);
+      allow create: if owner(uid) && valid(uid,request.resource.data) &&
+        request.resource.data.version == 1 && newReceipt(uid,request.resource.data);
+      allow update: if owner(uid) && valid(uid,request.resource.data) &&
+        request.resource.data.version == resource.data.version + 1 &&
+        newReceipt(uid,request.resource.data);
+      allow list, delete: if false;
+      match /versions/{id} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && valid(uid,request.resource.data) &&
+          request.resource.data.mutationId == id &&
+          getAfter(/databases/$(database)/documents/deda_lab_uid_private/$(uid)).data == request.resource.data &&
+          (!exists(/databases/$(database)/documents/deda_lab_uid_private/$(uid)) ||
+           get(/databases/$(database)/documents/deda_lab_uid_private/$(uid)).data.mutationId != id);
+        allow list, update, delete: if false;
+      }
+    }
+    // Financial/progression authority is server-only. No client minting.
+    // This is a candidate lab namespace, not a deployed ledger or a balance.
+    match /deda_lab_uid_authority/{uid} {
+      allow get: if owner(uid);
+      allow list, create, update, delete: if false;
+      // Candidate only: owner may read the verified inventory projection.
+      // Sources and history remain denied by the default rule.
+      match /inventory/current {
+        allow get: if owner(uid);
+        allow list, create, update, delete: if false;
+      }
+      // UNPUBLISHED candidate: same owner-only account snapshot.
+      // No client can produce this snapshot, its sources or its history.
+      // Requests have no financial authority. Only the trusted demo worker
+      // writes canonical task history, receipts, responses and quiz outcomes.
+      match /taskCommands/{id} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && request.resource.data.keys().hasOnly([
+          'format','uid','dayId','action','target','choice','selection','createdAt']) &&
+          request.resource.data.keys().hasAll(['format','uid','dayId','action','target','choice','selection','createdAt']) &&
+          request.resource.data.format == 1 && request.resource.data.uid == uid &&
+          request.resource.data.dayId is string && request.resource.data.dayId.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') &&
+          request.resource.data.action in ['complete','claim','login','quiz_open','answer','ad_task','ad_diamonds'] &&
+          request.resource.data.target is string && request.resource.data.target.matches('^[a-z0-9_]{1,96}$') &&
+          id == request.resource.data.dayId + '__' + request.resource.data.action + '__' + request.resource.data.target &&
+          request.resource.data.createdAt == request.time &&
+          (request.resource.data.action == 'answer'
+            ? request.resource.data.choice is int && request.resource.data.choice >= 0 && request.resource.data.choice <= 3
+            : request.resource.data.choice == null) &&
+          (request.resource.data.action == 'quiz_open'
+            ? request.resource.data.selection is list && request.resource.data.selection.size() == 5
+            : request.resource.data.selection == null);
+        allow list, update, delete: if false;
+      }
+      match /taskAwardHistory/current { allow get: if owner(uid); allow list, write: if false; }
+      match /taskResponses/{id} { allow get: if owner(uid); allow list, write: if false; }
+      match /quizCycles/current { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyQuiz/{day} { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyAwards/{day} { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyLogin/{dayId} {
+        allow get: if owner(uid);
+        allow list, write: if false;
+      }
+      match /account/current {
+        allow get: if owner(uid);
+        allow list, create, update, delete: if false;
+      }
+    }
+    // 04/07 candidate only: ORIGINAL map contracts in the isolated project.
+    // No user/alias registration, approval, deletion, admin or money authority.
+    function mapOwner() { return owner('PLmG06Uhhheef1hDE2MLfX6DEpg2'); }
+    function mapUid() { return 'PLmG06Uhhheef1hDE2MLfX6DEpg2'; }
+    function coordinates(d) {
+      return d.latitude is number && d.latitude >= -90 && d.latitude <= 90 &&
+        d.longitude is number && d.longitude >= -180 && d.longitude <= 180;
+    }
+    function placeFields() {
+      return ['placeName','name','category','themeIndex','logoUrl','categoryLabelAr','categoryLabelEn',
+        'otherCategory','otherCategoryLabelAr','otherCategoryLabelEn','otherCategoryText','phone',
+        'governorate','address','openingHours','hours','description','latitude','longitude',
+        'isAvailableNow','submittedByName'];
+    }
+    function placeContent(d) {
+      return coordinates(d) && d.placeName is string && d.placeName.size() > 0 &&
+        d.placeName.size() <= 200 && d.category is string && d.phone is string &&
+        d.governorate is string && d.address is string && d.isAvailableNow is bool;
+    }
+    function ownPublished(id) {
+      let p = get(/databases/$(database)/documents/published_places/$(id)).data;
+      return p.ownerUid == mapUid() && p.accountKey == mapUid() && p.published == true;
+    }
+    function lockedRequest(id) {
+      let lock = getAfter(/databases/$(database)/documents/place_request_locks/$(mapUid())).data;
+      return lock.requestId == id && lock.updatedAt == request.time;
+    }
+    function lockAvailable() {
+      let path = /databases/$(database)/documents/place_request_locks/$(mapUid());
+      return !exists(path) || !(get(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)).data.status in ['pending','reviewing']);
+    }
+    match /place_request_locks/{uid} {
+      allow get: if mapOwner() && uid == mapUid();
+      allow create, update: if mapOwner() && uid == mapUid() && lockAvailable() &&
+        request.resource.data.keys().hasOnly(['requestId','updatedAt']) &&
+        request.resource.data.requestId is string && request.resource.data.requestId.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        request.resource.data.updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.ownerUid == uid &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.accountKey == uid &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.status == 'pending';
+      allow list, delete: if false;
+    }
+    match /published_places/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/published_places/$(id)) ||
+        resource.data.published == true || resource.data.ownerUid == mapUid());
+      allow list: if mapOwner() && (resource.data.published == true || resource.data.ownerUid == mapUid());
+      allow update: if mapOwner() && ownPublished(id) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isAvailableNow','updatedAt']) &&
+        request.resource.data.isAvailableNow is bool && request.resource.data.updatedAt == request.time;
+      allow create, delete: if false;
+    }
+    match /place_requests/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_requests/$(id)) || resource.data.ownerUid == mapUid());
+      allow list: if mapOwner() && resource.data.ownerUid == mapUid();
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly(placeFields().concat([
+          'ownerUid','accountKey','requestType','originalPlaceId','status','createdAt','updatedAt'])) &&
+        lockedRequest(id) && placeContent(request.resource.data) && request.resource.data.ownerUid == mapUid() &&
+        request.resource.data.accountKey == mapUid() && request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        ((request.resource.data.requestType == 'create' && !request.resource.data.keys().hasAny(['originalPlaceId'])) ||
+         (request.resource.data.requestType == 'update' && ownPublished(request.resource.data.originalPlaceId)));
+      allow update: if mapOwner() && resource.data.ownerUid == mapUid() && resource.data.accountKey == mapUid() &&
+        resource.data.status == 'needs_changes' && request.resource.data.status == 'pending' && lockedRequest(id) &&
+        request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
+        placeContent(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(placeFields().concat(['status','updatedAt','resubmittedAt']));
+      allow delete: if false;
+    }
+    match /place_deletion_requests/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_deletion_requests/$(id)) || resource.data.requesterUid == mapUid());
+      allow list: if mapOwner() && resource.data.requesterUid == mapUid();
+      allow create: if mapOwner() && ownPublished(id) && request.resource.data.keys().hasOnly([
+          'requesterUid','accountKey','placeId','placeName','approvalNumber','governorate','address',
+          'phone','latitude','longitude','reason','status','createdAt','updatedAt']) &&
+        request.resource.data.requesterUid == mapUid() && request.resource.data.accountKey == mapUid() &&
+        request.resource.data.placeId == id && request.resource.data.status == 'new' &&
+        request.resource.data.reason is string && request.resource.data.reason.size() <= 2048 &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if mapOwner() && resource.data.requesterUid == mapUid() && resource.data.accountKey == mapUid() &&
+        resource.data.status in ['rejected','cancelled','pending'] && request.resource.data.status == 'new' &&
+        request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
+        request.resource.data.reason is string && request.resource.data.reason.size() <= 2048 &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reason','updatedAt','resubmittedAt']);
+      allow delete: if false;
+    }
+    match /owner_place_notifications/{id} {
+      allow get, list: if mapOwner() && resource.data.accountKey == mapUid();
+      allow update: if mapOwner() && resource.data.accountKey == mapUid() && resource.data.ownerUid == mapUid() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
+      allow create, delete: if false;
+    }
+    match /deda_share_ids/{id} {
+      allow get: if mapOwner();
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'publicId','ownerUid','kind','displayName','active','createdAt','updatedAt']) &&
+        id == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.originalId &&
+        request.resource.data.publicId == id && request.resource.data.ownerUid == mapUid() &&
+        request.resource.data.kind == 'personal' && request.resource.data.active == true &&
+        request.resource.data.displayName == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.displayName &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow list, update, delete: if false;
+    }
+    function shareId(id) { return get(/databases/$(database)/documents/deda_share_ids/$(id)).data; }
+    function shareSender(d) {
+      let sender = shareId(d.senderPublicId);
+      return sender.ownerUid == mapUid() && sender.active == true &&
+        ((d.shareType == 'current' && sender.kind == 'personal' && d.placeId == '' &&
+          d.senderName == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.displayName) ||
+         (d.shareType == 'place' && sender.kind == 'place' && sender.placeId == d.placeId &&
+          ownPublished(d.placeId) && d.latitude == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.latitude &&
+          d.longitude == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.longitude &&
+          d.placeName == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.placeName && d.senderName == d.placeName));
+    }
+    match /deda_location_shares/{id} {
+      allow get, list: if mapOwner() && (resource.data.recipientUid == mapUid() || resource.data.senderUid == mapUid());
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'senderUid','senderPublicId','senderName','recipientUid','recipientPublicId','shareType',
+          'placeName','placeId','latitude','longitude','durationMinutes','status','createdAt','updatedAt','expiresAt']) &&
+        request.resource.data.senderUid == mapUid() && coordinates(request.resource.data) &&
+        request.resource.data.durationMinutes in [15,30,60] && request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(request.resource.data.durationMinutes + 2,'m') &&
+        shareId(request.resource.data.recipientPublicId).active == true &&
+        shareId(request.resource.data.recipientPublicId).kind == 'personal' &&
+        shareId(request.resource.data.recipientPublicId).ownerUid == request.resource.data.recipientUid && shareSender(request.resource.data);
+      allow update: if mapOwner() && resource.data.recipientUid == mapUid() && resource.data.status == 'pending' &&
+        resource.data.expiresAt > request.time && request.resource.data.status in ['accepted','rejected'] &&
+        request.resource.data.updatedAt == request.time && request.resource.data.readAt == request.time &&
+        (request.resource.data.status == 'accepted'
+          ? request.resource.data.acceptedAt == request.time && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','updatedAt','readAt','acceptedAt'])
+          : request.resource.data.rejectedAt == request.time && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','updatedAt','readAt','rejectedAt']));
+      allow delete: if false;
+    }
+    function hazardHours(type) {
+      return type == 'congestion' ? 1 : type in ['accident','road_object'] ? 2 : type == 'checkpoint' ? 4 :
+        type == 'flooded' ? 6 : type in ['detour','roadworks','maintenance'] ? 12 : 720;
+    }
+    function votePath(id) { return /databases/$(database)/documents/road_hazards/$(id)/votes/$(mapUid()); }
+    function validVote(id,before,after) {
+      let next = getAfter(votePath(id)).data;
+      let oldConfirmation = exists(votePath(id)) ? (get(votePath(id)).data.present ? 1 : 0) : (before.reporterUid == mapUid() ? 1 : 0);
+      let oldResolved = exists(votePath(id)) && get(votePath(id)).data.present == false ? 1 : 0;
+      return next.uid == mapUid() && next.present is bool && next.updatedAt == request.time &&
+        after.confirmations == before.confirmations + (next.present ? 1 : 0) - oldConfirmation &&
+        after.resolvedReports == before.resolvedReports + (next.present ? 0 : 1) - oldResolved &&
+        after.confirmations >= 0 && after.resolvedReports >= 0 &&
+        after.diff(before).affectedKeys().hasOnly(['confirmations','resolvedReports','updatedAt','lastConfirmedAt','expiresAt']) &&
+        after.updatedAt == request.time &&
+        (next.present ? after.lastConfirmedAt == request.time && after.expiresAt > request.time &&
+          after.expiresAt <= request.time + duration.value(hazardHours(before.type) * 60 + 2,'m')
+          : after.lastConfirmedAt == before.lastConfirmedAt && after.expiresAt == before.expiresAt);
+    }
+    match /road_hazards/{id} {
+      allow get, list: if mapOwner() && resource.data.status == 'active';
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'reporterUid','type','latitude','longitude','heading','status','confirmations','resolvedReports',
+          'createdAt','updatedAt','lastConfirmedAt','expiresAt']) && coordinates(request.resource.data) &&
+        (request.resource.data.heading == null || (request.resource.data.heading is number &&
+          request.resource.data.heading >= -1 && request.resource.data.heading <= 360)) &&
+        request.resource.data.reporterUid == mapUid() && request.resource.data.type in [
+          'bump','roadworks','maintenance','detour','speed_camera','checkpoint','accident','congestion','road_object','flooded'] &&
+        request.resource.data.status == 'active' && request.resource.data.confirmations == 1 && request.resource.data.resolvedReports == 0 &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.lastConfirmedAt == request.time && request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(hazardHours(request.resource.data.type) * 60 + 2,'m');
+      allow update: if mapOwner() && resource.data.status == 'active' && validVote(id,resource.data,request.resource.data);
+      allow delete: if false;
+      match /votes/{voter} {
+        allow get: if mapOwner() && voter == mapUid();
+        allow create, update: if mapOwner() && voter == mapUid() && request.resource.data.keys().hasOnly(['uid','present','updatedAt']) &&
+          request.resource.data.uid == mapUid() && request.resource.data.present is bool && request.resource.data.updatedAt == request.time &&
+          validVote(id,get(/databases/$(database)/documents/road_hazards/$(id)).data,
+            getAfter(/databases/$(database)/documents/road_hazards/$(id)).data);
+        allow list, delete: if false;
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
+
+) &&
+        afterData.updatedAt == request.time && changes.hasAll(['adminAuditId','updatedAt']) &&
+        !exists(audit) && supportAuditValid(getAfter(audit).data, id, afterData) &&
+        ((getAfter(audit).data.action == 'support_replied' &&
+          changes.hasOnly(['status','updatedAt','adminAuditId','adminReply','adminReplyAt',
+            'adminReplyByUid','adminReplyByName','adminReplyByRole']) &&
+          afterData.adminReply is string && afterData.adminReply.size() > 0 &&
+          afterData.adminReply.size() <= 4000 && afterData.adminReplyAt == request.time &&
+          afterData.adminReplyByUid == request.auth.uid &&
+          afterData.adminReplyByName == labAdminDoc().displayName &&
+          afterData.adminReplyByRole == 'general_manager') ||
+         (getAfter(audit).data.action == 'support_status_changed' &&
+          changes.hasOnly(['status','updatedAt','adminAuditId','reviewedBy','reviewedByName',
+            'reviewedByRole','closedAt']) &&
+          afterData.status in ['new','in_progress','replied','closed'] &&
+          afterData.reviewedBy == request.auth.uid &&
+          afterData.reviewedByName == labAdminDoc().displayName &&
+          afterData.reviewedByRole == 'general_manager' &&
+          (afterData.status == 'closed' ? afterData.closedAt == request.time :
+            !changes.hasAny(['closedAt']))));
+    }
+    match /admin_audit/{id} {
+      allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
+      allow create: if labAdmin() && id.matches('^[A-Za-z0-9]{20}
+      return request.auth != null && request.auth.uid == uid &&
+        uid == 'PLmG06Uhhheef1hDE2MLfX6DEpg2' &&
+        request.auth.token.firebase.sign_in_provider == 'password';
+    }
+    function valid(uid, d) {
+      return d.keys().hasOnly(['format','uid','version','mutationId','payload','updatedAt']) &&
+        d.keys().hasAll(['format','uid','version','mutationId','payload','updatedAt']) &&
+        d.format == 1 && d.uid == uid && d.version is int &&
+        d.version > 0 && d.version <= 9007199254740990 &&
+        d.mutationId is string && d.mutationId.matches('^[a-f0-9]{48}$') &&
+        d.payload is string && d.payload.size() <= 200000 && d.updatedAt == request.time;
+    }
+    function newReceipt(uid,d) {
+      let path = /databases/$(database)/documents/deda_lab_uid_private/$(uid)/versions/$(d.mutationId);
+      return !exists(path) && getAfter(path).data == d;
+    }
+    match /deda_lab_uid_private/{uid} {
+      allow get: if owner(uid);
+      allow create: if owner(uid) && valid(uid,request.resource.data) &&
+        request.resource.data.version == 1 && newReceipt(uid,request.resource.data);
+      allow update: if owner(uid) && valid(uid,request.resource.data) &&
+        request.resource.data.version == resource.data.version + 1 &&
+        newReceipt(uid,request.resource.data);
+      allow list, delete: if false;
+      match /versions/{id} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && valid(uid,request.resource.data) &&
+          request.resource.data.mutationId == id &&
+          getAfter(/databases/$(database)/documents/deda_lab_uid_private/$(uid)).data == request.resource.data &&
+          (!exists(/databases/$(database)/documents/deda_lab_uid_private/$(uid)) ||
+           get(/databases/$(database)/documents/deda_lab_uid_private/$(uid)).data.mutationId != id);
+        allow list, update, delete: if false;
+      }
+    }
+    // Financial/progression authority is server-only. No client minting.
+    // This is a candidate lab namespace, not a deployed ledger or a balance.
+    match /deda_lab_uid_authority/{uid} {
+      allow get: if owner(uid);
+      allow list, create, update, delete: if false;
+      // Candidate only: owner may read the verified inventory projection.
+      // Sources and history remain denied by the default rule.
+      match /inventory/current {
+        allow get: if owner(uid);
+        allow list, create, update, delete: if false;
+      }
+      // UNPUBLISHED candidate: same owner-only account snapshot.
+      // No client can produce this snapshot, its sources or its history.
+      // Requests have no financial authority. Only the trusted demo worker
+      // writes canonical task history, receipts, responses and quiz outcomes.
+      match /taskCommands/{id} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && request.resource.data.keys().hasOnly([
+          'format','uid','dayId','action','target','choice','selection','createdAt']) &&
+          request.resource.data.keys().hasAll(['format','uid','dayId','action','target','choice','selection','createdAt']) &&
+          request.resource.data.format == 1 && request.resource.data.uid == uid &&
+          request.resource.data.dayId is string && request.resource.data.dayId.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') &&
+          request.resource.data.action in ['complete','claim','login','quiz_open','answer','ad_task','ad_diamonds'] &&
+          request.resource.data.target is string && request.resource.data.target.matches('^[a-z0-9_]{1,96}$') &&
+          id == request.resource.data.dayId + '__' + request.resource.data.action + '__' + request.resource.data.target &&
+          request.resource.data.createdAt == request.time &&
+          (request.resource.data.action == 'answer'
+            ? request.resource.data.choice is int && request.resource.data.choice >= 0 && request.resource.data.choice <= 3
+            : request.resource.data.choice == null) &&
+          (request.resource.data.action == 'quiz_open'
+            ? request.resource.data.selection is list && request.resource.data.selection.size() == 5
+            : request.resource.data.selection == null);
+        allow list, update, delete: if false;
+      }
+      match /taskAwardHistory/current { allow get: if owner(uid); allow list, write: if false; }
+      match /taskResponses/{id} { allow get: if owner(uid); allow list, write: if false; }
+      match /quizCycles/current { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyQuiz/{day} { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyAwards/{day} { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyLogin/{dayId} {
+        allow get: if owner(uid);
+        allow list, write: if false;
+      }
+      match /account/current {
+        allow get: if owner(uid);
+        allow list, create, update, delete: if false;
+      }
+    }
+    // 04/07 candidate only: ORIGINAL map contracts in the isolated project.
+    // No user/alias registration, approval, deletion, admin or money authority.
+    function mapOwner() { return owner('PLmG06Uhhheef1hDE2MLfX6DEpg2'); }
+    function mapUid() { return 'PLmG06Uhhheef1hDE2MLfX6DEpg2'; }
+    function coordinates(d) {
+      return d.latitude is number && d.latitude >= -90 && d.latitude <= 90 &&
+        d.longitude is number && d.longitude >= -180 && d.longitude <= 180;
+    }
+    function placeFields() {
+      return ['placeName','name','category','themeIndex','logoUrl','categoryLabelAr','categoryLabelEn',
+        'otherCategory','otherCategoryLabelAr','otherCategoryLabelEn','otherCategoryText','phone',
+        'governorate','address','openingHours','hours','description','latitude','longitude',
+        'isAvailableNow','submittedByName'];
+    }
+    function placeContent(d) {
+      return coordinates(d) && d.placeName is string && d.placeName.size() > 0 &&
+        d.placeName.size() <= 200 && d.category is string && d.phone is string &&
+        d.governorate is string && d.address is string && d.isAvailableNow is bool;
+    }
+    function ownPublished(id) {
+      let p = get(/databases/$(database)/documents/published_places/$(id)).data;
+      return p.ownerUid == mapUid() && p.accountKey == mapUid() && p.published == true;
+    }
+    function lockedRequest(id) {
+      let lock = getAfter(/databases/$(database)/documents/place_request_locks/$(mapUid())).data;
+      return lock.requestId == id && lock.updatedAt == request.time;
+    }
+    function lockAvailable() {
+      let path = /databases/$(database)/documents/place_request_locks/$(mapUid());
+      return !exists(path) || !(get(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)).data.status in ['pending','reviewing']);
+    }
+    match /place_request_locks/{uid} {
+      allow get: if mapOwner() && uid == mapUid();
+      allow create, update: if mapOwner() && uid == mapUid() && lockAvailable() &&
+        request.resource.data.keys().hasOnly(['requestId','updatedAt']) &&
+        request.resource.data.requestId is string && request.resource.data.requestId.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        request.resource.data.updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.ownerUid == uid &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.accountKey == uid &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.status == 'pending';
+      allow list, delete: if false;
+    }
+    match /published_places/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/published_places/$(id)) ||
+        resource.data.published == true || resource.data.ownerUid == mapUid());
+      allow list: if mapOwner() && (resource.data.published == true || resource.data.ownerUid == mapUid());
+      allow update: if mapOwner() && ownPublished(id) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isAvailableNow','updatedAt']) &&
+        request.resource.data.isAvailableNow is bool && request.resource.data.updatedAt == request.time;
+      allow create, delete: if false;
+    }
+    match /place_requests/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_requests/$(id)) || resource.data.ownerUid == mapUid());
+      allow list: if mapOwner() && resource.data.ownerUid == mapUid();
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly(placeFields().concat([
+          'ownerUid','accountKey','requestType','originalPlaceId','status','createdAt','updatedAt'])) &&
+        lockedRequest(id) && placeContent(request.resource.data) && request.resource.data.ownerUid == mapUid() &&
+        request.resource.data.accountKey == mapUid() && request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        ((request.resource.data.requestType == 'create' && !request.resource.data.keys().hasAny(['originalPlaceId'])) ||
+         (request.resource.data.requestType == 'update' && ownPublished(request.resource.data.originalPlaceId)));
+      allow update: if mapOwner() && resource.data.ownerUid == mapUid() && resource.data.accountKey == mapUid() &&
+        resource.data.status == 'needs_changes' && request.resource.data.status == 'pending' && lockedRequest(id) &&
+        request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
+        placeContent(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(placeFields().concat(['status','updatedAt','resubmittedAt']));
+      allow delete: if false;
+    }
+    match /place_deletion_requests/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_deletion_requests/$(id)) || resource.data.requesterUid == mapUid());
+      allow list: if mapOwner() && resource.data.requesterUid == mapUid();
+      allow create: if mapOwner() && ownPublished(id) && request.resource.data.keys().hasOnly([
+          'requesterUid','accountKey','placeId','placeName','approvalNumber','governorate','address',
+          'phone','latitude','longitude','reason','status','createdAt','updatedAt']) &&
+        request.resource.data.requesterUid == mapUid() && request.resource.data.accountKey == mapUid() &&
+        request.resource.data.placeId == id && request.resource.data.status == 'new' &&
+        request.resource.data.reason is string && request.resource.data.reason.size() <= 2048 &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if mapOwner() && resource.data.requesterUid == mapUid() && resource.data.accountKey == mapUid() &&
+        resource.data.status in ['rejected','cancelled','pending'] && request.resource.data.status == 'new' &&
+        request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
+        request.resource.data.reason is string && request.resource.data.reason.size() <= 2048 &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reason','updatedAt','resubmittedAt']);
+      allow delete: if false;
+    }
+    match /owner_place_notifications/{id} {
+      allow get, list: if mapOwner() && resource.data.accountKey == mapUid();
+      allow update: if mapOwner() && resource.data.accountKey == mapUid() && resource.data.ownerUid == mapUid() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
+      allow create, delete: if false;
+    }
+    match /deda_share_ids/{id} {
+      allow get: if mapOwner();
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'publicId','ownerUid','kind','displayName','active','createdAt','updatedAt']) &&
+        id == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.originalId &&
+        request.resource.data.publicId == id && request.resource.data.ownerUid == mapUid() &&
+        request.resource.data.kind == 'personal' && request.resource.data.active == true &&
+        request.resource.data.displayName == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.displayName &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow list, update, delete: if false;
+    }
+    function shareId(id) { return get(/databases/$(database)/documents/deda_share_ids/$(id)).data; }
+    function shareSender(d) {
+      let sender = shareId(d.senderPublicId);
+      return sender.ownerUid == mapUid() && sender.active == true &&
+        ((d.shareType == 'current' && sender.kind == 'personal' && d.placeId == '' &&
+          d.senderName == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.displayName) ||
+         (d.shareType == 'place' && sender.kind == 'place' && sender.placeId == d.placeId &&
+          ownPublished(d.placeId) && d.latitude == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.latitude &&
+          d.longitude == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.longitude &&
+          d.placeName == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.placeName && d.senderName == d.placeName));
+    }
+    match /deda_location_shares/{id} {
+      allow get, list: if mapOwner() && (resource.data.recipientUid == mapUid() || resource.data.senderUid == mapUid());
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'senderUid','senderPublicId','senderName','recipientUid','recipientPublicId','shareType',
+          'placeName','placeId','latitude','longitude','durationMinutes','status','createdAt','updatedAt','expiresAt']) &&
+        request.resource.data.senderUid == mapUid() && coordinates(request.resource.data) &&
+        request.resource.data.durationMinutes in [15,30,60] && request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(request.resource.data.durationMinutes + 2,'m') &&
+        shareId(request.resource.data.recipientPublicId).active == true &&
+        shareId(request.resource.data.recipientPublicId).kind == 'personal' &&
+        shareId(request.resource.data.recipientPublicId).ownerUid == request.resource.data.recipientUid && shareSender(request.resource.data);
+      allow update: if mapOwner() && resource.data.recipientUid == mapUid() && resource.data.status == 'pending' &&
+        resource.data.expiresAt > request.time && request.resource.data.status in ['accepted','rejected'] &&
+        request.resource.data.updatedAt == request.time && request.resource.data.readAt == request.time &&
+        (request.resource.data.status == 'accepted'
+          ? request.resource.data.acceptedAt == request.time && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','updatedAt','readAt','acceptedAt'])
+          : request.resource.data.rejectedAt == request.time && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','updatedAt','readAt','rejectedAt']));
+      allow delete: if false;
+    }
+    function hazardHours(type) {
+      return type == 'congestion' ? 1 : type in ['accident','road_object'] ? 2 : type == 'checkpoint' ? 4 :
+        type == 'flooded' ? 6 : type in ['detour','roadworks','maintenance'] ? 12 : 720;
+    }
+    function votePath(id) { return /databases/$(database)/documents/road_hazards/$(id)/votes/$(mapUid()); }
+    function validVote(id,before,after) {
+      let next = getAfter(votePath(id)).data;
+      let oldConfirmation = exists(votePath(id)) ? (get(votePath(id)).data.present ? 1 : 0) : (before.reporterUid == mapUid() ? 1 : 0);
+      let oldResolved = exists(votePath(id)) && get(votePath(id)).data.present == false ? 1 : 0;
+      return next.uid == mapUid() && next.present is bool && next.updatedAt == request.time &&
+        after.confirmations == before.confirmations + (next.present ? 1 : 0) - oldConfirmation &&
+        after.resolvedReports == before.resolvedReports + (next.present ? 0 : 1) - oldResolved &&
+        after.confirmations >= 0 && after.resolvedReports >= 0 &&
+        after.diff(before).affectedKeys().hasOnly(['confirmations','resolvedReports','updatedAt','lastConfirmedAt','expiresAt']) &&
+        after.updatedAt == request.time &&
+        (next.present ? after.lastConfirmedAt == request.time && after.expiresAt > request.time &&
+          after.expiresAt <= request.time + duration.value(hazardHours(before.type) * 60 + 2,'m')
+          : after.lastConfirmedAt == before.lastConfirmedAt && after.expiresAt == before.expiresAt);
+    }
+    match /road_hazards/{id} {
+      allow get, list: if mapOwner() && resource.data.status == 'active';
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'reporterUid','type','latitude','longitude','heading','status','confirmations','resolvedReports',
+          'createdAt','updatedAt','lastConfirmedAt','expiresAt']) && coordinates(request.resource.data) &&
+        (request.resource.data.heading == null || (request.resource.data.heading is number &&
+          request.resource.data.heading >= -1 && request.resource.data.heading <= 360)) &&
+        request.resource.data.reporterUid == mapUid() && request.resource.data.type in [
+          'bump','roadworks','maintenance','detour','speed_camera','checkpoint','accident','congestion','road_object','flooded'] &&
+        request.resource.data.status == 'active' && request.resource.data.confirmations == 1 && request.resource.data.resolvedReports == 0 &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.lastConfirmedAt == request.time && request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(hazardHours(request.resource.data.type) * 60 + 2,'m');
+      allow update: if mapOwner() && resource.data.status == 'active' && validVote(id,resource.data,request.resource.data);
+      allow delete: if false;
+      match /votes/{voter} {
+        allow get: if mapOwner() && voter == mapUid();
+        allow create, update: if mapOwner() && voter == mapUid() && request.resource.data.keys().hasOnly(['uid','present','updatedAt']) &&
+          request.resource.data.uid == mapUid() && request.resource.data.present is bool && request.resource.data.updatedAt == request.time &&
+          validVote(id,get(/databases/$(database)/documents/road_hazards/$(id)).data,
+            getAfter(/databases/$(database)/documents/road_hazards/$(id)).data);
+        allow list, delete: if false;
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
+
+) &&
+        request.resource.data.sourceId is string &&
+        request.resource.data.sourceId.matches('^[A-Za-z0-9_-]{1,128}
+      return request.auth != null && request.auth.uid == uid &&
+        uid == 'PLmG06Uhhheef1hDE2MLfX6DEpg2' &&
+        request.auth.token.firebase.sign_in_provider == 'password';
+    }
+    function valid(uid, d) {
+      return d.keys().hasOnly(['format','uid','version','mutationId','payload','updatedAt']) &&
+        d.keys().hasAll(['format','uid','version','mutationId','payload','updatedAt']) &&
+        d.format == 1 && d.uid == uid && d.version is int &&
+        d.version > 0 && d.version <= 9007199254740990 &&
+        d.mutationId is string && d.mutationId.matches('^[a-f0-9]{48}$') &&
+        d.payload is string && d.payload.size() <= 200000 && d.updatedAt == request.time;
+    }
+    function newReceipt(uid,d) {
+      let path = /databases/$(database)/documents/deda_lab_uid_private/$(uid)/versions/$(d.mutationId);
+      return !exists(path) && getAfter(path).data == d;
+    }
+    match /deda_lab_uid_private/{uid} {
+      allow get: if owner(uid);
+      allow create: if owner(uid) && valid(uid,request.resource.data) &&
+        request.resource.data.version == 1 && newReceipt(uid,request.resource.data);
+      allow update: if owner(uid) && valid(uid,request.resource.data) &&
+        request.resource.data.version == resource.data.version + 1 &&
+        newReceipt(uid,request.resource.data);
+      allow list, delete: if false;
+      match /versions/{id} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && valid(uid,request.resource.data) &&
+          request.resource.data.mutationId == id &&
+          getAfter(/databases/$(database)/documents/deda_lab_uid_private/$(uid)).data == request.resource.data &&
+          (!exists(/databases/$(database)/documents/deda_lab_uid_private/$(uid)) ||
+           get(/databases/$(database)/documents/deda_lab_uid_private/$(uid)).data.mutationId != id);
+        allow list, update, delete: if false;
+      }
+    }
+    // Financial/progression authority is server-only. No client minting.
+    // This is a candidate lab namespace, not a deployed ledger or a balance.
+    match /deda_lab_uid_authority/{uid} {
+      allow get: if owner(uid);
+      allow list, create, update, delete: if false;
+      // Candidate only: owner may read the verified inventory projection.
+      // Sources and history remain denied by the default rule.
+      match /inventory/current {
+        allow get: if owner(uid);
+        allow list, create, update, delete: if false;
+      }
+      // UNPUBLISHED candidate: same owner-only account snapshot.
+      // No client can produce this snapshot, its sources or its history.
+      // Requests have no financial authority. Only the trusted demo worker
+      // writes canonical task history, receipts, responses and quiz outcomes.
+      match /taskCommands/{id} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && request.resource.data.keys().hasOnly([
+          'format','uid','dayId','action','target','choice','selection','createdAt']) &&
+          request.resource.data.keys().hasAll(['format','uid','dayId','action','target','choice','selection','createdAt']) &&
+          request.resource.data.format == 1 && request.resource.data.uid == uid &&
+          request.resource.data.dayId is string && request.resource.data.dayId.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') &&
+          request.resource.data.action in ['complete','claim','login','quiz_open','answer','ad_task','ad_diamonds'] &&
+          request.resource.data.target is string && request.resource.data.target.matches('^[a-z0-9_]{1,96}$') &&
+          id == request.resource.data.dayId + '__' + request.resource.data.action + '__' + request.resource.data.target &&
+          request.resource.data.createdAt == request.time &&
+          (request.resource.data.action == 'answer'
+            ? request.resource.data.choice is int && request.resource.data.choice >= 0 && request.resource.data.choice <= 3
+            : request.resource.data.choice == null) &&
+          (request.resource.data.action == 'quiz_open'
+            ? request.resource.data.selection is list && request.resource.data.selection.size() == 5
+            : request.resource.data.selection == null);
+        allow list, update, delete: if false;
+      }
+      match /taskAwardHistory/current { allow get: if owner(uid); allow list, write: if false; }
+      match /taskResponses/{id} { allow get: if owner(uid); allow list, write: if false; }
+      match /quizCycles/current { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyQuiz/{day} { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyAwards/{day} { allow get: if owner(uid); allow list, write: if false; }
+      match /dailyLogin/{dayId} {
+        allow get: if owner(uid);
+        allow list, write: if false;
+      }
+      match /account/current {
+        allow get: if owner(uid);
+        allow list, create, update, delete: if false;
+      }
+    }
+    // 04/07 candidate only: ORIGINAL map contracts in the isolated project.
+    // No user/alias registration, approval, deletion, admin or money authority.
+    function mapOwner() { return owner('PLmG06Uhhheef1hDE2MLfX6DEpg2'); }
+    function mapUid() { return 'PLmG06Uhhheef1hDE2MLfX6DEpg2'; }
+    function coordinates(d) {
+      return d.latitude is number && d.latitude >= -90 && d.latitude <= 90 &&
+        d.longitude is number && d.longitude >= -180 && d.longitude <= 180;
+    }
+    function placeFields() {
+      return ['placeName','name','category','themeIndex','logoUrl','categoryLabelAr','categoryLabelEn',
+        'otherCategory','otherCategoryLabelAr','otherCategoryLabelEn','otherCategoryText','phone',
+        'governorate','address','openingHours','hours','description','latitude','longitude',
+        'isAvailableNow','submittedByName'];
+    }
+    function placeContent(d) {
+      return coordinates(d) && d.placeName is string && d.placeName.size() > 0 &&
+        d.placeName.size() <= 200 && d.category is string && d.phone is string &&
+        d.governorate is string && d.address is string && d.isAvailableNow is bool;
+    }
+    function ownPublished(id) {
+      let p = get(/databases/$(database)/documents/published_places/$(id)).data;
+      return p.ownerUid == mapUid() && p.accountKey == mapUid() && p.published == true;
+    }
+    function lockedRequest(id) {
+      let lock = getAfter(/databases/$(database)/documents/place_request_locks/$(mapUid())).data;
+      return lock.requestId == id && lock.updatedAt == request.time;
+    }
+    function lockAvailable() {
+      let path = /databases/$(database)/documents/place_request_locks/$(mapUid());
+      return !exists(path) || !(get(/databases/$(database)/documents/place_requests/$(get(path).data.requestId)).data.status in ['pending','reviewing']);
+    }
+    match /place_request_locks/{uid} {
+      allow get: if mapOwner() && uid == mapUid();
+      allow create, update: if mapOwner() && uid == mapUid() && lockAvailable() &&
+        request.resource.data.keys().hasOnly(['requestId','updatedAt']) &&
+        request.resource.data.requestId is string && request.resource.data.requestId.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        request.resource.data.updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.ownerUid == uid &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.accountKey == uid &&
+        getAfter(/databases/$(database)/documents/place_requests/$(request.resource.data.requestId)).data.status == 'pending';
+      allow list, delete: if false;
+    }
+    match /published_places/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/published_places/$(id)) ||
+        resource.data.published == true || resource.data.ownerUid == mapUid());
+      allow list: if mapOwner() && (resource.data.published == true || resource.data.ownerUid == mapUid());
+      allow update: if mapOwner() && ownPublished(id) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isAvailableNow','updatedAt']) &&
+        request.resource.data.isAvailableNow is bool && request.resource.data.updatedAt == request.time;
+      allow create, delete: if false;
+    }
+    match /place_requests/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_requests/$(id)) || resource.data.ownerUid == mapUid());
+      allow list: if mapOwner() && resource.data.ownerUid == mapUid();
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly(placeFields().concat([
+          'ownerUid','accountKey','requestType','originalPlaceId','status','createdAt','updatedAt'])) &&
+        lockedRequest(id) && placeContent(request.resource.data) && request.resource.data.ownerUid == mapUid() &&
+        request.resource.data.accountKey == mapUid() && request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        ((request.resource.data.requestType == 'create' && !request.resource.data.keys().hasAny(['originalPlaceId'])) ||
+         (request.resource.data.requestType == 'update' && ownPublished(request.resource.data.originalPlaceId)));
+      allow update: if mapOwner() && resource.data.ownerUid == mapUid() && resource.data.accountKey == mapUid() &&
+        resource.data.status == 'needs_changes' && request.resource.data.status == 'pending' && lockedRequest(id) &&
+        request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
+        placeContent(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(placeFields().concat(['status','updatedAt','resubmittedAt']));
+      allow delete: if false;
+    }
+    match /place_deletion_requests/{id} {
+      allow get: if mapOwner() && (!exists(/databases/$(database)/documents/place_deletion_requests/$(id)) || resource.data.requesterUid == mapUid());
+      allow list: if mapOwner() && resource.data.requesterUid == mapUid();
+      allow create: if mapOwner() && ownPublished(id) && request.resource.data.keys().hasOnly([
+          'requesterUid','accountKey','placeId','placeName','approvalNumber','governorate','address',
+          'phone','latitude','longitude','reason','status','createdAt','updatedAt']) &&
+        request.resource.data.requesterUid == mapUid() && request.resource.data.accountKey == mapUid() &&
+        request.resource.data.placeId == id && request.resource.data.status == 'new' &&
+        request.resource.data.reason is string && request.resource.data.reason.size() <= 2048 &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if mapOwner() && resource.data.requesterUid == mapUid() && resource.data.accountKey == mapUid() &&
+        resource.data.status in ['rejected','cancelled','pending'] && request.resource.data.status == 'new' &&
+        request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
+        request.resource.data.reason is string && request.resource.data.reason.size() <= 2048 &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reason','updatedAt','resubmittedAt']);
+      allow delete: if false;
+    }
+    match /owner_place_notifications/{id} {
+      allow get, list: if mapOwner() && resource.data.accountKey == mapUid();
+      allow update: if mapOwner() && resource.data.accountKey == mapUid() && resource.data.ownerUid == mapUid() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
+      allow create, delete: if false;
+    }
+    match /deda_share_ids/{id} {
+      allow get: if mapOwner();
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'publicId','ownerUid','kind','displayName','active','createdAt','updatedAt']) &&
+        id == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.originalId &&
+        request.resource.data.publicId == id && request.resource.data.ownerUid == mapUid() &&
+        request.resource.data.kind == 'personal' && request.resource.data.active == true &&
+        request.resource.data.displayName == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.displayName &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow list, update, delete: if false;
+    }
+    function shareId(id) { return get(/databases/$(database)/documents/deda_share_ids/$(id)).data; }
+    function shareSender(d) {
+      let sender = shareId(d.senderPublicId);
+      return sender.ownerUid == mapUid() && sender.active == true &&
+        ((d.shareType == 'current' && sender.kind == 'personal' && d.placeId == '' &&
+          d.senderName == get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data.profile.displayName) ||
+         (d.shareType == 'place' && sender.kind == 'place' && sender.placeId == d.placeId &&
+          ownPublished(d.placeId) && d.latitude == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.latitude &&
+          d.longitude == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.longitude &&
+          d.placeName == get(/databases/$(database)/documents/published_places/$(d.placeId)).data.placeName && d.senderName == d.placeName));
+    }
+    match /deda_location_shares/{id} {
+      allow get, list: if mapOwner() && (resource.data.recipientUid == mapUid() || resource.data.senderUid == mapUid());
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'senderUid','senderPublicId','senderName','recipientUid','recipientPublicId','shareType',
+          'placeName','placeId','latitude','longitude','durationMinutes','status','createdAt','updatedAt','expiresAt']) &&
+        request.resource.data.senderUid == mapUid() && coordinates(request.resource.data) &&
+        request.resource.data.durationMinutes in [15,30,60] && request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(request.resource.data.durationMinutes + 2,'m') &&
+        shareId(request.resource.data.recipientPublicId).active == true &&
+        shareId(request.resource.data.recipientPublicId).kind == 'personal' &&
+        shareId(request.resource.data.recipientPublicId).ownerUid == request.resource.data.recipientUid && shareSender(request.resource.data);
+      allow update: if mapOwner() && resource.data.recipientUid == mapUid() && resource.data.status == 'pending' &&
+        resource.data.expiresAt > request.time && request.resource.data.status in ['accepted','rejected'] &&
+        request.resource.data.updatedAt == request.time && request.resource.data.readAt == request.time &&
+        (request.resource.data.status == 'accepted'
+          ? request.resource.data.acceptedAt == request.time && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','updatedAt','readAt','acceptedAt'])
+          : request.resource.data.rejectedAt == request.time && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','updatedAt','readAt','rejectedAt']));
+      allow delete: if false;
+    }
+    function hazardHours(type) {
+      return type == 'congestion' ? 1 : type in ['accident','road_object'] ? 2 : type == 'checkpoint' ? 4 :
+        type == 'flooded' ? 6 : type in ['detour','roadworks','maintenance'] ? 12 : 720;
+    }
+    function votePath(id) { return /databases/$(database)/documents/road_hazards/$(id)/votes/$(mapUid()); }
+    function validVote(id,before,after) {
+      let next = getAfter(votePath(id)).data;
+      let oldConfirmation = exists(votePath(id)) ? (get(votePath(id)).data.present ? 1 : 0) : (before.reporterUid == mapUid() ? 1 : 0);
+      let oldResolved = exists(votePath(id)) && get(votePath(id)).data.present == false ? 1 : 0;
+      return next.uid == mapUid() && next.present is bool && next.updatedAt == request.time &&
+        after.confirmations == before.confirmations + (next.present ? 1 : 0) - oldConfirmation &&
+        after.resolvedReports == before.resolvedReports + (next.present ? 0 : 1) - oldResolved &&
+        after.confirmations >= 0 && after.resolvedReports >= 0 &&
+        after.diff(before).affectedKeys().hasOnly(['confirmations','resolvedReports','updatedAt','lastConfirmedAt','expiresAt']) &&
+        after.updatedAt == request.time &&
+        (next.present ? after.lastConfirmedAt == request.time && after.expiresAt > request.time &&
+          after.expiresAt <= request.time + duration.value(hazardHours(before.type) * 60 + 2,'m')
+          : after.lastConfirmedAt == before.lastConfirmedAt && after.expiresAt == before.expiresAt);
+    }
+    match /road_hazards/{id} {
+      allow get, list: if mapOwner() && resource.data.status == 'active';
+      allow create: if mapOwner() && request.resource.data.keys().hasOnly([
+          'reporterUid','type','latitude','longitude','heading','status','confirmations','resolvedReports',
+          'createdAt','updatedAt','lastConfirmedAt','expiresAt']) && coordinates(request.resource.data) &&
+        (request.resource.data.heading == null || (request.resource.data.heading is number &&
+          request.resource.data.heading >= -1 && request.resource.data.heading <= 360)) &&
+        request.resource.data.reporterUid == mapUid() && request.resource.data.type in [
+          'bump','roadworks','maintenance','detour','speed_camera','checkpoint','accident','congestion','road_object','flooded'] &&
+        request.resource.data.status == 'active' && request.resource.data.confirmations == 1 && request.resource.data.resolvedReports == 0 &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.lastConfirmedAt == request.time && request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(hazardHours(request.resource.data.type) * 60 + 2,'m');
+      allow update: if mapOwner() && resource.data.status == 'active' && validVote(id,resource.data,request.resource.data);
+      allow delete: if false;
+      match /votes/{voter} {
+        allow get: if mapOwner() && voter == mapUid();
+        allow create, update: if mapOwner() && voter == mapUid() && request.resource.data.keys().hasOnly(['uid','present','updatedAt']) &&
+          request.resource.data.uid == mapUid() && request.resource.data.present is bool && request.resource.data.updatedAt == request.time &&
+          validVote(id,get(/databases/$(database)/documents/road_hazards/$(id)).data,
+            getAfter(/databases/$(database)/documents/road_hazards/$(id)).data);
+        allow list, delete: if false;
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
+
+) &&
+        getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data.adminAuditId == id &&
+        get(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data.get('adminAuditId','') != id &&
+        getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data.ownerUid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data.updatedAt == request.time &&
+        supportAuditValid(request.resource.data, request.resource.data.sourceId,
+          getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data);
       allow update, delete: if false;
     }
     function owner(uid) {
