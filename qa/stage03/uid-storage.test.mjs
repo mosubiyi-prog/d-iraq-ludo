@@ -2,7 +2,7 @@ import {test,before,after,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp,collection,getDocs,query,where,Timestamp} from 'firebase/firestore';
+import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp,collection,getDocs,query,where,Timestamp,deleteField} from 'firebase/firestore';
 const uid='PLmG06Uhhheef1hDE2MLfX6DEpg2';
 const projectId='demo-deda-stage03-uid';
 let env;
@@ -401,4 +401,143 @@ test('04/12 archived pending request releases stale lock without allowing duplic
   await assertFails(archiveBatch(db,'place_requests',id,archived,{restore:true,aid:'Ybcdefghijklmnopqrst'}));
   assert.equal((await getDoc(doc(db,'place_requests','new-pending'))).data().status,'pending');
   assert.equal((await getDoc(doc(db,'admin_trash_place_requests',id))).exists(),true);
+});
+
+const prepareId='Pcdefghijklmnopqrstu',approveId='Qcdefghijklmnopqrstu';
+const approvalRow=()=>({...request(),openingHours:'09:00–18:00',description:'Synthetic description'});
+const draftText=d=>'تم اعتماد: '+d.placeName+'\nرقم الاعتماد: '+d.approvalNumber+'\nتاريخ الاعتماد: '+d.approvalDate+'\nDEDA - الدليل الدقيق';
+const prepareApproval=async(db,id,{audit=true,counter=true,patch={},counterPatch={},aid=prepareId}={})=>{
+  const ref=doc(db,'place_requests',id),row=(await getDoc(ref)).data();
+  const cp=doc(db,'system_counters','place_approval');
+  const b=writeBatch(db);let number,date;
+  if(row.requestType==='update'){
+    const original=(await getDoc(doc(db,'published_places',row.originalPlaceId))).data();
+    number=original.approvalNumber;date=original.approvalDate;
+  }else{
+    const count=(await getDoc(cp)).data()?.value??0;
+    number='DEDA-'+new Date().getUTCFullYear()+'-'+String(count+1).padStart(7,'0');date='29/11/2026';
+    if(counter)b.set(cp,{value:count+1,updatedAt:serverTimestamp(),requestId:id,adminApprovalPrepareAuditId:aid,...counterPatch});
+  }
+  const fields={approvalNumber:number,approvalDate:date,approvalMessageDraft:draftText({...row,approvalNumber:number,approvalDate:date}),
+    approvalPreparedAt:serverTimestamp(),approvalPreparedByUid:uid,approvalPreparedByName:adminName,
+    adminApprovalPrepareAuditId:aid,...patch};
+  b.update(ref,fields);
+  if(audit)b.set(doc(db,'admin_audit',aid),{action:'place_approval_prepared',adminUid:uid,adminName,
+    adminRole:'general_manager',sourceCollection:'place_requests',sourceId:id,createdAt:serverTimestamp()});
+  return b.commit();
+};
+const finalizeApproval=async(db,id,{audit=true,publish=true,notice=true,noticeAudit=true,patch={},publishedPatch={},noticePatch={},aid=approveId}={})=>{
+  const ref=doc(db,'place_requests',id),row=(await getDoc(ref)).data(),edit=row.requestType==='update';
+  const pid=edit?row.originalPlaceId:id,b=writeBatch(db),message=draftText(row);
+  b.update(ref,{status:'approved',approvalNumber:row.approvalNumber,approvalDate:row.approvalDate,
+    updatedAt:serverTimestamp(),reviewedBy:uid,reviewedByName:adminName,reviewedByRole:'general_manager',
+    decisionAction:'approved',decisionAt:serverTimestamp(),decisionByUid:uid,decisionByName:adminName,
+    decisionByRole:'general_manager',decisionNote:'',approvalMessage:message,adminApprovalAuditId:aid,...patch});
+  if(publish)b.set(doc(db,'published_places',pid),{...row,requestId:pid,sourceRequestId:id,lastSourceRequestId:id,
+    published:true,status:'approved',approvalNumber:row.approvalNumber,approvalDate:row.approvalDate,approvalMessage:message,
+    approvedByUid:uid,approvedByName:adminName,approvedByRole:'general_manager',publishedAt:serverTimestamp(),
+    updatedAt:serverTimestamp(),adminApprovalAuditId:aid,...publishedPatch},{merge:true});
+  if(audit)b.set(doc(db,'admin_audit',aid),{action:'place_approved',adminUid:uid,adminName,
+    adminRole:'general_manager',sourceCollection:'place_requests',sourceId:id,createdAt:serverTimestamp()});
+  if(edit){
+    const n={type:'edit_approved',accountKey:uid,ownerUid:uid,placeId:pid,placeName:row.placeName,
+      approvalNumber:row.approvalNumber,governorate:row.governorate,titleAr:'تم اعتماد تعديل المكان',titleEn:'Place changes approved',
+      bodyAr:'تم اعتماد التعديلات الخاصة بمكان «'+row.placeName+'» وتحديث بياناته في DEDA.',
+      bodyEn:'The changes for "'+row.placeName+'" were approved and the place information was updated in DEDA.',
+      sourceType:'place_requests',sourceId:id,createdByUid:uid,createdByName:adminName,createdByRole:'general_manager',createdAt:serverTimestamp()};
+    if(notice)b.set(doc(db,'owner_place_notifications','edit_approved_'+aid),{...n,...noticePatch});
+    if(noticeAudit)b.set(doc(db,'admin_audit','notice_'+aid),{action:'owner_notification_sent',adminUid:uid,adminName,
+      adminRole:'general_manager',notificationType:'edit_approved',sourceType:'place_requests',sourceId:id,placeId:pid,
+      placeName:row.placeName,accountKey:uid,title:n.titleAr,message:n.bodyAr,createdAt:serverTimestamp()});
+  }
+  return b.commit();
+};
+test('04/12 original create approval reserves serial then publishes atomically across devices',async()=>{
+  const db=client();await provisionAdmin();await commitRequest(db,'approval-new',approvalRow());
+  await assertFails(prepareApproval(db,'approval-new',{counter:false}));
+  await assertFails(prepareApproval(db,'approval-new',{audit:false}));
+  await assertFails(prepareApproval(db,'approval-new',{counterPatch:{value:99}}));
+  await assertSucceeds(prepareApproval(db,'approval-new'));
+  assert.equal((await getDoc(doc(db,'system_counters','place_approval'))).data().value,1);
+  await assertFails(finalizeApproval(db,'approval-new',{audit:false}));
+  await assertFails(finalizeApproval(db,'approval-new',{publish:false}));
+  await assertFails(finalizeApproval(db,'approval-new',{publishedPatch:{ownerUid:'foreign'}}));
+  await assertFails(finalizeApproval(db,'approval-new',{publishedPatch:{placeName:'Tampered'}}));
+  await assertSucceeds(finalizeApproval(db,'approval-new'));
+  const p=(await getDoc(doc(client(),'published_places','approval-new'))).data();
+  assert.equal(p.approvalNumber,'DEDA-'+new Date().getUTCFullYear()+'-0000001');
+  assert.equal(p.ownerUid,uid);assert.equal(p.placeName,'Synthetic place');
+  await assertFails(finalizeApproval(db,'approval-new',{aid:'Rcdefghijklmnopqrstu'}));
+  await assertSucceeds(commitRequest(db,'approval-next',approvalRow()));
+  await assertSucceeds(prepareApproval(db,'approval-next',{aid:'Scdefghijklmnopqrstu'}));
+  assert.equal((await getDoc(doc(db,'system_counters','place_approval'))).data().value,2);
+});
+test('04/12 original edit approval retains number, owner and extra data; notice and audit are inseparable',async()=>{
+  const db=client();await provisionAdmin();await mapSeed();
+  await seed({'published_places/owned':{...place(),approvalNumber:'DEDA-2025-0000123',approvalDate:'01/01/2025',trustedExtra:'Preserve'}});
+  await commitRequest(db,'approval-edit',{...approvalRow(),requestType:'update',originalPlaceId:'owned',placeName:'Edited place'});
+  await assertFails(prepareApproval(db,'approval-edit',{patch:{approvalNumber:'DEDA-2026-9999999'}}));
+  await assertSucceeds(prepareApproval(db,'approval-edit'));
+  await provisionAdmin({...adminRole(),active:false});
+  await assertFails(finalizeApproval(db,'approval-edit'));await provisionAdmin();
+  await assertFails(finalizeApproval(db,'approval-edit',{notice:false}));
+  await assertFails(finalizeApproval(db,'approval-edit',{noticeAudit:false}));
+  await assertFails(finalizeApproval(db,'approval-edit',{noticePatch:{ownerUid:'foreign'}}));
+  await assertFails(finalizeApproval(db,'approval-edit',{noticePatch:{bodyAr:'Forged message'}}));
+  await assertFails(setDoc(doc(db,'published_places','owned'),{sourceRequestId:'approval-edit',published:true},{merge:true}));
+  await assertFails(finalizeApproval(db,'approval-edit',{publishedPatch:{trustedExtra:'Tampered'}}));
+  await assertSucceeds(finalizeApproval(db,'approval-edit'));
+  const p=(await getDoc(doc(client(),'published_places','owned'))).data();
+  assert.equal(p.approvalNumber,'DEDA-2025-0000123');assert.equal(p.approvalDate,'01/01/2025');
+  assert.equal(p.trustedExtra,'Preserve');assert.equal(p.placeName,'Edited place');assert.equal(p.ownerUid,uid);
+  assert.equal((await getDoc(doc(client(),'owner_place_notifications','edit_approved_'+approveId))).data().placeId,'owned');
+});
+test('04/12 approval rejects absent or revoked role, forged drafts and destination collision',async()=>{
+  const db=client();await commitRequest(db,'approval-safe',approvalRow());
+  await assertFails(updateDoc(doc(db,'place_requests','approval-safe'),{approvalNumber:'Forged'}));
+  await assertFails(setDoc(doc(db,'system_counters','place_approval'),{value:1}));
+  await provisionAdmin();await assertSucceeds(prepareApproval(db,'approval-safe'));
+  await provisionAdmin({...adminRole(),active:false});await assertFails(finalizeApproval(db,'approval-safe'));
+  await provisionAdmin();await seed({'published_places/approval-safe':{...place(),placeName:'Existing destination'}});
+  await assertFails(finalizeApproval(db,'approval-safe'));
+  assert.equal((await getDoc(doc(db,'published_places','approval-safe'))).data().placeName,'Existing destination');
+});
+
+const visibilityBatch=(db,id,hide,{audit=true,patch={},aid='Vcdefghijklmnopqrstu'}={})=>{
+  const b=writeBatch(db),p=doc(db,'published_places',id);
+  b.update(p,{published:!hide,updatedAt:serverTimestamp(),adminVisibilityAuditId:aid,
+    ...(hide?{hiddenByManager:true,hiddenAt:serverTimestamp(),hiddenByUid:uid,hiddenByName:adminName}:
+      {hiddenByManager:deleteField(),hiddenAt:deleteField(),hiddenByUid:deleteField(),hiddenByName:deleteField()}),...patch});
+  if(audit)b.set(doc(db,'admin_audit',aid),{action:hide?'published_place_hidden':'published_place_restored',
+    adminUid:uid,adminName,adminRole:'general_manager',sourceCollection:'published_places',sourceId:id,
+    placeName:'Synthetic place',approvalNumber:'DEDA-2026-0000001',...(!hide?{restoredByUid:uid}:{}),createdAt:serverTimestamp()});
+  return b.commit();
+};
+test('04/12 original manager hide and unhide preserve place and approval with atomic audit',async()=>{
+  const db=client();await mapSeed();await provisionAdmin();
+  await seed({'published_places/visible':{...place(),approvalNumber:'DEDA-2026-0000001'}});
+  await assertFails(visibilityBatch(db,'visible',true,{audit:false}));
+  await assertFails(visibilityBatch(db,'visible',true,{patch:{approvalNumber:'Forged'}}));
+  await assertSucceeds(visibilityBatch(db,'visible',true));
+  let p=(await getDoc(doc(client(),'published_places','visible'))).data();
+  assert.equal(p.published,false);assert.equal(p.hiddenByManager,true);assert.equal(p.ownerUid,uid);
+  await provisionAdmin({...adminRole(),active:false});
+  await assertFails(visibilityBatch(db,'visible',false,{aid:'Wcdefghijklmnopqrstu'}));await provisionAdmin();
+  await assertSucceeds(visibilityBatch(db,'visible',false,{aid:'Wcdefghijklmnopqrstu'}));
+  p=(await getDoc(doc(client(),'published_places','visible'))).data();
+  assert.equal(p.published,true);assert.equal(p.approvalNumber,'DEDA-2026-0000001');assert.equal(p.hiddenAt,undefined);
+});
+test('04/12 visibility refuses unpublished origin, foreign ownership, standalone audit and stale replay',async()=>{
+  const db=client();await provisionAdmin();
+  await seed({'published_places/unpublished':{...place(),published:false,approvalNumber:'DEDA-2026-0000001'}});
+  await assertFails(visibilityBatch(db,'unpublished',false));
+  await seed({'published_places/foreign':{...place(),ownerUid:'foreign',accountKey:'foreign',approvalNumber:'DEDA-2026-0000001'}});
+  await assertFails(visibilityBatch(db,'foreign',true));
+  await seed({'published_places/visible':{...place(),approvalNumber:'DEDA-2026-0000001'}});
+  await assertSucceeds(visibilityBatch(db,'visible',true));
+  await assertFails(visibilityBatch(db,'visible',true,{aid:'Wcdefghijklmnopqrstu'}));
+  await assertFails(visibilityBatch(db,'visible',false));
+  await assertFails(setDoc(doc(db,'admin_audit','Wcdefghijklmnopqrstu'),{action:'published_place_restored',
+    adminUid:uid,adminName,adminRole:'general_manager',sourceCollection:'published_places',sourceId:'visible',
+    placeName:'Synthetic place',approvalNumber:'DEDA-2026-0000001',restoredByUid:uid,createdAt:serverTimestamp()}));
 });

@@ -48,8 +48,9 @@ service cloud.firestore {
         d.accessType == 'general_manager_gateway' && d.allowedRole == 'general_manager';
     }
     function labAdmin() {
-      return owner(request.auth.uid) && labAdminRecord(labAdminDoc()) &&
-        labGatewayRecord(labGateway(labAdminDoc().accountKey), labAdminDoc().accountKey);
+      let d = labAdminDoc();
+      return owner(request.auth.uid) && labAdminRecord(d) &&
+        labGatewayRecord(labGateway(d.accountKey), d.accountKey);
     }
     match /admins/{uid} {
       allow get: if owner(uid);
@@ -285,6 +286,199 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Original two-step approval. Candidate only; no client role provisioning.
+    function approvalAuditValid(a,id,action) {
+      let adminName = labAdminDoc().displayName;
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','sourceCollection','sourceId','createdAt']) &&
+        a.action == action && a.adminUid == request.auth.uid &&
+        a.adminName == adminName && a.adminRole == 'general_manager' &&
+        a.sourceCollection == 'place_requests' && a.sourceId == id && a.createdAt == request.time;
+    }
+    function approvalReceipt(d,id,prepare) {
+      let aid = prepare ? d.adminApprovalPrepareAuditId : d.adminApprovalAuditId;
+      let ap = supportAuditPath(aid);
+      return aid is string && aid.matches('^[A-Za-z0-9]{20}$') && !exists(ap) && existsAfter(ap) &&
+        approvalAuditValid(getAfter(ap).data,id,prepare ? 'place_approval_prepared' : 'place_approved');
+    }
+    function approvalReady(d) {
+      return archiveOwner(d) && d.status in ['pending','reviewing'] && placeContent(d) &&
+        d.openingHours is string && d.openingHours.size() > 0 &&
+        d.description is string && d.description.size() > 0 &&
+        d.phone.size() > 0 && d.governorate.size() > 0 && d.address.size() > 0 &&
+        d.category.size() > 0 && (d.category != 'other' || d.otherCategoryText.size() > 0);
+    }
+    function serial7(n) {
+      return (n < 10 ? '000000' : n < 100 ? '00000' : n < 1000 ? '0000' :
+        n < 10000 ? '000' : n < 100000 ? '00' : n < 1000000 ? '0' : '') + string(n);
+    }
+    function approvalCounterPath() {
+      return /databases/$(database)/documents/system_counters/place_approval;
+    }
+    function approvalDraft(d) {
+      return 'تم اعتماد: '+d.placeName+'\nرقم الاعتماد: '+d.approvalNumber+
+        '\nتاريخ الاعتماد: '+d.approvalDate+'\nDEDA - الدليل الدقيق';
+    }
+    function approvalOriginal(d) {
+      let p = get(sourcePath('published_places',d.originalPlaceId)).data;
+      return ownPublished(d.originalPlaceId) &&
+        d.approvalNumber == p.approvalNumber && d.approvalDate == p.approvalDate &&
+        p.approvalNumber is string && p.approvalNumber.size() > 0 &&
+        p.approvalDate is string && p.approvalDate.size() > 0;
+    }
+    function approvalPrepare(beforeData,d,id) {
+      let cp = approvalCounterPath();
+      return labAdmin() && approvalReady(beforeData) &&
+        d.diff(beforeData).affectedKeys().hasOnly(['approvalNumber','approvalDate','approvalMessageDraft',
+          'approvalPreparedAt','approvalPreparedByUid','approvalPreparedByName','adminApprovalPrepareAuditId']) &&
+        d.approvalPreparedAt == request.time && d.approvalPreparedByUid == request.auth.uid &&
+        d.approvalPreparedByName == labAdminDoc().displayName &&
+        d.approvalMessageDraft == approvalDraft(d) && approvalReceipt(d,id,true) &&
+        ((d.requestType == 'update' && approvalOriginal(d)) ||
+         (d.requestType == 'create' && !exists(sourcePath('published_places',id)) &&
+          getAfter(cp).data.requestId == id && getAfter(cp).data.updatedAt == request.time &&
+          getAfter(cp).data.adminApprovalPrepareAuditId == d.adminApprovalPrepareAuditId &&
+          d.approvalNumber == 'DEDA-'+string(request.time.year())+'-'+serial7(getAfter(cp).data.value) &&
+          d.approvalDate.matches('^[0-9]{2}/[0-9]{2}/[0-9]{4}$')));
+    }
+    match /system_counters/{id} {
+      allow get: if id == 'place_approval' && labAdmin();
+      allow create, update: if id == 'place_approval' && labAdmin() &&
+        request.resource.data.keys().hasOnly(['value','updatedAt','requestId','adminApprovalPrepareAuditId']) &&
+        request.resource.data.value is int && request.resource.data.value > 0 && request.resource.data.value <= 99999999 &&
+        request.resource.data.value == (exists(approvalCounterPath()) ? resource.data.value + 1 : 1) &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.requestId is string && request.resource.data.requestId.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        get(reviewRequestPath(request.resource.data.requestId)).data.requestType == 'create' &&
+        getAfter(reviewRequestPath(request.resource.data.requestId)).data.approvalPreparedAt == request.time &&
+        getAfter(reviewRequestPath(request.resource.data.requestId)).data.adminApprovalPrepareAuditId == request.resource.data.adminApprovalPrepareAuditId &&
+        get(reviewRequestPath(request.resource.data.requestId)).data.get('adminApprovalPrepareAuditId','') != request.resource.data.adminApprovalPrepareAuditId;
+      allow list, delete: if false;
+    }
+    function approvalPublishKeys() {
+      return ['requestId','sourceRequestId','lastSourceRequestId','published','status',
+        'approvalNumber','approvalDate','approvalMessage','approvedByUid','approvedByName','approvedByRole',
+        'publishedAt','updatedAt','adminApprovalAuditId'];
+    }
+    function approvalPublishMatches(p,d,id,pid) {
+      let adminName = labAdminDoc().displayName;
+      return archiveOwner(p) && p.requestId == pid && p.sourceRequestId == id && p.lastSourceRequestId == id &&
+        p.published == true && p.status == 'approved' &&
+        p.approvalNumber == d.approvalNumber && p.approvalDate == d.approvalDate &&
+        p.approvalMessage == d.approvalMessage && p.adminApprovalAuditId == d.adminApprovalAuditId &&
+        p.approvedByUid == request.auth.uid && p.approvedByName == adminName &&
+        p.approvedByRole == 'general_manager' && p.publishedAt == request.time && p.updatedAt == request.time;
+    }
+    function approvalFinalRequest(b,d,id) {
+      return labAdmin() && archiveOwner(b) && b.status in ['pending','reviewing'] && b.approvalPreparedAt is timestamp &&
+        b.approvalPreparedByUid == request.auth.uid && b.adminApprovalPrepareAuditId is string &&
+        d.diff(b).affectedKeys().hasOnly(['status','approvalNumber','approvalDate','updatedAt','reviewedBy',
+          'reviewedByName','reviewedByRole','decisionAction','decisionAt','decisionByUid','decisionByName',
+          'decisionByRole','decisionNote','approvalMessage','adminApprovalAuditId']) &&
+        d.status == 'approved' && d.approvalNumber == b.approvalNumber && d.approvalDate == b.approvalDate &&
+        d.updatedAt == request.time && d.reviewedBy == request.auth.uid &&
+        d.reviewedByName == labAdminDoc().displayName && d.reviewedByRole == 'general_manager' &&
+        d.decisionAction == 'approved' && d.decisionAt == request.time && d.decisionByUid == request.auth.uid &&
+        d.decisionByName == labAdminDoc().displayName && d.decisionByRole == 'general_manager' && d.decisionNote == '' &&
+        d.approvalMessage is string && d.approvalMessage.size() > 0 && d.approvalMessage.size() <= 4000 &&
+        approvalReceipt(d,id,false) &&
+        (b.requestType == 'create' ? !exists(sourcePath('published_places',id)) :
+          (b.requestType == 'update' && approvalOriginal(b) && d.approvalMessage == approvalDraft(b))) &&
+        existsAfter(sourcePath('published_places',b.requestType == 'update' ? b.originalPlaceId : id)) &&
+        getAfter(sourcePath('published_places',b.requestType == 'update' ? b.originalPlaceId : id)).data.adminApprovalAuditId == d.adminApprovalAuditId &&
+        (b.requestType != 'update' || approvalNoticePair(d,id));
+    }
+    function approvalPublished(id) {
+      let p = request.resource.data;
+      let rid = p.sourceRequestId;
+      let b = get(reviewRequestPath(rid)).data;
+      let d = getAfter(reviewRequestPath(rid)).data;
+      return owner(request.auth.uid) && approvalReady(b) && d.status == 'approved' && d.updatedAt == request.time &&
+        d.adminApprovalAuditId == p.adminApprovalAuditId && approvalPublishMatches(p,d,rid,id) &&
+        ((b.requestType == 'create' && rid == id && !exists(sourcePath('published_places',id)) &&
+          p.diff(b).affectedKeys().hasOnly(approvalPublishKeys())) ||
+         (b.requestType == 'update' && b.originalPlaceId == id && approvalOriginal(b) &&
+          p.diff(b).affectedKeys().hasOnly(approvalPublishKeys().concat(resource.data.keys().removeAll(b.keys()))) &&
+          p.diff(resource.data).affectedKeys().hasOnly(b.keys().concat(approvalPublishKeys()))));
+    }
+    function approvalNoticeValid(n,d,id) {
+      let adminName = labAdminDoc().displayName;
+      return n.keys().hasOnly(['type','accountKey','ownerUid','placeId','placeName','approvalNumber','governorate',
+          'titleAr','titleEn','bodyAr','bodyEn','sourceType','sourceId','createdByUid','createdByName','createdByRole','createdAt']) &&
+        n.type == 'edit_approved' && archiveOwner(n) && n.placeId == d.originalPlaceId && n.placeName == d.placeName &&
+        n.approvalNumber == d.approvalNumber && n.governorate == d.governorate &&
+        n.titleAr == 'تم اعتماد تعديل المكان' && n.titleEn == 'Place changes approved' &&
+        n.bodyAr == 'تم اعتماد التعديلات الخاصة بمكان «'+d.placeName+'» وتحديث بياناته في DEDA.' &&
+        n.bodyEn == 'The changes for "'+d.placeName+'" were approved and the place information was updated in DEDA.' &&
+        n.sourceType == 'place_requests' && n.sourceId == id && n.createdByUid == request.auth.uid &&
+        n.createdByName == adminName && n.createdByRole == 'general_manager' && n.createdAt == request.time;
+    }
+    function approvalNoticeAuditValid(a,n,id) {
+      let adminName = labAdminDoc().displayName;
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','notificationType','sourceType','sourceId',
+          'placeId','placeName','accountKey','title','message','createdAt']) &&
+        a.action == 'owner_notification_sent' && a.notificationType == 'edit_approved' &&
+        a.adminUid == request.auth.uid && a.adminName == adminName && a.adminRole == 'general_manager' &&
+        a.sourceType == 'place_requests' && a.sourceId == id && a.placeId == n.placeId && a.placeName == n.placeName &&
+        a.accountKey == request.auth.uid && a.title == n.titleAr && a.message == n.bodyAr && a.createdAt == request.time;
+    }
+    function approvalNoticePair(d,id) {
+      let np = /databases/$(database)/documents/owner_place_notifications/$('edit_approved_'+d.adminApprovalAuditId);
+      let ap = supportAuditPath('notice_'+d.adminApprovalAuditId);
+      return !exists(np) && !exists(ap) && existsAfter(np) && existsAfter(ap) &&
+        getAfter(np).data.sourceId == id && getAfter(np).data.createdAt == request.time &&
+        getAfter(ap).data.sourceId == id && getAfter(ap).data.createdAt == request.time;
+    }
+    function approvalAuditCreate(id,a) {
+      let rid = a.sourceId;
+      let b = get(reviewRequestPath(rid)).data;
+      let d = getAfter(reviewRequestPath(rid)).data;
+      return owner(request.auth.uid) && archiveOwner(b) && b.status in ['pending','reviewing'] &&
+        ((a.action == 'place_approval_prepared' && id == d.adminApprovalPrepareAuditId &&
+          b.get('adminApprovalPrepareAuditId','') != id && d.approvalPreparedAt == request.time &&
+          approvalAuditValid(a,rid,'place_approval_prepared')) ||
+         (a.action == 'place_approved' && id == d.adminApprovalAuditId && d.status == 'approved' &&
+          d.updatedAt == request.time && approvalAuditValid(a,rid,'place_approved')) ||
+         (a.action == 'owner_notification_sent' && id == 'notice_'+d.adminApprovalAuditId &&
+          d.status == 'approved' && d.updatedAt == request.time && d.requestType == 'update' &&
+          approvalNoticeAuditValid(a,getAfter(/databases/$(database)/documents/owner_place_notifications/$('edit_approved_'+d.adminApprovalAuditId)).data,rid)));
+    }
+
+    function visibilityAuditValid(a,id,p,hide) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole','sourceCollection','sourceId',
+          'placeName','approvalNumber','restoredByUid','createdAt']) &&
+        a.action == (hide ? 'published_place_hidden' : 'published_place_restored') &&
+        a.adminUid == request.auth.uid && a.adminName == labAdminDoc().displayName &&
+        a.adminRole == 'general_manager' && a.sourceCollection == 'published_places' && a.sourceId == id &&
+        a.placeName == p.get('placeName','') && a.approvalNumber == p.get('approvalNumber','') &&
+        a.createdAt == request.time && (hide ? !a.keys().hasAny(['restoredByUid']) : a.restoredByUid == request.auth.uid);
+    }
+    function visibilityChange(b,p,id) {
+      let aid = p.adminVisibilityAuditId;
+      let ap = supportAuditPath(aid);
+      let hide = p.published == false;
+      return labAdmin() && archiveOwner(b) && archiveOwner(p) &&
+        aid is string && aid.matches('^[A-Za-z0-9]{20}$') && b.get('adminVisibilityAuditId','') != aid &&
+        !exists(ap) && existsAfter(ap) && p.updatedAt == request.time &&
+        p.diff(b).affectedKeys().hasOnly(['published','hiddenByManager','hiddenAt','hiddenByUid','hiddenByName',
+          'updatedAt','adminVisibilityAuditId']) &&
+        (hide ? (b.published == true && b.get('hiddenByManager',false) != true &&
+          p.hiddenByManager == true && p.hiddenAt == request.time && p.hiddenByUid == request.auth.uid &&
+          p.hiddenByName == labAdminDoc().displayName) :
+          (b.published == false && b.hiddenByManager == true && b.hiddenAt is timestamp &&
+           b.hiddenByUid == request.auth.uid && p.published == true &&
+           !p.keys().hasAny(['hiddenByManager','hiddenAt','hiddenByUid','hiddenByName']))) &&
+        visibilityAuditValid(getAfter(ap).data,id,p,hide);
+    }
+    function visibilityAuditCreate(id,a) {
+      let sp = sourcePath('published_places',a.sourceId);
+      let b = get(sp).data;
+      let p = getAfter(sp).data;
+      return owner(request.auth.uid) && archiveOwner(b) &&
+        id == p.adminVisibilityAuditId && b.get('adminVisibilityAuditId','') != id &&
+        b.published != p.published && p.updatedAt == request.time &&
+        visibilityAuditValid(a,a.sourceId,p,p.published == false);
+    }
+
     match /admin_audit/{id} {
       allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
       allow create: if request.resource.data.action in ['support_replied','support_status_changed'] &&
@@ -297,11 +491,16 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data.updatedAt == request.time &&
         supportAuditValid(request.resource.data, request.resource.data.sourceId,
           getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data);
-      allow create: if request.resource.data.action in ['place_status_changed','owner_notification_sent'] &&
+      allow create: if (request.resource.data.action == 'place_status_changed' ||
+        (request.resource.data.action == 'owner_notification_sent' && request.resource.data.get('notificationType','') == 'needs_changes')) &&
         placeAuditCreate(id, request.resource.data);
       allow create: if request.resource.data.action in ['place_request_deleted','place_request_restored',
         'published_place_deleted','published_place_restored_from_trash'] &&
         archiveAuditCreate(id, request.resource.data);
+      allow create: if request.resource.data.action in ['published_place_hidden','published_place_restored'] &&
+        visibilityAuditCreate(id,request.resource.data);
+      allow create: if request.resource.data.action in ['place_approval_prepared','place_approved','owner_notification_sent'] &&
+        approvalAuditCreate(id,request.resource.data);
       allow update, delete: if false;
     }
     function owner(uid) {
@@ -438,7 +637,14 @@ service cloud.firestore {
       allow update: if mapOwner() && ownPublished(id) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isAvailableNow','updatedAt']) &&
         request.resource.data.isAvailableNow is bool && request.resource.data.updatedAt == request.time;
-      allow create: if archiveRestore('published_places',id);
+      allow update: if request.resource.data.get('adminVisibilityAuditId','') != resource.data.get('adminVisibilityAuditId','') &&
+        visibilityChange(resource.data,request.resource.data,id);
+      allow create, update: if (!exists(sourcePath('published_places',id)) ||
+        request.resource.data.get('adminApprovalAuditId','') != resource.data.get('adminApprovalAuditId','')) &&
+        request.resource.data.get('sourceRequestId','') is string &&
+        request.resource.data.get('adminApprovalAuditId','').matches('^[A-Za-z0-9]{20}$') &&
+        !exists(supportAuditPath(request.resource.data.adminApprovalAuditId)) && approvalPublished(id);
+      allow create: if exists(archivePath('published_places',id)) && archiveRestore('published_places',id);
       allow delete: if archiveTrash('published_places',id);
     }
     match /place_requests/{id} {
@@ -456,8 +662,14 @@ service cloud.firestore {
         request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
         placeContent(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(placeFields().concat(['status','updatedAt','resubmittedAt']));
-      allow update: if placeAdminReview(resource.data,request.resource.data,id);
-      allow create: if archiveRestore('place_requests',id);
+      allow update: if request.resource.data.status in ['reviewing','needs_changes','rejected'] &&
+        placeAdminReview(resource.data,request.resource.data,id);
+      allow update: if request.resource.data.status == resource.data.status &&
+        request.resource.data.get('approvalPreparedAt',null) == request.time &&
+        approvalPrepare(resource.data,request.resource.data,id);
+      allow update: if request.resource.data.status == 'approved' &&
+        resource.data.status in ['pending','reviewing'] && approvalFinalRequest(resource.data,request.resource.data,id);
+      allow create: if exists(archivePath('place_requests',id)) && archiveRestore('place_requests',id);
       allow delete: if archiveTrash('place_requests',id);
     }
     match /place_deletion_requests/{id} {
@@ -478,6 +690,14 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /owner_place_notifications/{id} {
+      // The same-UID notice is authorized by the required atomic request transition;
+      // that transition verifies the live role and bound gateway.
+      allow create: if owner(request.auth.uid) && request.resource.data.type == 'edit_approved' &&
+        id == 'edit_approved_'+getAfter(reviewRequestPath(request.resource.data.sourceId)).data.adminApprovalAuditId &&
+        get(reviewRequestPath(request.resource.data.sourceId)).data.status in ['pending','reviewing'] &&
+        getAfter(reviewRequestPath(request.resource.data.sourceId)).data.status == 'approved' &&
+        getAfter(reviewRequestPath(request.resource.data.sourceId)).data.updatedAt == request.time &&
+        approvalNoticeValid(request.resource.data,getAfter(reviewRequestPath(request.resource.data.sourceId)).data,request.resource.data.sourceId);
       allow get, list: if mapOwner() && resource.data.accountKey == mapUid();
       allow update: if mapOwner() && resource.data.accountKey == mapUid() && resource.data.ownerUid == mapUid() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;

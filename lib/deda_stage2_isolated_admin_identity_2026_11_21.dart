@@ -4497,11 +4497,15 @@ class DedaIsolatedAdminIdentity {
         .doc('place_approval');
     final name = (actor.admin['displayName'] ?? actor.admin['name'] ??
         _auth.currentUser?.email ?? 'DEDA Admin').toString();
+    final prepareAudit = _firestore.collection('admin_audit').doc();
     return _firestore.runTransaction<Map<String, dynamic>>(
       (transaction) async {
         final snapshot = await transaction.get(requestRef);
         final data = snapshot.data();
-        if (_auth.currentUser?.uid != actor.uid ||
+        if (!_labOwnerCurrent() || !_labAdminMatches(actor.uid) ||
+            (_labOwnerSnapshot != null &&
+              (data?['ownerUid'] != actor.uid || data?['accountKey'] != actor.uid)) ||
+            _auth.currentUser?.uid != actor.uid ||
             _mainAuth.currentUser?.uid != actor.publicUid ||
             !snapshot.exists || data == null ||
             !DedaIsolatedAdminProofPolicy.placeApprovalAllowed(
@@ -4549,6 +4553,9 @@ class DedaIsolatedAdminIdentity {
         if (newSerial > 0) {
           transaction.set(counterRef, <String, dynamic>{
             'value': newSerial,
+            if (_labOwnerSnapshot != null) 'requestId': requestId,
+            if (_labOwnerSnapshot != null)
+              'adminApprovalPrepareAuditId': prepareAudit.id,
             'updatedAt': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
         }
@@ -4560,10 +4567,21 @@ class DedaIsolatedAdminIdentity {
           'approvalNumber': number,
           'approvalDate': date,
           'approvalMessageDraft': message,
+          if (_labOwnerSnapshot != null)
+            'adminApprovalPrepareAuditId': prepareAudit.id,
           'approvalPreparedAt': FieldValue.serverTimestamp(),
           'approvalPreparedByUid': actor.uid,
           'approvalPreparedByName': name,
         });
+        if (_labOwnerSnapshot != null) {
+          transaction.set(prepareAudit, <String, dynamic>{
+            'action': 'place_approval_prepared', 'adminUid': actor.uid,
+            'adminName': name, 'adminRole': DedaBackend.normalizeAdminRole(
+              actor.admin['role'] ?? actor.admin['jobTitle']),
+            'sourceCollection': 'place_requests', 'sourceId': requestId,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        }
         return <String, dynamic>{
           'approvalNumber': number, 'approvalDate': date,
           'placeName': placeName, 'message': message,
@@ -4601,7 +4619,10 @@ class DedaIsolatedAdminIdentity {
     await _firestore.runTransaction((transaction) async {
       final snapshot = await transaction.get(requestRef);
       final data = snapshot.data();
-      if (_auth.currentUser?.uid != actor.uid ||
+      if (!_labOwnerCurrent() || !_labAdminMatches(actor.uid) ||
+            (_labOwnerSnapshot != null &&
+              (data?['ownerUid'] != actor.uid || data?['accountKey'] != actor.uid)) ||
+            _auth.currentUser?.uid != actor.uid ||
           _mainAuth.currentUser?.uid != actor.publicUid ||
           !snapshot.exists || data == null ||
           !DedaIsolatedAdminProofPolicy.placeApprovalAllowed(
@@ -4621,6 +4642,12 @@ class DedaIsolatedAdminIdentity {
       final publishedRef =
           _firestore.collection('published_places').doc(publishedId);
       Map<String, dynamic>? originalData;
+      if (!update && _labOwnerSnapshot != null) {
+        final existing = await transaction.get(publishedRef);
+        if (existing.exists) {
+          throw StateError('deda-admin-isolated-final-published-id-in-use');
+        }
+      }
       if (update) {
         // Read original BEFORE any transaction writes. Never let a modified
         // edit request change the original place's approval number or owner.
@@ -4647,6 +4674,7 @@ class DedaIsolatedAdminIdentity {
           ? generated : message.trim();
       transaction.update(requestRef, <String, dynamic>{
         'status': 'approved',
+        if (_labOwnerSnapshot != null) 'adminApprovalAuditId': approvalAudit.id,
         'approvalNumber': expectedApprovalNumber,
         'approvalDate': expectedApprovalDate,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -4674,6 +4702,7 @@ class DedaIsolatedAdminIdentity {
         'lastSourceRequestId': requestId,
         'published': true,
         'status': 'approved',
+        if (_labOwnerSnapshot != null) 'adminApprovalAuditId': approvalAudit.id,
         'approvalNumber': expectedApprovalNumber,
         'approvalDate': expectedApprovalDate,
         'approvalMessage': finalMessage,
@@ -4695,7 +4724,8 @@ class DedaIsolatedAdminIdentity {
         final bodyEn = 'The changes for "$placeName" were approved '
             'and the place information was updated in DEDA.';
         transaction.set(_firestore.collection('owner_place_notifications')
-            .doc('edit_approved_$requestId'), <String, dynamic>{
+            .doc(_labOwnerSnapshot == null ? 'edit_approved_$requestId'
+                : 'edit_approved_${approvalAudit.id}'), <String, dynamic>{
           'type': 'edit_approved',
           'accountKey': accountKey,
           'ownerUid': ownerUid,
@@ -4714,7 +4744,8 @@ class DedaIsolatedAdminIdentity {
           'createdByRole': role,
           'createdAt': FieldValue.serverTimestamp(),
         });
-        transaction.set(_firestore.collection('admin_audit').doc(),
+        transaction.set(_firestore.collection('admin_audit').doc(
+            _labOwnerSnapshot == null ? null : 'notice_${approvalAudit.id}'),
             <String, dynamic>{
           'action': 'owner_notification_sent',
           'adminUid': actor.uid,
@@ -5005,7 +5036,10 @@ class DedaIsolatedAdminIdentity {
     await _firestore.runTransaction((transaction) async {
       final fresh = await transaction.get(placeRef);
       final place = fresh.data();
-      if (_auth.currentUser?.uid != uid ||
+      if (!_labOwnerCurrent() || !_labAdminMatches(uid) ||
+          (_labOwnerSnapshot != null &&
+            (place?['ownerUid'] != uid || place?['accountKey'] != uid)) ||
+          _auth.currentUser?.uid != uid ||
           _mainAuth.currentUser?.uid != publicUid ||
           !DedaIsolatedAdminProofPolicy.managerVisibilityChangeAllowed(
             admin: admin, placeId: placeId, place: place, hide: hide,
@@ -5029,6 +5063,9 @@ class DedaIsolatedAdminIdentity {
               'hiddenByName': FieldValue.delete(),
               'updatedAt': FieldValue.serverTimestamp(),
             };
+      if (_labOwnerSnapshot != null) {
+        changes['adminVisibilityAuditId'] = auditRef.id;
+      }
       transaction.update(placeRef, changes);
       transaction.set(auditRef, <String, dynamic>{
         'action': hide ? 'published_place_hidden' : 'published_place_restored',
