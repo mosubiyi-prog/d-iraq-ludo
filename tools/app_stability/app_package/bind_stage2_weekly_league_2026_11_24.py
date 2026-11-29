@@ -332,6 +332,25 @@ def patch_lab_gate(s):
 
 LAB_LOAD = r'''
   // DEDA_STAGE04_WEEKLY_UNIFIED_UID
+  static Future<String?> _readReviewNotice(
+      String weekId, String originalId, {required bool lab}) async {
+    try {
+      final snapshot = await db.collection('deda_weekly_direct_notices')
+          .doc(weekId).collection('users').doc(originalId).get(lab ? _server : null);
+      final row = snapshot.data();
+      final notice = row?['notice'];
+      if (lab && (snapshot.metadata.isFromCache ||
+          snapshot.metadata.hasPendingWrites || row?['weekId'] != weekId)) {
+        return null;
+      }
+      return row?['publicId'] == originalId && notice is String &&
+          notice.length >= 12 && notice.length <= 240 ? notice : null;
+    } catch (_) {
+      // Review notices are optional and never determine rank.
+      return null;
+    }
+  }
+
   static Future<Object?> _loadLabStandings(String accountKey,bool Function() sameViewer) async {
     if(!sameViewer() || accountKey!=DedaStage03LabStorage.leagueAccountKey())
       throw StateError('league-lab-owner-required');
@@ -347,6 +366,9 @@ LAB_LOAD = r'''
     final current=await _read(w.id,p.originalId,'live',
         w.close.difference(now).inMilliseconds,lab:opening);
     check();
+    final reviewNotice = await _readReviewNotice(w.id, p.originalId, lab: true);
+    check();
+    if (reviewNotice != null) current['reviewNotice'] = reviewNotice;
     final previous=w.start.isAtSameMomentAs(origin)?<String,dynamic>{
       'verified':true,'status':'closed','rewardsCredited':false,
       'weekId':'before-first-week','remainingMs':0,'rows':[],
@@ -374,11 +396,28 @@ def patch_lab_load_entry(s):
         'lab-load-signature')
 
 
+def patch_lab_review(s):
+    notice_start = '    // DEDA 100405: own-account private admin-review message.'
+    notice_end = '    final previous = prev == null'
+    if s.count(notice_start) != 1 or s.count(notice_end) != 1:
+        raise ValueError('WEEKLY_LAB_REVIEW_NOTICE_ANCHOR')
+    start = s.index(notice_start)
+    end = s.index(notice_end, start)
+    s = s[:start] + (
+        '    final reviewNotice = await _readReviewNotice(w.id, me.id, lab: false);\n'
+        "    if (reviewNotice != null) current['reviewNotice'] = reviewNotice;\n"
+    ) + s[end:]
+    return one(s, 'scores(id).limit(maxRankedParticipants + 1).get(_server)',
+        'scores(id).limit(lab == null ? maxRankedParticipants + 1 : 3).get(_server)',
+        'bounded-lab-score-census')
+
+
 def patch_lab_direct(s):
     if MARK not in s or LAB_MARK in s:
         raise ValueError('WEEKLY_LAB_EXISTING_DIRECT_REQUIRED')
     s=LAB_IMPORT+s
     s=patch_lab_load_entry(s)
+    s=patch_lab_review(s)
     anchor='    required String accountKey, required String taskId,\n  }) async {'
     s=one(s,anchor,anchor+'\n    if(DedaStage03LabStorage.leagueLabMode){\n'
         '      final confirmed=await DedaStage03LabStorage.confirmLeagueClaim(accountKey,taskId);\n'
