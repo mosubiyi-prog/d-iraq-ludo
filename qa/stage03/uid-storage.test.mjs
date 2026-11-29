@@ -147,6 +147,64 @@ const hazard=()=>({reporterUid:uid,type:'congestion',latitude:33.3,longitude:44.
   status:'active',confirmations:1,resolvedReports:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),
   lastConfirmedAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+3600000)});
 
+
+const reviewId='Bcdefghijklmnopqrstu';
+const reviewBatch=(db,{status='needs_changes',notice=true,audit=true,patch={}}={})=>{
+  const b=writeBatch(db),note='Synthetic review note',sourceId='review-target';
+  const isDecision=status!=='reviewing';
+  const noticeData={type:'needs_changes',ownerUid:uid,accountKey:uid,placeId:sourceId,
+    placeName:'Synthetic place',approvalNumber:'',governorate:'Test',
+    titleAr:'يحتاج طلبك تعديل',titleEn:'Your request needs changes',
+    bodyAr:'طلب المكان «Synthetic place» يحتاج إلى تعديل قبل اعتماده. ملاحظة الإدارة: '+note,
+    bodyEn:'The request for "Synthetic place" needs changes before approval. Administration note: '+note,
+    sourceType:'place_requests',sourceId,createdByUid:uid,createdByName:adminName,
+    createdByRole:'general_manager',createdAt:serverTimestamp()};
+  b.update(doc(db,'place_requests',sourceId),{status,adminReviewAuditId:reviewId,
+    updatedAt:serverTimestamp(),reviewedBy:uid,reviewedByName:adminName,reviewedByRole:'general_manager',
+    ...(isDecision?{decisionAction:status,decisionAt:serverTimestamp(),decisionByUid:uid,
+      decisionByName:adminName,decisionByRole:'general_manager',decisionNote:note}:{}),...patch});
+  if(audit)b.set(doc(db,'admin_audit',reviewId),{action:'place_status_changed',adminUid:uid,
+    adminName,adminRole:'general_manager',sourceCollection:'place_requests',sourceId,newStatus:status,
+    ...(isDecision?{reason:note}:{}),createdAt:serverTimestamp()});
+  if(status==='needs_changes'&&notice){
+    b.set(doc(db,'owner_place_notifications',reviewId),noticeData);
+    b.set(doc(db,'admin_audit','notice_'+reviewId),{action:'owner_notification_sent',adminUid:uid,
+      adminName,adminRole:'general_manager',notificationType:'needs_changes',sourceType:'place_requests',
+      sourceId,placeId:sourceId,placeName:'Synthetic place',accountKey:uid,
+      title:noticeData.titleAr,message:noticeData.bodyAr,createdAt:serverTimestamp()});
+  }
+  return b.commit();
+};
+test('04/12 place review and reject require original UID and atomic audit, never approve',async()=>{
+  const db=client();await commitRequest(db,'review-target',request());
+  await assertFails(reviewBatch(db,{status:'reviewing'}));await provisionAdmin();
+  await assertFails(reviewBatch(db,{status:'reviewing',audit:false}));
+  await assertFails(reviewBatch(db,{status:'approved'}));
+  await assertFails(reviewBatch(db,{status:'reviewing',patch:{ownerUid:'other'}}));
+  await assertSucceeds(reviewBatch(db,{status:'reviewing'}));
+  assert.equal((await getDoc(doc(client(),'place_requests','review-target'))).data().status,'reviewing');
+  await assertFails(reviewBatch(db,{status:'rejected'})); // reused receipt
+});
+test('04/12 request changes, owner notice and both audits are atomic; owner can resubmit',async()=>{
+  const db=client();await commitRequest(db,'review-target',request());await provisionAdmin();
+  await assertFails(reviewBatch(db,{notice:false}));
+  await assertFails(reviewBatch(db,{audit:false}));
+  await assertSucceeds(reviewBatch(db));
+  const second=client(),ref=doc(second,'place_requests','review-target');
+  assert.equal((await getDoc(ref)).data().status,'needs_changes');
+  assert.equal((await getDoc(doc(second,'owner_place_notifications',reviewId))).data().type,'needs_changes');
+  const b=writeBatch(second);b.update(ref,{status:'pending',placeName:'Edited',updatedAt:serverTimestamp(),
+    resubmittedAt:serverTimestamp()});b.set(doc(second,'place_request_locks',uid),{
+    requestId:'review-target',updatedAt:serverTimestamp()});await assertSucceeds(b.commit());
+  await assertFails(deleteDoc(doc(db,'published_places','review-target')));
+});
+test('04/12 rejection is audited and never changes place owner or publishes',async()=>{
+  const db=client();await commitRequest(db,'review-target',request());await provisionAdmin();
+  await assertSucceeds(reviewBatch(db,{status:'rejected'}));
+  assert.equal((await getDoc(doc(client(),'place_requests','review-target'))).data().status,'rejected');
+  await assertFails(setDoc(doc(db,'published_places','review-target'),place()));
+});
+
 test('04/07 registry can bind only the existing protected original ID, never replace or grant one',async()=>{
   await seed({[`deda_lab_uid_authority/${uid}/account/current`]:{profile:{displayName:'Synthetic QA',originalId:'@DEDA-QA1234'}}});
   const db=client(),row={publicId:'@DEDA-QA1234',ownerUid:uid,kind:'personal',displayName:'Synthetic QA',active:true,

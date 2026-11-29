@@ -3318,8 +3318,8 @@ class DedaIsolatedAdminIdentity {
         )?.isNotEmpty != false) {
       throw StateError('deda-admin-isolated-manager-page-role-denied');
     }
-    Query<Map<String, dynamic>> query = _firestore.collection(collection)
-        .orderBy(FieldPath.documentId);
+    Query<Map<String, dynamic>> query = _labAdminReadQuery(
+        collection, _firestore.collection(collection)).orderBy(FieldPath.documentId);
     if (startAfter != null) {
       if (startAfter.reference.parent.path != collection ||
           !DedaIsolatedAdminProofPolicy.validScopedDocumentId(startAfter.id)) {
@@ -4214,11 +4214,15 @@ class DedaIsolatedAdminIdentity {
       String collection, Query<Map<String, dynamic>> query) {
     if (_labOwnerSnapshot == null) return query;
     if (!_labOwnerCurrent()) throw StateError('stage04-admin-owner-session-changed');
-    if (collection == 'support_requests' || collection == 'place_requests') {
+    if (collection == 'support_requests' || collection == 'place_requests' ||
+        collection == 'published_places') {
       return query.where('ownerUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
     if (collection == 'admin_audit') {
       return query.where('adminUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
+    }
+    if (collection == 'place_deletion_requests') {
+      return query.where('requesterUid', isEqualTo: DedaStage02LabSingleUid.approvedUid);
     }
     return query;
   }
@@ -4837,9 +4841,13 @@ class DedaIsolatedAdminIdentity {
     await _firestore.runTransaction((transaction) async {
       final fresh = await transaction.get(requestRef);
       final latest = fresh.data();
-      if (_auth.currentUser?.uid != uid ||
+      if (!_labOwnerCurrent() || !_labAdminMatches(uid) ||
+          _auth.currentUser?.uid != uid ||
           _mainAuth.currentUser?.uid != publicUid ||
           !fresh.exists || latest == null ||
+          (_labOwnerSnapshot != null &&
+            (latest['ownerUid'] != DedaStage02LabSingleUid.approvedUid ||
+             latest['accountKey'] != DedaStage02LabSingleUid.approvedUid)) ||
           !DedaIsolatedAdminProofPolicy.placeReviewMutationAllowed(
             admin: admin,
             request: latest,
@@ -4851,6 +4859,7 @@ class DedaIsolatedAdminIdentity {
         throw StateError('deda-admin-isolated-place-review-conflict');
       }
       final patch = <String, dynamic>{
+        if (_labOwnerSnapshot != null) 'adminReviewAuditId': auditRef.id,
         'status': targetStatus,
         'updatedAt': FieldValue.serverTimestamp(),
         'reviewedBy': uid,
@@ -4877,7 +4886,8 @@ class DedaIsolatedAdminIdentity {
               (latest['approvalNumber'] ?? '').toString().trim();
           final governorate = (latest['governorate'] ?? '').toString().trim();
           final notificationRef =
-              _firestore.collection('owner_place_notifications').doc();
+              _firestore.collection('owner_place_notifications').doc(
+                _labOwnerSnapshot == null ? null : auditRef.id);
           transaction.set(notificationRef, <String, dynamic>{
             'type': 'needs_changes',
             'accountKey': accountKey,
@@ -4901,7 +4911,8 @@ class DedaIsolatedAdminIdentity {
           });
           // Match the legacy owner-notification audit, but commit it
           // atomically with the request and notification.
-          transaction.set(_firestore.collection('admin_audit').doc(),
+          transaction.set(_firestore.collection('admin_audit').doc(
+              _labOwnerSnapshot == null ? null : 'notice_${auditRef.id}'),
               <String, dynamic>{
             'action': 'owner_notification_sent',
             'adminUid': uid,
@@ -5335,8 +5346,8 @@ class DedaIsolatedAdminIdentity {
     if (!await proof() || gm?['role'] != 'general_manager') {
       throw StateError('place-deletion-gm-required');
     }
-    Query<Map<String, dynamic>> query = _firestore
-        .collection('place_deletion_requests')
+    Query<Map<String, dynamic>> query = _labAdminReadQuery(
+        'place_deletion_requests', _firestore.collection('place_deletion_requests'))
         .orderBy('updatedAt', descending: true);
     if (startAfter != null) {
       if (startAfter.reference.parent.path != 'place_deletion_requests' ||

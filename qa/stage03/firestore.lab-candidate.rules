@@ -97,6 +97,97 @@ service cloud.firestore {
           (afterData.status == 'closed' ? afterData.closedAt == request.time :
             !changes.hasAny(['closedAt']))));
     }
+
+    // 04/12 bounded place review: same owner UID, existing request, audit and
+    // (when changes are requested) original bilingual owner notice together.
+    function placeReviewAuditId(d) {
+      return d.adminReviewAuditId is string &&
+        d.adminReviewAuditId.matches('^[A-Za-z0-9]{20}$');
+    }
+    function reviewAuditValid(a, id, d) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole',
+        'sourceCollection','sourceId','newStatus','reason','createdAt']) &&
+        a.action == 'place_status_changed' && a.adminUid == request.auth.uid &&
+        a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' &&
+        a.sourceCollection == 'place_requests' && a.sourceId == id &&
+        a.newStatus == d.status && a.createdAt == request.time &&
+        (d.status == 'reviewing' ? !a.keys().hasAny(['reason']) : a.reason == d.decisionNote);
+    }
+    function reviewNoticeValid(n, id, d) {
+      return n.keys().hasOnly(['type','accountKey','ownerUid','placeId','placeName',
+        'approvalNumber','governorate','titleAr','titleEn','bodyAr','bodyEn',
+        'sourceType','sourceId','createdByUid','createdByName','createdByRole','createdAt']) &&
+        n.type == 'needs_changes' && n.accountKey == request.auth.uid &&
+        n.ownerUid == request.auth.uid && n.sourceType == 'place_requests' && n.sourceId == id &&
+        n.placeId == d.get('originalPlaceId',id) && n.placeName == d.placeName &&
+        n.approvalNumber == d.get('approvalNumber','') && n.governorate == d.get('governorate','') &&
+        n.createdByUid == request.auth.uid && n.createdByName == labAdminDoc().displayName &&
+        n.createdByRole == 'general_manager' && n.createdAt == request.time &&
+        n.titleAr == 'يحتاج طلبك تعديل' && n.titleEn == 'Your request needs changes' &&
+        n.bodyAr == 'طلب المكان «'+d.placeName+'» يحتاج إلى تعديل قبل اعتماده. ملاحظة الإدارة: '+d.decisionNote &&
+        n.bodyEn == 'The request for "'+d.placeName+'" needs changes before approval. Administration note: '+d.decisionNote;
+    }
+    function reviewNoticeAuditValid(a, n, id) {
+      return a.keys().hasOnly(['action','adminUid','adminName','adminRole',
+        'notificationType','sourceType','sourceId','placeId','placeName','accountKey','title','message','createdAt']) &&
+        a.action == 'owner_notification_sent' && a.adminUid == request.auth.uid &&
+        a.adminName == labAdminDoc().displayName && a.adminRole == 'general_manager' &&
+        a.notificationType == 'needs_changes' && a.sourceType == 'place_requests' && a.sourceId == id &&
+        a.placeId == n.placeId && a.placeName == n.placeName && a.accountKey == request.auth.uid &&
+        a.title == n.titleAr && a.message == n.bodyAr && a.createdAt == request.time;
+    }
+    function reviewNoticePair(id,d) {
+      let nid = d.adminReviewAuditId;
+      let np = /databases/$(database)/documents/owner_place_notifications/$(nid);
+      let ap = /databases/$(database)/documents/admin_audit/$('notice_'+nid);
+      return !exists(np) && !exists(ap) && reviewNoticeValid(getAfter(np).data,id,d) &&
+        reviewNoticeAuditValid(getAfter(ap).data,getAfter(np).data,id);
+    }
+    function placeAdminReview(beforeData, afterData, id) {
+      let changes = afterData.diff(beforeData).affectedKeys();
+      let ap = supportAuditPath(afterData.adminReviewAuditId);
+      return labAdmin() && beforeData.ownerUid == request.auth.uid &&
+        beforeData.accountKey == request.auth.uid && placeReviewAuditId(afterData) &&
+        beforeData.status in ['pending','reviewing','needs_changes','rejected'] &&
+        afterData.status in ['reviewing','needs_changes','rejected'] &&
+        afterData.updatedAt == request.time &&
+        afterData.reviewedBy == request.auth.uid &&
+        afterData.reviewedByName == labAdminDoc().displayName &&
+        afterData.reviewedByRole == 'general_manager' &&
+        changes.hasAll(['adminReviewAuditId','updatedAt']) &&
+        !exists(ap) && reviewAuditValid(getAfter(ap).data,id,afterData) &&
+        ((afterData.status == 'reviewing' && beforeData.status != 'reviewing' &&
+          changes.hasOnly(['adminReviewAuditId','status','updatedAt','reviewedBy','reviewedByName','reviewedByRole'])) ||
+         (afterData.status in ['needs_changes','rejected'] &&
+          changes.hasOnly(['adminReviewAuditId','status','updatedAt','reviewedBy','reviewedByName','reviewedByRole',
+            'decisionAction','decisionAt','decisionByUid','decisionByName','decisionByRole','decisionNote']) &&
+          afterData.decisionAction == afterData.status && afterData.decisionAt == request.time &&
+          afterData.decisionByUid == request.auth.uid && afterData.decisionByName == labAdminDoc().displayName &&
+          afterData.decisionByRole == 'general_manager' && afterData.decisionNote is string &&
+          afterData.decisionNote.size() > 0 && afterData.decisionNote.size() <= 1000 &&
+          (afterData.status == 'rejected' ||
+            (beforeData.status in ['pending','reviewing'] && reviewNoticePair(id,afterData)))));
+    }
+    function reviewRequestPath(id) {
+      return /databases/$(database)/documents/place_requests/$(id);
+    }
+    function freshReview(id, auditId) {
+      let p = reviewRequestPath(id);
+      let d = getAfter(p).data;
+      return d.ownerUid == request.auth.uid && d.accountKey == request.auth.uid &&
+        d.updatedAt == request.time && d.adminReviewAuditId == auditId &&
+        get(p).data.get('adminReviewAuditId','') != auditId;
+    }
+    function placeAuditCreate(id,a) {
+      let p = reviewRequestPath(a.sourceId);
+      let d = getAfter(p).data;
+      return labAdmin() && a.sourceId is string && freshReview(a.sourceId,d.adminReviewAuditId) &&
+        ((id == d.adminReviewAuditId && reviewAuditValid(a,a.sourceId,d)) ||
+         (id == 'notice_'+d.adminReviewAuditId && d.status == 'needs_changes' &&
+          reviewNoticeAuditValid(a,
+            getAfter(/databases/$(database)/documents/owner_place_notifications/$(d.adminReviewAuditId)).data,a.sourceId)));
+    }
+
     match /admin_audit/{id} {
       allow get, list: if labAdmin() && resource.data.adminUid == request.auth.uid;
       allow create: if labAdmin() && id.matches('^[A-Za-z0-9]{20}$') &&
@@ -108,6 +199,7 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data.updatedAt == request.time &&
         supportAuditValid(request.resource.data, request.resource.data.sourceId,
           getAfter(/databases/$(database)/documents/support_requests/$(request.resource.data.sourceId)).data);
+      allow create: if placeAuditCreate(id, request.resource.data);
       allow update, delete: if false;
     }
     function owner(uid) {
@@ -259,6 +351,7 @@ service cloud.firestore {
         request.resource.data.updatedAt == request.time && request.resource.data.resubmittedAt == request.time &&
         placeContent(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(placeFields().concat(['status','updatedAt','resubmittedAt']));
+      allow update: if placeAdminReview(resource.data,request.resource.data,id);
       allow delete: if false;
     }
     match /place_deletion_requests/{id} {
@@ -282,7 +375,12 @@ service cloud.firestore {
       allow get, list: if mapOwner() && resource.data.accountKey == mapUid();
       allow update: if mapOwner() && resource.data.accountKey == mapUid() && resource.data.ownerUid == mapUid() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
-      allow create, delete: if false;
+      allow create: if labAdmin() && request.resource.data.sourceId is string &&
+        freshReview(request.resource.data.sourceId,id) &&
+        getAfter(reviewRequestPath(request.resource.data.sourceId)).data.status == 'needs_changes' &&
+        reviewNoticeValid(request.resource.data,request.resource.data.sourceId,
+          getAfter(reviewRequestPath(request.resource.data.sourceId)).data);
+      allow delete: if false;
     }
     match /deda_share_ids/{id} {
       allow get: if mapOwner();
