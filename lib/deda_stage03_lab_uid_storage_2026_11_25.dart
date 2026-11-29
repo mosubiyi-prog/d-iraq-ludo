@@ -1746,6 +1746,28 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   static const giftsInboxLabMode = giftsLabMode || leagueLabMode;
   static const giftsClaimCandidateEnabled =
       bool.fromEnvironment('DEDA_STAGE04_GIFTS_CLAIM_CANDIDATE');
+  static const adminGiftWalletLabMode = DedaStage02LabSingleUid.adminLabMode;
+
+  /// Read the already provisioned administrative wallet for this UID.
+  /// The candidate rules recheck the current role and its bound gateway.
+  static Future<int> readAdminGiftWallet() async {
+    if (!adminGiftWalletLabMode) throw StateError('admin-gift-wallet-lab-disabled');
+    final opening = await readProfile();
+    final uid = opening.requireCurrent().uid;
+    final db = FirebaseFirestore.instanceFor(app: Firebase.app());
+    final wallet = await db.collection('deda_admin_diamond_wallets').doc(uid)
+        .get(const GetOptions(source: Source.server));
+    opening.requireCurrent();
+    final data = wallet.data();
+    final initial = data?['initialBalance'], balance = data?['balance'];
+    if (wallet.metadata.isFromCache || wallet.metadata.hasPendingWrites ||
+        data?['adminUid'] != uid || initial is! int ||
+        (initial != 1000000 && initial != 100000000) ||
+        balance is! int || balance < 0 || balance > initial) {
+      throw StateError('admin-gift-wallet-server-proof-failed');
+    }
+    return balance;
+  }
 
   static Future<DedaStage04ProfileRead> openGiftsInbox([String? originalId]) async {
     if (!giftsInboxLabMode) throw StateError('gifts-lab-disabled');

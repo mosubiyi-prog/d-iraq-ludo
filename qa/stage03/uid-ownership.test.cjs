@@ -209,6 +209,91 @@ test('04/05 original receipts refresh the same UID once across two sessions with
   await db.doc(acceptance).update({receivedAt:Timestamp.fromMillis(ms+2)});
   await assert.rejects(sync('identifier',identifier),{code:'ownership-history-regression'});
 });
+
+test('04/12 original admin debit and Hadaya claim settle once on the same UID',async()=>{
+  await seedFriendActionFixture();
+  await seed(fixture());
+  await apply();
+  const phone='9647700000000', id='original-admin-demo-gift', amount=30;
+  const walletPath='deda_admin_diamond_wallets/'+uid;
+  const giftPath='deda_diamond_gifts/'+id;
+  const balancePath='deda_diamond_gift_balances/'+original;
+  const personalPath='deda_gm_personal_diamond_wallets/'+uid;
+  const gatewayPath='admin_entry_access/'+phone;
+  const adminProfile={uid,accountKey:phone,role:'general_manager',active:true,
+    status:'active',displayName:'Synthetic manager'};
+  const gateway={adminUid:uid,accountKey:phone,active:true,status:'active',
+    accessType:'general_manager_gateway',allowedRole:'general_manager'};
+  const initial=1000000, createdAt=Timestamp.fromMillis(ms);
+  await db.doc('admins/'+uid).set(adminProfile);
+  await db.doc(gatewayPath).set(gateway);
+  await db.doc(walletPath).set({adminUid:uid,initialBalance:initial,balance:initial,
+    createdAt,updatedAt:createdAt});
+  await db.doc(personalPath).set({accountKey:uid,balance:initial});
+  const rules=readFileSync('firestore.rules','utf8');
+  const originalRules=await initializeTestEnvironment({projectId,firestore:{
+    rules:readFileSync('original-firestore.rules','utf8'),
+  }});
+  const asOwner=()=>originalRules.authenticatedContext(uid,{
+    firebase:{sign_in_provider:'password'},
+  }).firestore();
+  const sender=asOwner(), recipient=asOwner();
+  const sync=()=>syncHadayaReceiptCandidate({store,uid,kind:'admin',id});
+  const gift={giftId:id,sourceType:'admin',adminUid:uid,adminName:adminProfile.displayName,
+    senderLabel:'إدارة DEDA',targetPublicId:original,targetName:'Synthetic QA',
+    amount,reason:'Synthetic admin gift',status:'pending',createdAt:serverTimestamp()};
+  const issue=(debit)=>{
+    const batch=writeBatch(sender);
+    batch.update(doc(sender,walletPath),{balance:initial-debit,lastGiftId:id,
+      updatedAt:serverTimestamp()});
+    batch.set(doc(sender,giftPath),gift);
+    return batch.commit();
+  };
+  const claim=(credit)=>{
+    const batch=writeBatch(recipient);
+    batch.update(doc(recipient,giftPath),{status:'received',claimedAt:serverTimestamp()});
+    batch.set(doc(recipient,balancePath),{publicId:original,balance:credit,
+      lastClaimGiftId:id,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    return batch.commit();
+  };
+  try {
+    await assertFails(setDoc(doc(sender,giftPath),gift));
+    await assertFails(issue(amount-1));
+    await assertSucceeds(issue(amount));
+    await assertFails(issue(amount));
+    assert.equal((await db.doc(walletPath).get()).data().balance,initial-amount);
+    assert.equal((await db.doc(balancePath).get()).exists,false);
+    const wallet=(await db.doc(walletPath).get()).data();
+    await db.doc(walletPath).update({lastGiftId:'unrelated'});
+    await assert.rejects(sync(),{code:'hadaya-admin-issue-debit'});
+    await db.doc(walletPath).set(wallet);
+    await db.doc(gatewayPath).update({active:false});
+    await assert.rejects(sync(),{code:'hadaya-admin-issue-debit'});
+    await db.doc(gatewayPath).set(gateway);
+    const pending=await Promise.all([sync(),sync()]);
+    assert.equal(pending.filter(r=>r.replayed).length,1);
+    assert.equal((await read()).diamondGifts.find(g=>g.giftId===id).status,'pending');
+    assert.equal((await getDocFromServer(doc(recipient,giftPath))).data().status,'pending');
+    await assertFails(claim(amount+1));
+    await assertSucceeds(claim(amount));
+    await assertFails(claim(amount));
+    assert.equal((await sync()).replayed,false);
+    assert.equal((await sync()).replayed,true);
+    assert.equal((await read()).diamondGifts.find(g=>g.giftId===id).status,'received');
+    assert.equal((await db.doc(balancePath).get()).data().balance,amount);
+    assert.equal((await db.doc(personalPath).get()).data().balance,initial);
+    assert.equal((await db.doc(walletPath).get()).data().balance,initial-amount);
+  } finally {
+    await originalRules.cleanup();
+    const restored=await initializeTestEnvironment({projectId,firestore:{rules}});
+    await restored.cleanup();
+  }
+  const current=await assertSucceeds(getDocFromServer(doc(client(),view)));
+  assert.equal(current.data().revision,3);
+  assert.equal(current.data().diamondGifts.find(g=>g.giftId===id).status,'received');
+  assert.equal((await db.collection(base+'/inventoryHistory').get()).size,3);
+});
+
 const friendAction=(action,expectedRevision,peerUid=other)=>
   mutateFriendCandidate({store,uid,peerUid,action,expectedRevision});
 test('04/02 trusted demo removes and sends exactly once, protects source and unrelated rights',async()=>{

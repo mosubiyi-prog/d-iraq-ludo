@@ -1679,6 +1679,10 @@ service cloud.firestore {
         gift.targetPublicId == account.profile.originalId &&
         gift.sourceType in ['weekly_league','admin'];
     }
+    match /deda_admin_diamond_wallets/{uid} {
+      allow get: if labAdmin() && uid == request.auth.uid && resource.data.adminUid == uid;
+      allow list, write: if false;
+    }
     match /deda_diamond_gifts/{id} {
       allow get, list: if labHadayaOwner(resource.data);
       allow write: if false;

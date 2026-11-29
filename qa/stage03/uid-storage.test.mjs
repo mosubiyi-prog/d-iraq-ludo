@@ -1057,6 +1057,25 @@ test('04/05 original Hadaya query returns admin and league receipts only for the
   await assertFails(getDocs(ownGifts(db)));
 });
 
+test('04/12 admin wallet readback is bound to the live manager role and exact UID', async () => {
+  const db = client();
+  const path = 'deda_admin_diamond_wallets/' + uid;
+  const wallet = {adminUid: uid, initialBalance: 100000000, balance: 99999970};
+  await seed({[path]: wallet, 'deda_admin_diamond_wallets/foreign': {...wallet, adminUid: 'foreign'}});
+  await assertFails(getDoc(doc(db, path)));
+  await provisionAdmin();
+  await assertFails(getDocs(collection(db, 'deda_admin_diamond_wallets')));
+  await assertFails(getDoc(doc(db, 'deda_admin_diamond_wallets/foreign')));
+  await assertFails(getDoc(doc(client('foreign'), path)));
+  await assertFails(getDoc(doc(client(uid, 'anonymous'), path)));
+  const second = await assertSucceeds(getDoc(doc(client(), path)));
+  assert.equal(second.data().balance, 99999970);
+  await assertFails(updateDoc(doc(db, path), {balance: 100000000}));
+  await assertFails(deleteDoc(doc(db, path)));
+  await provisionAdmin(adminRole(), {...adminGateway(), active: false});
+  await assertFails(getDoc(doc(db, path)));
+});
+
 test('04/12 league pause requires its original immutable audit and a current GM grant', async () => {
   const db = client();
   const week = leagueTestWeek();

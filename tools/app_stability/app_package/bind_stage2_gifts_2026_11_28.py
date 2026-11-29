@@ -97,7 +97,12 @@ def patch_main(s):
 def patch_backend(s):
     if s.count(STORAGE + '.leagueLabMode') != 2 or LAB_IMPORT not in s:
         raise ValueError('GIFTS_EXISTING_DIAMOND_READER_AND_CLAIM_REQUIRED')
-    return s.replace(STORAGE + '.leagueLabMode', STORAGE + '.giftsInboxLabMode')
+    s = s.replace(STORAGE + '.leagueLabMode', STORAGE + '.giftsInboxLabMode')
+    return one(s, '  static Future<int> ensureGeneralManagerDiamondGiftWallet() async {',
+        '''  static Future<int> ensureGeneralManagerDiamondGiftWallet() async {
+    if (DedaStage03LabStorage.adminGiftWalletLabMode) {
+      return DedaStage03LabStorage.readAdminGiftWallet();
+    }''', 'admin-gift-wallet-existing-reader')
 
 
 def patch_identifier_service(s):

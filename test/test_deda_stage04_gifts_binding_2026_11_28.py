@@ -34,7 +34,12 @@ class GiftBindingTest(unittest.TestCase):
             gifts.patch_main(bound)
         backend = league.patch_lab_gift_backend(archive('deda_backend.dart'))
         patched = gifts.patch_backend(backend)
-        self.assertEqual(patched, backend.replace('.leagueLabMode', '.giftsInboxLabMode'))
+        wallet = '''\n    if (DedaStage03LabStorage.adminGiftWalletLabMode) {
+      return DedaStage03LabStorage.readAdminGiftWallet();
+    }'''
+        self.assertEqual(patched.count(wallet), 1)
+        self.assertEqual(patched.replace(wallet, '', 1),
+                         backend.replace('.leagueLabMode', '.giftsInboxLabMode'))
         pairs(tokens(patched))
         storage = (ROOT/'lib/deda_stage03_lab_uid_storage_2026_11_25.dart').read_text()
         reader = storage.split('watchLeagueGiftCandidate(String originalId)', 1)[1].split(

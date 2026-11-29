@@ -139,9 +139,15 @@ test("actual 100360 Flutter clients reference names that are in the unified cont
     }
   }
 });
-test("release still lacks production exports and wallet source attestation",()=>{
+test("production exports only the approved public read from the staged contract",()=>{
   const production=fs.readFileSync("functions/index.js","utf8");
-  for(const name of [...ALL_NAMES,
+  const approvedPublicRead=ROUTES.publicInk;
+  assert.equal(approvedPublicRead,"dedaPremiumReadPublicIdentifierStyle");
+  assert.match(production,/exports\.dedaPremiumReadPublicIdentifierStyle\s*=\s*buildReadPublicAliasCallable\(/);
+  const publicReader=fs.readFileSync(
+    "functions/deda_100374_qa32_verified_public_gift_callables_NOT_EXPORTED.js","utf8");
+  assert.match(publicReader,/function buildReadPublicAliasCallable[\s\S]*?return onCall\(\{enforceAppCheck:true\}/);
+  for(const name of [...ALL_NAMES.filter(n=>n!==approvedPublicRead),
     "deda_owner19_stage59_all_server_routes_PRIVATE_NOT_EXPORTED_2026_10_20"]){
     assert.equal(production.includes(name),false,
       "SAFE_STOP: staged premium route unexpectedly in live production: "+name);

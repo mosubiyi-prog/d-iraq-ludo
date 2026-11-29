@@ -975,8 +975,8 @@ function generateLeagueCandidateRules(originalRules){
   return originalRules.replace(tail,()=>root+tail);
 }
 
-// Project an original, completed receipt. This trusted demo worker does not
-// issue a gift, accept it on the recipient's behalf, or credit any balance.
+// Project an original receipt after the existing issue or claim transaction.
+// This trusted demo worker only writes the protected inventory and history.
 async function syncHadayaReceiptCandidate({store,uid,kind,id}){
   requireDemo(store,uid);
   requireThat(kind==='identifier'?alias(id):kind==='admin'&&key(id),'hadaya-receipt-key');
@@ -1000,9 +1000,9 @@ async function syncHadayaReceiptCandidate({store,uid,kind,id}){
     const field=kind==='identifier'?'idGifts':'diamondGifts';
     const identifier=kind==='identifier'?'identifier':'giftId';
     const previous=old[field].find(row=>row[identifier]===id);
-    requireThat(previous,'hadaya-receipt-not-in-inventory');
-    let received;
+    let projected;
     if(kind==='identifier'){
+      requireThat(previous,'hadaya-receipt-not-in-inventory');
       const grant=await tx.get('deda_stage71_granted_registry/'+id);
       const receipt=await tx.get('deda_stage74_id_gift_receipts/'+id);
       requireThat(grant?.identifier===id&&grant.recipientOriginalId===originalId&&
@@ -1010,19 +1010,47 @@ async function syncHadayaReceiptCandidate({store,uid,kind,id}){
         grant.baseColor===previous.grant.baseColor&&receipt?.identifier===id&&
         receipt.originalId===originalId&&receipt.group===grant.group,
         'hadaya-identifier-original-receipt');
-      received={...previous,acceptance:{uid,identifier:id,group:grant.group,
+      projected={...previous,acceptance:{uid,identifier:id,group:grant.group,
         receivedMs:receipt.receivedAt?.toMillis?.()}};
     }else{
       const receipt=await tx.get('deda_diamond_gifts/'+id);
-      requireThat(previous.sourceType==='admin'&&receipt?.giftId===id&&
-        receipt.sourceType==='admin'&&receipt.targetPublicId===originalId&&
-        receipt.amount===previous.amount&&receipt.status==='received'&&
-        receipt.createdAt?.toMillis?.()===previous.createdMs,'hadaya-admin-original-receipt');
-      received={...previous,status:'received',receivedMs:receipt.claimedAt?.toMillis?.()};
+      const createdMs=receipt?.createdAt?.toMillis?.();
+      requireThat(receipt?.giftId===id&&receipt.sourceType==='admin'&&
+        receipt.targetPublicId===originalId&&stamp(createdMs)&&
+        ['pending','received'].includes(receipt.status),'hadaya-admin-original-receipt');
+      if(previous){
+        requireThat(previous.sourceType==='admin'&&receipt.amount===previous.amount&&
+          createdMs===previous.createdMs,'hadaya-admin-original-receipt');
+      }else{
+        const admin=await tx.get('admins/'+uid);
+        const phone=admin?.accountKey;
+        requireThat(typeof phone==='string'&&/^9647[0-9]{9}$/.test(phone)&&
+          admin.uid===uid&&admin.status==='active'&&admin.active===true&&
+          admin.role==='general_manager'&&receipt.adminUid===uid&&
+          receipt.status==='pending','hadaya-admin-issue-authority');
+        const gateway=await tx.get('admin_entry_access/'+phone);
+        const wallet=await tx.get('deda_admin_diamond_wallets/'+uid);
+        requireThat(gateway?.adminUid===uid&&gateway.accountKey===phone&&
+          gateway.active===true&&gateway.status==='active'&&
+          gateway.accessType==='general_manager_gateway'&&gateway.allowedRole==='general_manager'&&
+          wallet?.adminUid===uid&&wallet.lastGiftId===id&&
+          [1000000,100000000].includes(wallet.initialBalance)&&
+          Number.isSafeInteger(wallet.balance)&&wallet.balance>=0&&
+          Number.isSafeInteger(receipt.amount)&&receipt.amount>0&&receipt.amount<=1000000&&
+          wallet.balance<=wallet.initialBalance-receipt.amount&&
+          wallet.updatedAt?.isEqual?.(receipt.createdAt)===true,
+          'hadaya-admin-issue-debit');
+      }
+      requireThat(receipt.status==='received'||receipt.claimedAt==null,
+        'hadaya-admin-original-receipt');
+      projected={giftId:id,uid,sourceType:'admin',weekId:null,amount:receipt.amount,
+        status:receipt.status,createdMs,
+        receivedMs:receipt.status==='received'?receipt.claimedAt?.toMillis?.():null};
     }
-    if(equal(previous,received))return {replayed:true,view:old};
+    if(equal(previous,projected))return {replayed:true,view:old};
     const next=parse({...old,revision:old.revision+1,
-      [field]:old[field].map(row=>row[identifier]===id?received:row)},uid);
+      [field]:previous ? old[field].map(row=>row[identifier]===id?projected:row)
+        : [...old[field],projected]},uid);
     preserve(old,next);
     const history=base+'/inventoryHistory/'+next.revision;
     requireThat(await tx.get(history)===null,'hadaya-receipt-inventory');
