@@ -1008,7 +1008,7 @@ test('04/12 league proof, bounded rankings and weekly receipts are read-only and
   const weekPath = 'deda_weekly_direct_weeks/' + weekId;
   const gift = {sourceType: 'weekly_league', targetPublicId: labLeagueId, amount: 250};
   await seed({
-    [leagueAccountPath]: {profile: {originalId: labLeagueId}},
+    [leagueAccountPath]: {uid, complete: true, profile: {originalId: labLeagueId}},
     [weekPath]: {format: 1, synthetic: true, complete: true, ownerUid: uid, weekId},
     [weekPath + '/scores/' + labLeagueId]: {publicId: labLeagueId, weekId, weeklyXp: 20},
     'deda_diamond_gifts/original': gift,
@@ -1025,6 +1025,36 @@ test('04/12 league proof, bounded rankings and weekly receipts are read-only and
     where('sourceType', '==', 'weekly_league'), where('targetPublicId', '==', labLeagueId))))).size, 1);
   await assertFails(getDoc(doc(db, 'deda_diamond_gifts', 'foreign')));
   await assertFails(setDoc(doc(db, 'deda_diamond_gifts', 'minted'), gift));
+});
+
+test('04/05 original Hadaya query returns admin and league receipts only for the complete UID account', async () => {
+  const db = client();
+  const gifts = collection(db, 'deda_diamond_gifts');
+  const receipt = {targetPublicId: labLeagueId, amount: 30, status: 'pending'};
+  const account = {uid, complete: true, profile: {originalId: labLeagueId}};
+  const ownGifts = (firestore, types = ['weekly_league', 'admin']) =>
+    query(collection(firestore, 'deda_diamond_gifts'),
+      where('targetPublicId', '==', labLeagueId), where('sourceType', 'in', types));
+  await seed({
+    [leagueAccountPath]: account,
+    'deda_diamond_gifts/admin-own': {...receipt, sourceType: 'admin'},
+    'deda_diamond_gifts/weekly-own': {...receipt, sourceType: 'weekly_league'},
+    'deda_diamond_gifts/admin-foreign': {...receipt, sourceType: 'admin', targetPublicId: '@DEDA-QA5678'},
+    'deda_diamond_gifts/unverified-type': {...receipt, sourceType: 'other'},
+  });
+  const received = await assertSucceeds(getDocs(ownGifts(client())));
+  assert.deepEqual(received.docs.map(d => d.id).sort(), ['admin-own', 'weekly-own']);
+  await assertSucceeds(getDoc(doc(db, 'deda_diamond_gifts', 'admin-own')));
+  await assertFails(getDocs(ownGifts(client('foreign'))));
+  await assertFails(getDocs(ownGifts(client(uid, 'anonymous'))));
+  await assertFails(getDocs(ownGifts(db, ['admin', 'other'])));
+  await assertFails(getDocs(query(gifts, where('targetPublicId', '==', labLeagueId))));
+  await assertFails(getDoc(doc(db, 'deda_diamond_gifts', 'admin-foreign')));
+  await provisionAdmin();
+  await assertFails(setDoc(doc(db, 'deda_diamond_gifts', 'admin-new'), {...receipt, sourceType: 'admin'}));
+  await assertFails(updateDoc(doc(db, 'deda_diamond_gifts', 'admin-own'), {status: 'received'}));
+  await seed({[leagueAccountPath]: {...account, complete: false}});
+  await assertFails(getDocs(ownGifts(db)));
 });
 
 test('04/12 league pause requires its original immutable audit and a current GM grant', async () => {

@@ -1673,8 +1673,14 @@ service cloud.firestore {
         labLeagueEventValid(e,d,e.action,e.publicId) &&
         (e.action != 'prizes_increase' || labLeaguePrizePriorValid(pp));
     }
+    function labHadayaOwner(gift) {
+      let account = get(/databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/account/current).data;
+      return mapOwner() && account.uid == mapUid() && account.complete == true &&
+        gift.targetPublicId == account.profile.originalId &&
+        gift.sourceType in ['weekly_league','admin'];
+    }
     match /deda_diamond_gifts/{id} {
-      allow get, list: if mapOwner() && resource.data.sourceType == 'weekly_league' && resource.data.targetPublicId == labLeagueOriginalId();
+      allow get, list: if labHadayaOwner(resource.data);
       allow write: if false;
     }
 

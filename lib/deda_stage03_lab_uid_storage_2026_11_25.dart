@@ -1802,19 +1802,20 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       bool.fromEnvironment('DEDA_STAGE04_LEAGUE_GIFT_CLAIM_CANDIDATE');
 
   /// Original gift list, scoped to the protected original ID, never a phone
-  /// alias. A weekly row must have both the original receipt and UID proof.
+  /// alias. Both administrative and weekly rows require the original
+  /// receipt and UID inventory proof.
   static Stream<List<Map<String,dynamic>>> watchLeagueGiftCandidate(String originalId) async* {
     final opening = await openGiftsInbox(originalId), p = opening.requireCurrent();
     final db=FirebaseFirestore.instanceFor(app:Firebase.app());
-    final source = db.collection('deda_diamond_gifts')
+    final ownerGifts = db.collection('deda_diamond_gifts')
         .where('targetPublicId', isEqualTo: originalId);
-    // The protected revision is the refresh signal in 04/05. Original
-    // receipts may arrive before their projection; that transition must
-    // not terminate the listener before the authoritative revision arrives.
-    final snapshots = giftsLabMode
-        ? watchGiftsInventory(opening).distinct().asyncMap(
-            (_) => source.get(const GetOptions(source: Source.server)))
-        : source.snapshots(includeMetadataChanges: true);
+    final source = giftsLabMode
+        ? ownerGifts.where('sourceType', whereIn: const ['weekly_league','admin'])
+        : ownerGifts.where('sourceType', isEqualTo: 'weekly_league');
+    // The worker writes the original receipt before its protected projection.
+    // In both modes, use the protected revision to refresh the original list.
+    final snapshots = watchGiftsInventory(opening).distinct().asyncMap(
+        (_) => source.get(const GetOptions(source: Source.server)));
     await for (final snap in snapshots) {
       opening.requireCurrent();
       if (snap.metadata.isFromCache || snap.metadata.hasPendingWrites) continue;
@@ -1824,7 +1825,6 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       try {
         yield _giftRows(fresh, snap);
       } catch (error, trace) {
-        if (!giftsLabMode) rethrow;
         yield* Stream<List<Map<String, dynamic>>>.error(error, trace);
       }
     }
@@ -1841,8 +1841,7 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       }
       rows.add(data['sourceType'] == 'weekly_league'
           ? DedaStage04LeagueRead.verifyWeeklyGift(owner, row.id, data)
-          : giftsLabMode ? verifyAdminDiamondGift(owner, row.id, data)
-            : Map<String, dynamic>.unmodifiable(data));
+          : verifyAdminDiamondGift(owner, row.id, data));
     }
     for (final raw in owner.diamondGiftRecords) {
       if (raw is! Map) throw const FormatException('gift-protected-row');

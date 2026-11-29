@@ -36,6 +36,16 @@ class GiftBindingTest(unittest.TestCase):
         patched = gifts.patch_backend(backend)
         self.assertEqual(patched, backend.replace('.leagueLabMode', '.giftsInboxLabMode'))
         pairs(tokens(patched))
+        storage = (ROOT/'lib/deda_stage03_lab_uid_storage_2026_11_25.dart').read_text()
+        reader = storage.split('watchLeagueGiftCandidate(String originalId)', 1)[1].split(
+            'openLeagueGiftClaim(String originalId)', 1)[0]
+        self.assertIn("where('targetPublicId', isEqualTo: originalId)", reader)
+        self.assertIn("whereIn: const ['weekly_league','admin']", reader)
+        self.assertIn("isEqualTo: 'weekly_league'", reader)
+        self.assertIn('watchGiftsInventory(opening).distinct().asyncMap(', reader)
+        self.assertNotIn('source.snapshots(', reader)
+        self.assertIn('verifyWeeklyGift(owner, row.id, data)', reader)
+        self.assertIn('verifyAdminDiamondGift(owner, row.id, data)', reader)
 
     def test_original_identifier_transaction_and_viewed_badge(self):
         before = bind_service(archive('deda_stage74_id_gift_service.dart'))
