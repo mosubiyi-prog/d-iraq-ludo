@@ -1195,6 +1195,48 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   static Future<DedaPrivateDataResult> restore() =>
       _sync.restore(account: uid, original: uid, isCurrent: _intent());
 
+  // 04/11 uses the same UID journal and revision protocol as settings/maps.
+  static const supportLabMode = bool.fromEnvironment('DEDA_STAGE04_SUPPORT_LAB');
+  static bool Function() captureSupportIntent() {
+    DedaSectionOperationContext.checkCurrent();
+    if (!supportLabMode) throw StateError('support-lab-disabled');
+    final current=_intent();
+    return () {
+      try { DedaSectionOperationContext.checkCurrent(); return current(); }
+      catch (_) { return false; }
+    };
+  }
+  static Future<User> supportUser() async {
+    final current=captureSupportIntent();
+    if (!current()) throw const DedaPrivateDataStale();
+    final user=FirebaseAuth.instance.currentUser;
+    if (user==null || user.uid!=uid) throw const DedaPrivateDataStale();
+    return user;
+  }
+  static Future<DedaPrivateDataRevision> readSupportDraft({bool reload=false}) async {
+    final current=captureSupportIntent();
+    final result=await _sync.restore(account:uid,original:uid,
+      isCurrent:current,discardPending:reload);
+    if (!current()) throw const DedaPrivateDataStale();
+    if (result.status!=DedaPrivateDataStatus.saved && result.status!=DedaPrivateDataStatus.absent) {
+      throw StateError('support-draft-unconfirmed');
+    }
+    result.revision.validate();
+    return result.revision;
+  }
+  static Future<DedaPrivateDataRevision> saveSupportDraft(
+      DedaPrivateDataRevision opening,String? raw,bool Function() openingCurrent) async {
+    final current=captureSupportIntent();
+    bool valid()=>current() && openingCurrent();
+    if (!valid()) throw const DedaPrivateDataStale();
+    final result=await _sync.backup(account:uid,original:uid,
+      payload:DedaPrivateDataPayload({...?opening.payload?.fields,'contactDraft':raw},uidScoped:true),
+      expectedBase:opening,isCurrent:valid);
+    if (!valid()) throw const DedaPrivateDataStale();
+    if (result.status!=DedaPrivateDataStatus.saved) throw const DedaPrivateDataConflict();
+    return result.revision;
+  }
+
   static const settingsLabMode = bool.fromEnvironment('DEDA_STAGE04_SETTINGS_LAB');
   static bool Function() captureSettingsIntent() {
     DedaSectionOperationContext.checkCurrent();
@@ -2597,3 +2639,4 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     return readServer(account, original, check);
   }
 }
+
