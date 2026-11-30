@@ -1818,7 +1818,7 @@ test('02 original weekly payout and atomic protected Hadaya claim across two ses
   const next={...pending,revision:pending.revision+1,diamondGifts:[...pending.diamondGifts.filter(x=>x.giftId!==row.giftId),{...row,status:'received',receivedMs:now.toMillis()}]};
   const claim=(actor,amount=250,omit=false)=>{
     const batch=writeBatch(actor);
-    batch.update(doc(actor,g),{status:'received',claimedAt:now});
+    batch.update(doc(actor,g),{status:'received',claimedAt:now.toDate()});
     batch.set(doc(actor,b),{publicId:original,balance:amount,lastClaimGiftId:id,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
     if(!omit)for(const p of [view,source,base+'/inventoryHistory/'+next.revision])batch.set(doc(actor,p),next);
     return batch.commit();
