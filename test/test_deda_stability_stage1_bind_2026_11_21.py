@@ -67,6 +67,23 @@ class Stage1SessionBinding(unittest.TestCase):
         for name in FILES:
             self.assertEqual(fingerprint((REPO / name).read_bytes()), self.before[name])
 
+    def test_existing_owner_pin_proof_mandatory_before_writes(self):
+        binder.bind(self.root)
+        path = self.root / FILES[1]
+        source = path.read_text()
+        body = source.split("static Future<Map<String, dynamic>> signIn({", 1)[1].split(
+            "static Future<void> markCurrentDeviceTrusted()", 1)[0]
+        proof = "final String? expectedUid = await _verifiedExistingPinUid(accountKey);"
+        self.assertLess(body.index(proof), body.index("await _provePin("))
+        self.assertLess(body.index("await _provePin("), body.index("await _openSession("))
+        self.assertIn("original-pin-provider-account-mismatch", source)
+        self.assertIn(": FirebaseAuth.instance.currentUser;", source.split(
+            "static Future<void> _openSession(", 1)[1].split(
+            "// Restore the already-approved DEDA owner session", 1)[0])
+        path.write_text(source.replace(proof, "final String? expectedUid = null;", 1))
+        with self.assertRaises(ValueError):
+            binder.bind(self.root, verify_only=True)
+
     def test_legacy_admin_authority_requires_explicit_role_and_fresh_proof(self):
         binder.bind(self.root)
         path = self.root / FILES[0]

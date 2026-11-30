@@ -314,6 +314,41 @@ def patch_pin(text: str) -> str:
       await DedaAuthRuntime.wait(() => DedaAuthRuntime.signOut(auth));
     }""", replacement),
     ], path)
+    # Real existing-account entry must always prove its original UID before
+    # PIN/session writes, even when the old optional linked-owner flag is off.
+    # Reuse the existing server directory/projection/immutable route proof.
+    text = change_once(text,
+        """    final expectedUid = dedaLinkedOwnerCompatEnabled
+        ? await _verifiedExistingPinUid(accountKey)
+        : null;""",
+        """    final String? expectedUid = await _verifiedExistingPinUid(accountKey);""", path)
+    # A proven non-anonymous owner must not be switched by the legacy helper.
+    # Only accept the already-proven live principal; preserve new enrollment.
+    text = change_once(text,
+        """    final user = await _ensurePinSessionForAccount(accountKey);
+    if (expectedOriginalUid != null && user.uid != expectedOriginalUid) {""",
+        """    final user = expectedOriginalUid == null
+        ? await _ensurePinSessionForAccount(accountKey)
+        : FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('original-pin-session-principal-changed');
+    }
+    if (expectedOriginalUid != null && user.uid != expectedOriginalUid) {""", path)
+    text = change_once(text,
+        """    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) {
+      throw StateError('original-pin-session-not-authenticated');
+    }""",
+        """    final principal = FirebaseAuth.instance.currentUser;
+    final uid = principal?.uid;
+    if (principal == null || uid == null || uid.isEmpty) {
+      throw StateError('original-pin-session-not-authenticated');
+    }
+    if (!principal.isAnonymous &&
+        !DedaLinkedOwnerSessionPolicy.userProviderIdentityMatches(
+          principal, accountKey)) {
+      throw StateError('original-pin-provider-account-mismatch');
+    }""", path)
     # Passive gateway reads may refresh only an already verified SAME
     # account/UID, regardless of the old linked-owner compatibility flag.
     start = "  static Future<User> restoreTrustedSessionForAccountKey("
@@ -435,6 +470,24 @@ def bind(project: Path, *, verify_only: bool = False) -> dict:
                     or "await auth.signOut();" in part
                     or "DedaAuthRuntime.signOut(auth)" in part):
                     raise ValueError("STAGE1_VERIFY_PIN_FAILED")
+                login = original.split(
+                    "  static Future<Map<String, dynamic>> signIn({", 1
+                )[1].split("  static Future<void> markCurrentDeviceTrusted()", 1)[0]
+                proof = "final String? expectedUid = await _verifiedExistingPinUid(accountKey);"
+                if (login.count(proof) != 1 or
+                    login.index(proof) > login.index("await _provePin(") or
+                    login.index("await _provePin(") > login.index("await _openSession(") or
+                    "expectedOriginalUid: expectedUid" not in login or
+                    "final expectedUid = dedaLinkedOwnerCompatEnabled" in login):
+                    raise ValueError("STAGE1_VERIFY_EXISTING_OWNER_PIN_PROOF")
+                if "original-pin-provider-account-mismatch" not in original:
+                    raise ValueError("STAGE1_VERIFY_EXISTING_OWNER_PROVIDER")
+                session = original.split("  static Future<void> _openSession(", 1)[1].split(
+                    "  // Restore the already-approved DEDA owner session", 1)[0]
+                if ("final user = expectedOriginalUid == null" not in session or
+                    ": FirebaseAuth.instance.currentUser;" not in session or
+                    "expectedOriginalUid != null && user.uid != expectedOriginalUid" not in session):
+                    raise ValueError("STAGE1_VERIFY_EXISTING_OWNER_SESSION")
                 refresh = original.split(
                     "  static Future<User> restoreTrustedSessionForAccountKey(", 1
                 )[1].split("  static Future<Map<String, dynamic>> createAccount(", 1)[0]
