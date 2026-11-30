@@ -1,5 +1,33 @@
 """Reuse the existing Android Auth runner on the assembled full package."""
 import stage02_lab_android_runtime_2026_11_25 as runtime
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+
+def wait_live_node(label, timeout=65):
+    deadline=time.monotonic()+timeout
+    lost=0
+    while time.monotonic()<deadline:
+        try:
+            if runtime.adb('get-state').strip()!=b'device':
+                raise RuntimeError('transport unavailable')
+            lost=0
+        except (RuntimeError, subprocess.TimeoutExpired):
+            lost+=1
+            if lost>=3:
+                raise RuntimeError('ANDROID_TRANSPORT_LOST_WHILE_WAITING_FOR_'+label)
+            time.sleep(2)
+            continue
+        try:
+            for node in runtime.ui().iter('node'):
+                if label in (node.get('text','')+' '+node.get('content-desc','')):
+                    return node
+        except (RuntimeError, ET.ParseError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(2)
+    raise RuntimeError('expected UI state absent: '+label)
+
 
 def start():
     component = runtime.adb('shell','cmd','package','resolve-activity','--brief',
@@ -11,6 +39,7 @@ def start():
 
 if __name__ == '__main__':
     runtime.start = start
+    runtime.wait_node = wait_live_node
     # Run the previously failing home proof first, before the repeated Auth suite.
     # Independent final exercise of the original home entry using the
     # exact same already verified synthetic identity. No new user.
@@ -27,11 +56,14 @@ if __name__ == '__main__':
         runtime.wait_node('UID_MATCHED_SERVER_UNVERIFIED')
         runtime.tap('VERIFY_SERVER')
         runtime.wait_node('UID_SERVER_VERIFIED')
+        print('PASS_ANDROID_HOME_READ_PRECONDITIONS',flush=True)
         runtime.tap('OPEN_DEDA')
         runtime.wait_node('DEDA_QA_ORIGINAL_HOME_ADMITTED',timeout=90)
+        print('PASS_ANDROID_HOME_WRAPPER_ADMITTED',flush=True)
         # Existing home labels, not a diagnostic page.
         try:
             runtime.wait_node('حسابي',timeout=90)
+            print('PASS_ANDROID_ORIGINAL_ACCOUNT_CARD_VISIBLE',flush=True)
             runtime.wait_node('هداياي',timeout=90)
         except RuntimeError:
             try:
@@ -56,7 +88,7 @@ if __name__ == '__main__':
     finally:
         try:
             runtime.adb('uninstall',runtime.PACKAGE)
-        except RuntimeError:
+        except (RuntimeError, subprocess.TimeoutExpired):
             print('ANDROID_CLEANUP_TRANSPORT_UNAVAILABLE',flush=True)
     runtime.run()
     print('PASS_FULL_PACKAGE_READONLY_ACCOUNT_WALLET_FRIENDS_LEAGUE_RESTART_RECONNECT')

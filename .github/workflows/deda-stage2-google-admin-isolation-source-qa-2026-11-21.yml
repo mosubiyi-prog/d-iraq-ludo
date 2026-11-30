@@ -168,6 +168,8 @@ jobs:
     needs: actual-source-safety
     runs-on: ubuntu-24.04
     timeout-minutes: 100
+    outputs:
+      envelope_sha256: ${{ steps.runtime-envelope.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -789,37 +791,91 @@ jobs:
           signer="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
           "$signer" verify --verbose "$apk"
           echo "STAGE02_APK=$apk" >> "$GITHUB_ENV"
-      - name: Release build resources before starting Android
+      - name: Encrypt signed CI-only runtime package for independent Android test
+        id: runtime-envelope
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
         run: |
           set -euo pipefail
-          cd "$DEDA_STAGE1_SOURCE/android"
-          ./gradlew --stop
-          free -m
-          df -h "$RUNNER_TEMP"
-      - name: Enable KVM for the complete candidate
+          test -n "$LAB_CONFIG"
+          test -s "$STAGE02_APK"
+          export DEDA_ENVELOPE_KEY="$(printf '%s' "$LAB_CONFIG" | sha256sum | cut -d ' ' -f 1)"
+          unset LAB_CONFIG
+          mkdir -p "$RUNNER_TEMP/deda-runtime-envelope"
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass env:DEDA_ENVELOPE_KEY -in "$STAGE02_APK" -out "$RUNNER_TEMP/deda-runtime-envelope/runtime.apk.enc"
+          unset DEDA_ENVELOPE_KEY
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/deda-runtime-envelope/runtime.apk.enc" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Transfer encrypted CI candidate only, no public APK
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+        uses: actions/upload-artifact@v4
+        with:
+          name: deda-encrypted-runtime-${{ github.run_id }}
+          path: ${{ runner.temp }}/deda-runtime-envelope/runtime.apk.enc
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+      - name: Remove local candidate, no production or distribution
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-debug.apk"
+          rm -rf "$RUNNER_TEMP/deda-runtime-envelope"
+          test ! -e "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk"
+  android-runtime-proof:
+    needs: assembled-full-app-source
+    if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: deda-encrypted-runtime-${{ github.run_id }}
+          path: ${{ runner.temp }}/deda-runtime-envelope
+      - name: Verify and decrypt exact signed runtime candidate locally
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+          EXPECTED_SHA256: ${{ needs.assembled-full-app-source.outputs.envelope_sha256 }}
+        run: |
+          set -euo pipefail
+          encrypted="$RUNNER_TEMP/deda-runtime-envelope/runtime.apk.enc"
+          test -n "$LAB_CONFIG"
+          test -n "$EXPECTED_SHA256"
+          test "$(sha256sum "$encrypted" | cut -d ' ' -f 1)" = "$EXPECTED_SHA256"
+          export DEDA_ENVELOPE_KEY="$(printf '%s' "$LAB_CONFIG" | sha256sum | cut -d ' ' -f 1)"
+          unset LAB_CONFIG
+          umask 077
+          apk="$RUNNER_TEMP/deda-runtime.apk"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:DEDA_ENVELOPE_KEY -in "$encrypted" -out "$apk"
+          unset DEDA_ENVELOPE_KEY
+          signer="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
+          "$signer" verify --verbose "$apk"
+          echo "STAGE02_APK=$apk" >> "$GITHUB_ENV"
+      - name: Enable KVM on independent clean runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Verify actual full-package SDK read-only admission on Android
-        if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         uses: reactivecircus/android-emulator-runner@v2
         env:
           LAB_PASSWORD: ${{ secrets.DEDA_STAGE02_LAB_PASSWORD }}
           LAB_HOME_PASSWORD: ${{ secrets.DEDA_STAGE02_LAB_PASSWORD }}
         with:
-          api-level: 35
+          api-level: 34
           target: google_apis
           arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 3072M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot -memory 2048 -cores 2
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: python3 tools/app_stability/app_package/stage06_full_readonly_runtime_2026_11_30.py
-      - name: No Firebase or app deployment, no signing, no final APK
+      - name: Delete decrypted runtime candidate
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-debug.apk"
+          rm -f "$RUNNER_TEMP/deda-runtime.apk"
+          rm -rf "$RUNNER_TEMP/deda-runtime-envelope"
           echo 'NO_FIREBASE_PRODUCTION_MODIFICATIONS_NO_APP_DISTRIBUTION'
-          test ! -e "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk"
-
