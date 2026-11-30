@@ -1296,6 +1296,68 @@ async function publishLabDailyTasks({store,uid,nowMs}){
   }});
 }
 
+// 01 inter-section bridge: publish the existing weekly XP projection atomically
+// with the task account revision, not a second award or a client score writer.
+// Only the same demo owner and previously proven synthetic peer are allowed.
+async function stageTaskLeaguePublication(tx,uid,old,next,nowMs){
+  if(nowMs<ORIGIN)return ()=>{};
+  requireThat(old.profile.originalId==='@DEDA-QA1234'&&next.profile.originalId===old.profile.originalId,
+    'task-league-owner-conflict');
+  const start=ORIGIN+Math.floor((nowMs-ORIGIN)/WEEK_MS)*WEEK_MS,weekId=baghdadDay(start);
+  const cutoff=start+WEEK_MS-6*3600000,path='deda_weekly_direct_weeks/'+weekId;
+  const id=old.profile.originalId,peer='@DEDA-QA5678';
+  const proof=await tx.get(path),records=await tx.list(path+'/scores',3);
+  const keysFor=a=>a.league.find(r=>r.weekId===weekId)?.claimedKeys??[];
+  const rowsFor=a=>a.tasks.filter(r=>r.claimedMs!==null&&r.claimedMs>=start&&r.claimedMs<cutoff)
+    .sort((a,b)=>a.claimedMs-b.claimedMs||a.claimKey.localeCompare(b.claimKey));
+  const oldRows=rowsFor(old),nextRows=rowsFor(next),oldKeys=keysFor(old),nextKeys=keysFor(next);
+  requireThat(equal(oldRows.map(r=>r.claimKey).sort(),oldKeys)&&
+    equal(nextRows.map(r=>r.claimKey).sort(),nextKeys),'task-league-claims-conflict');
+  let peers=[];
+  if(proof===null){
+    // Never invent an empty competition if score documents already exist.
+    requireThat(records.length===0&&oldKeys.length===0,'task-league-proof-missing');
+  }else{
+    exact(proof,['format','synthetic','complete','ownerUid','weekId','accountRevision','rows']);
+    requireThat(proof.format===1&&proof.synthetic===true&&proof.complete===true&&
+      proof.ownerUid===uid&&proof.weekId===weekId&&Number.isSafeInteger(proof.accountRevision)&&
+      proof.accountRevision>0&&proof.accountRevision<=old.revision&&
+      Array.isArray(proof.rows)&&proof.rows.length<=2&&proof.rows.length===records.length,
+      'task-league-proof-conflict');
+    const seen=new Set();
+    for(const row of proof.rows){
+      exact(row,['publicId','ownerUid','activeId','displayName','claimedKeys','reachedMs']);
+      const own=row.publicId===id,k=row.claimedKeys,s=records.find(r=>r.id===row.publicId)?.data;
+      requireThat(!seen.has(row.publicId)&&
+        (own?row.ownerUid===uid&&row.activeId===old.profile.activeId&&row.displayName===old.profile.displayName:
+          row.publicId===peer&&row.ownerUid==='synthetic-peer-001'&&row.activeId===peer&&name(row.displayName))&&
+        Array.isArray(k)&&k.length>=1&&k.length<=56&&new Set(k).size===k.length&&
+        k.every(v=>{if(typeof v!=='string')return false;const [d,t,...rest]=v.split('|');
+          return rest.length===0&&realDay(d)&&taskIds.has(t)&&Date.parse(d+'T09:00:00Z')>=start&&Date.parse(d+'T09:00:00Z')<cutoff;})&&
+        stamp(row.reachedMs)&&row.reachedMs>=start&&row.reachedMs<cutoff&&
+        s&&s.weekId===weekId&&s.publicId===row.publicId&&s.displayName===row.displayName&&
+        s.weekStart?.toMillis?.()===start&&s.updatedAt?.toMillis?.()===row.reachedMs&&
+        s.completedTasks===k.length&&s.weeklyXp===20*k.length&&equal(s.claimedKeys,k)&&k.includes(s.lastClaimKey)&&
+        (!own||(equal(k,oldKeys)&&row.reachedMs===oldRows.at(-1)?.claimedMs&&s.lastClaimKey===oldRows.at(-1)?.claimKey)),
+        'task-league-score-conflict');
+      seen.add(row.publicId);
+      if(!own)peers.push(row);
+    }
+    requireThat(seen.has(id)===(oldKeys.length>0),'task-league-owner-score-missing');
+  }
+  const {Timestamp}=require('firebase-admin/firestore');
+  const last=nextRows.at(-1),rows=[...peers];
+  if(last)rows.unshift({publicId:id,ownerUid:uid,activeId:next.profile.activeId,
+    displayName:next.profile.displayName,claimedKeys:nextKeys,reachedMs:last.claimedMs});
+  return ()=>{
+    tx.set(path,{format:1,synthetic:true,complete:true,ownerUid:uid,weekId,accountRevision:next.revision,rows});
+    // A completion without a claim or a claim during the freeze never changes XP.
+    if(last&&!equal(oldKeys,nextKeys))tx.set(path+'/scores/'+id,{weekId,weekStart:Timestamp.fromMillis(start),
+      publicId:id,displayName:next.profile.displayName,claimedKeys:nextKeys,lastClaimKey:last.claimKey,
+      completedTasks:nextKeys.length,weeklyXp:nextKeys.length*20,updatedAt:Timestamp.fromMillis(last.claimedMs)});
+  };
+}
+
 // 04/06 trusted synthetic candidate; no callable or client award authority.
 // Completion evidence must already exist in the SAME protected account snapshot.
 async function claimDailyTaskCandidate({store,uid,taskId=null,nowMs}){
@@ -1329,7 +1391,7 @@ async function claimDailyTaskCandidate({store,uid,taskId=null,nowMs}){
     }
     requireThat(saved===null&&(taskId===null?login===null:row.claimedMs===null),'daily-task-partial-claim');
     const nextState=core.applyEvent(state,receipt,'lab-uid');
-    let next=old;
+    let next=old,writeLeague=()=>{};
     if(taskId!==null){
       const tasks=old.tasks.map(r=>r.claimKey===row.claimKey?{...r,claimedMs:nowMs}:r);
       const league=old.league.map(r=>({...r,claimedKeys:[...r.claimedKeys]}));
@@ -1344,6 +1406,7 @@ async function claimDailyTaskCandidate({store,uid,taskId=null,nowMs}){
       next=parseAccount({...old,revision:old.revision+1,tasks,league},uid);
       preserveAccount(old,next);
       requireThat(await tx.get(base+'/accountHistory/'+next.revision)===null,'daily-task-history-conflict');
+      writeLeague=await stageTaskLeaguePublication(tx,uid,old,next,nowMs);
     }
     tx.set(base+'/receipts/'+eventKey,receipt);
     tx.set(base+'/events/'+eventKey,{format:1,accountKey:uid,eventKey,receipt,receiptId:eventKey,
@@ -1353,6 +1416,7 @@ async function claimDailyTaskCandidate({store,uid,taskId=null,nowMs}){
     else{
       tx.set(base+'/accountSources/current',next);tx.set(base+'/account/current',next);
       tx.set(base+'/accountHistory/'+next.revision,next);
+      writeLeague();
     }
     return {replayed:false,state:nextState,view:next};
   });
@@ -1393,8 +1457,9 @@ async function completeDailyTaskCandidate({store,uid,taskId,nowMs}){
     const next=parseAccount({...old,revision:old.revision+1,tasks:[...old.tasks,
       {claimKey,dayId,taskId,completedMs:nowMs,claimedMs:null}]},uid);
     const write=await taskAccountNext(tx,base,old,next);
-    // No wallet write or reward for a completion signal.
-    write();return {replayed:false,state,view:next};
+    const writeLeague=await stageTaskLeaguePublication(tx,uid,old,next,nowMs);
+    // No wallet write or reward for a completion signal. Refresh only the proof revision.
+    write();writeLeague();return {replayed:false,state,view:next};
   });
 }
 function quizCatalog(catalog){

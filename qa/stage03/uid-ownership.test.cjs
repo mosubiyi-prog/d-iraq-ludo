@@ -1495,6 +1495,13 @@ test('04/06 concurrent task claims from two sessions credit points and XP once, 
   assert.equal(current.balances.coins,before.balances.coins+20);
   assert.equal(current.balances.earnedDiamonds,before.balances.earnedDiamonds);
   assert.equal(a.league[0].weeklyXp,40);assert.equal(a.league[0].completedTasks,2);
+  const ranking='deda_weekly_direct_weeks/'+a.league[0].weekId;
+  const proof=(await getDocFromServer(doc(client(),ranking))).data();
+  const score=(await getDocFromServer(doc(client(),ranking+'/scores/'+original))).data();
+  assert.equal(proof.accountRevision,a.revision);assert.equal(proof.rows.length,1);
+  assert.equal(score.weeklyXp,40);assert.equal(score.completedTasks,2);
+  assert.deepEqual(score.claimedKeys,a.league[0].claimedKeys);
+  await assertFails(setDoc(doc(client(),ranking+'/scores/'+original),{...score,weeklyXp:400}));
   assert.equal((await db.collection(base+'/events').get()).size,2);
   const one=await getDocFromServer(doc(client(),acctView)),two=await getDocFromServer(doc(client(),acctView));
   assert.deepEqual(one.data(),two.data());
@@ -1536,8 +1543,34 @@ test('04/06 frozen league still keeps task points and XP, without increasing fro
   const before=(await db.doc(base).get()).data();
   const result=await claimDailyTaskCandidate({store,uid,taskId:'open_map',nowMs:at});
   assert.deepEqual(result.view.league,[]);
+  const ranking='deda_weekly_direct_weeks/2026-11-21';
+  assert.equal((await db.doc(ranking+'/scores/'+original).get()).exists,false);
+  assert.equal((await db.doc(ranking).get()).data().accountRevision,result.view.revision);
   assert.equal(result.state.balances.points,before.balances.points+5);
   assert.equal(result.state.balances.xp,before.balances.xp+20);
+});
+test('01 score corruption aborts the whole award; existing synthetic peer is retained',async()=>{
+  const at=await dailyFixture(),ranking='deda_weekly_direct_weeks/2026-11-21';
+  const call=taskId=>claimDailyTaskCandidate({store,uid,taskId,nowMs:at});
+  await call('open_map');
+  const proof=(await db.doc(ranking).get()).data(),score=(await db.doc(ranking+'/scores/'+original).get()).data();
+  const peerKey='2026-11-26|long_trip',peerMs=at-86400000;
+  const peer={publicId:peerId,ownerUid:other,activeId:peerId,displayName:'Synthetic peer',claimedKeys:[peerKey],reachedMs:peerMs};
+  await db.doc(ranking).set({...proof,rows:[...proof.rows,peer]});
+  const peerScore={...score,publicId:peerId,displayName:peer.displayName,claimedKeys:[peerKey],lastClaimKey:peerKey,updatedAt:Timestamp.fromMillis(peerMs)};
+  await db.doc(ranking+'/scores/'+peerId).set(peerScore);
+  await db.doc(ranking+'/scores/'+original).set({...score,weeklyXp:999});
+  const before=(await db.doc(base).get()).data(),accountBefore=(await db.doc(acctView).get()).data();
+  await assert.rejects(call('open_saved_place'),{code:'task-league-score-conflict'});
+  assert.deepEqual((await db.doc(base).get()).data(),before);
+  assert.deepEqual((await db.doc(acctView).get()).data(),accountBefore);
+  assert.equal((await db.collection(base+'/events').get()).size,1);
+  await db.doc(ranking+'/scores/'+original).set(score);
+  await call('open_saved_place');
+  assert.deepEqual((await db.doc(ranking+'/scores/'+peerId).get()).data(),peerScore);
+  const after=(await db.doc(ranking).get()).data();
+  assert.deepEqual(after.rows.find(row=>row.publicId===peerId),peer);
+  assert.equal((await db.doc(ranking+'/scores/'+original).get()).data().weeklyXp,40);
 });
 test('04/06 all eight original tasks share one ledger and a new day retains past receipts',async()=>{
   const at=await dailyFixture(),a=(await db.doc(acctView).get()).data();
@@ -1664,6 +1697,17 @@ test('04/06 original 100-question catalog locks five topics, persists wrong answ
   const complete=await submitCommand(a,'complete','traffic_skills');await processCommand(complete.id);
   const claim=await submitCommand(a,'claim','traffic_skills');await processCommand(claim.id);
   assert.equal((await db.doc(base).get()).data().balances.points,before.balances.points+30);
+  const {ORIGIN,WEEK_MS}=require('./deda_weekly_direct_prize_plan.js');
+  const t=Date.now(),start=ORIGIN+Math.floor((t-ORIGIN)/WEEK_MS)*WEEK_MS;
+  const week=new Date(start+3*3600000).toISOString().slice(0,10);
+  const ranking='deda_weekly_direct_weeks/'+week;
+  const current=(await db.doc(acctView).get()).data();
+  const score=(await db.doc(ranking+'/scores/'+original).get()).data();
+  if(t<start+WEEK_MS-6*3600000){
+    assert.equal(score.weeklyXp,20);assert.equal(score.completedTasks,1);
+    assert.deepEqual(score.claimedKeys,[locked.dayId+'|traffic_skills']);
+  }else assert.equal(score,undefined);
+  assert.equal((await db.doc(ranking).get()).data().accountRevision,current.revision);
   await assertFails(setDoc(doc(b,base+'/dailyQuiz/'+locked.dayId),{...q,answers:{}}));
   await assertFails(setDoc(doc(b,base+'/taskCommands/'+open.id),{}));
 });

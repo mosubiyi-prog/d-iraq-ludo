@@ -60,6 +60,12 @@ class DedaTrustedProgressTransactionStore{
       try{
         return await this.db.runTransaction(async transaction=>action({
           get:async path=>{const snap=await transaction.get(this.db.doc(path));return snap.exists?snap.data():null;},
+          // Bounded read of the existing synthetic ranking, in the same transaction.
+          list:async (path,limit)=>{
+            if(!Number.isSafeInteger(limit)||limit<1||limit>3)fail('invalid-transaction-list-limit');
+            const snap=await transaction.get(this.db.collection(path).limit(limit));
+            return snap.docs.map(doc=>({id:doc.id,data:doc.data()}));
+          },
           set:(path,data)=>transaction.set(this.db.doc(path),data),
         }));
       }catch(error){
