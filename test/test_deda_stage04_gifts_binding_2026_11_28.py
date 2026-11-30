@@ -77,8 +77,44 @@ class GiftBindingTest(unittest.TestCase):
         service = gifts.patch_identifier_service(before)
         pairs(tokens(service))
         self.assertEqual(service.count('transaction.set(receipt, {'), 1)
-        self.assertIn('readGiftInventoryInTransaction(', service)
-        self.assertIn('identifier-gift-projection-unconfirmed', service)
+        # The original recipient button now delegates to one guarded atomic
+        # receipt/inventory transaction, rather than a separate projection.
+        receive = service.split('static Future<void> receive(DedaStage74IdGift gift)', 1)[1].split(
+            'static Future<Set<String>> receivedNames', 1)[0]
+        route = '''    if (DedaStage03LabStorage.giftsLabMode) {
+      await DedaStage03LabStorage.receiveIdentifierGiftCandidate(
+          gift.originalId,gift.identifier,gift.group,gift.baseColor);
+      return;
+    }'''
+        self.assertEqual(receive.count(route), 1)
+        self.assertLess(receive.index(route), receive.index('_verifiedOwner(gift.originalId)'))
+        self.assertLess(receive.index(route), receive.index('transaction.set(receipt, {'))
+        storage = (ROOT/'lib/deda_stage03_lab_uid_storage_2026_11_25.dart').read_text()
+        atomic = storage.split('static Future<void> receiveIdentifierGiftCandidate(', 1)[1].split(
+            'static Future<int> readAdminGiftWallet()', 1)[0]
+        self.assertIn("if(!identifierGiftLabReady)throw StateError('identifier-gift-claim-held');", atomic)
+        self.assertIn('await openGiftsInbox(original)', atomic)
+        self.assertEqual(atomic.count('db.runTransaction<void>('), 1)
+        self.assertIn('readGiftInventoryInTransaction(tx,db,opening)', atomic)
+        self.assertIn('p.verifiedIdentifierGifts[id]', atomic)
+        self.assertIn("g['recipientOriginalId']!=original", atomic)
+        self.assertIn("g['baseColor']!=color", atomic)
+        self.assertIn('if(r.exists)', atomic)
+        self.assertIn('identifier-gift-receipt-conflict', atomic)
+        self.assertIn('identifier-gift-receipt-missing', atomic)
+        self.assertEqual(atomic.count('tx.set(receipt,'), 1)
+        self.assertEqual(atomic.count('_writeIdentifierGiftInventory(tx,db,p,'), 1)
+        self.assertLess(atomic.index('opening.requireCurrent();'), atomic.index('tx.set(receipt,'))
+        self.assertLess(atomic.index('tx.set(receipt,'), atomic.index('_writeIdentifierGiftInventory(tx,db,p,'))
+        self.assertIn('fresh.acceptedGiftIds.contains(id)', atomic)
+        self.assertIn('identifier-gift-receipt-readback', atomic)
+        writer = storage.split('static void _writeIdentifierGiftInventory(', 1)[1].split(
+            'static Future<void> issueIdentifierGiftCandidate(', 1)[0]
+        self.assertIn("root.collection('inventory').doc('current')", writer)
+        self.assertIn("root.collection('inventorySources').doc('current')", writer)
+        self.assertIn("root.collection('inventoryHistory').doc('$rev')", writer)
+        self.assertIn("...p._source.inventory", writer)
+        self.assertIn("p.inventoryRevision+1", writer)
         self.assertIn('acceptedGiftIds.contains(identifier)', service)
         self.assertNotIn('DedaPreferences.phone', service)
         with self.assertRaises(ValueError):
