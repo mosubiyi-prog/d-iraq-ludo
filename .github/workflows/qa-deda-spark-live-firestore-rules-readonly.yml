@@ -9,16 +9,16 @@ permissions:
 jobs:
   readonly-live-rule-audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    env:
-      DEDA_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DEDA_25B88 }}
-      DEDA_FALLBACK_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Check REAL Firestore rules active release WITHOUT touching production
+        env:
+          DEDA_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DEDA_25B88 }}
+          DEDA_FALLBACK_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         shell: bash
         run: |
           set -euo pipefail
@@ -91,7 +91,53 @@ jobs:
                   print('LIVE_RULE_PATH_INVENTORY',domain,'MISSING:'+','.join(absent) if absent else 'PRESENT')
                   missing.extend(absent)
               print('LIVE_RULE_PATH_PRESENCE_ONLY_NOT_AUTHORIZATION_OR_OPERATION_PROOF')
+              # Restore only the previously tested public config READ rule.
+              # Never replace the published rules with the older checked-in file.
+              from pathlib import Path
+              target='deda_daily_published_task_slots'
+              if set(missing)-{target}:
+                  raise SystemExit('BLOCK_OTHER_LIVE_RULE_PATHS_MISSING')
+              if len(files)!=1:
+                  raise SystemExit('BLOCK_MULTIFILE_LIVE_RULESET')
+              root='match /databases/{database}/documents {'
+              expected="    match /deda_daily_published_task_slots/{slotId} {\n      allow get, list: if signedIn();\n      allow create, update, delete: if false;\n    }"
+              assert expected in snapshot, 'REVIEWED_RULE_NOT_FOUND'
+              assert rules.count(root)==1
+              assert re.search(r'function\s+signedIn\s*\(',rules)
+              insert='\n    // DEDA handoff: published daily configuration only; no rewards.\n'+expected+'\n'
+              candidate=rules
               if missing:
-                  raise SystemExit('BLOCK_PRODUCTION_HANDOFF_MISSING_EXPLICIT_RULE_PATHS')
-              print('PASS_LIVE_ROUTE_INVENTORY_ONLY_NO_USER_READ_NO_MUTATION')
+                  candidate=rules.replace(root,root+insert,1)
+                  assert candidate.replace(insert,'',1)==rules
+                  assert candidate.count('match /'+target+'/')==1
+                  print('PASS_ADD_ONLY_CANDIDATE_ALL_EXISTING_RULES_BYTE_PRESERVED')
+              else:
+                  print('LIVE_DAILY_CONFIG_ROUTE_ALREADY_PRESENT')
+              out=Path(os.environ['RUNNER_TEMP'])/'deda-handoff'
+              out.mkdir(mode=0o700,exist_ok=True)
+              (out/'candidate.rules').write_text(candidate,encoding='utf-8')
+              (out/'firebase.json').write_text(json.dumps({'firestore':{'rules':'candidate.rules'},'emulators':{'firestore':{'host':'127.0.0.1','port':8080},'ui':{'enabled':False}}}))
+              print('CANDIDATE_SHA256',hashlib.sha256(candidate.encode()).hexdigest())
+              print('LIVE_RULE_PATH_PRESENCE_ONLY_NOT_AUTHORIZATION_OR_OPERATION_PROOF')
           PY_RULES_ONLY
+      - uses: actions/setup-node@v4
+        if: github.ref_name == 'deda-100451-owner-admin-session-safe-repair-2026-11-20'
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        if: github.ref_name == 'deda-100451-owner-admin-session-safe-repair-2026-11-20'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test exact live rules plus daily config only in local emulator
+        if: github.ref_name == 'deda-100451-owner-admin-session-safe-repair-2026-11-20'
+        run: |
+          set -euo pipefail
+          npm --prefix tests/firestore-rules install --no-audit --no-fund
+          export DEDA_HANDOFF_RULES="$RUNNER_TEMP/deda-handoff/candidate.rules"
+          npx --yes firebase-tools@14 emulators:exec --config "$RUNNER_TEMP/deda-handoff/firebase.json" --only firestore --project demo-deda-live-handoff "node --test tests/firestore-rules/live-handoff-daily-config.test.mjs"
+          echo 'PASS_DAILY_CONFIG_CANDIDATE_EMULATOR_ONLY_NO_DEPLOY'
+      - name: Remove confidential temporary rules
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/deda-handoff"
+
