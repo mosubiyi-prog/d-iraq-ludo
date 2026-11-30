@@ -321,15 +321,19 @@ async function syncStoreFrameReceipts({store,uid}){
     const evidence=await walletEvidence(tx,uid);
     const original=evidence.originalId,base='deda_lab_uid_authority/'+uid;
     const source=base+'/inventorySources/current',view=base+'/inventory/current';
-    const old=parse(await tx.get(view),uid);
-    requireThat(equal(parse(await tx.get(source),uid),old)&&
-      equal(await tx.get(base+'/inventoryHistory/'+old.revision),old),
+    // Hadaya appends the changed gift at the end for its atomic proof.
+    // Validate the full schema, but compare all three persisted copies
+    // in their original order and preserve unrelated gift lists verbatim.
+    const raw=await tx.get(view),old=parse(raw,uid);
+    requireThat(equal(await tx.get(source),raw)&&
+      equal(await tx.get(base+'/inventoryHistory/'+old.revision),raw),
       'store-inventory-history-conflict');
     const verified=await storeVerifiedFrames(tx,uid,original);
     // A projection with a prior paid item may never silently drop it.
-    const next=parse({...old,revision:old.revision+1,frames:verified},uid);
-    preserve(old,next);
-    if(equal(next.frames,old.frames))return {replayed:true,view:old};
+    const checked=parse({...raw,revision:old.revision+1,frames:verified},uid);
+    preserve(old,checked);
+    if(equal(checked.frames,old.frames))return {replayed:true,view:raw};
+    const next={...raw,revision:checked.revision,frames:checked.frames};
     const history=base+'/inventoryHistory/'+next.revision;
     requireThat(await tx.get(history)===null,'store-inventory-history-conflict');
     tx.set(source,next);tx.set(view,next);tx.set(history,next);
@@ -350,9 +354,13 @@ async function purchaseStoreFrameCandidate({store,uid,frameId}){
     const base='deda_lab_uid_authority/'+uid, source=base+'/inventorySources/current',
       view=base+'/inventory/current',wallet=base+'/wallet/current';
     const state=parseState(await tx.get(base),uid,'lab-uid');
-    const old=parse(await tx.get(view),uid);
-    requireThat(equal(parse(await tx.get(source),uid),old)&&
-      equal(await tx.get(base+'/inventoryHistory/'+old.revision),old),'store-inventory-history-conflict');
+    // Hadaya appends the changed gift at the end for its atomic proof.
+    // Validate the full schema, but compare all three persisted copies
+    // in their original order and preserve unrelated gift lists verbatim.
+    const raw=await tx.get(view),old=parse(raw,uid);
+    requireThat(equal(await tx.get(source),raw)&&
+      equal(await tx.get(base+'/inventoryHistory/'+old.revision),raw),
+      'store-inventory-history-conflict');
     const verified=await storeVerifiedFrames(tx,uid,original);
     // Never charge against an unsynchronized or regressed ownership source.
     requireThat(equal(verified,old.frames),'store-inventory-readback-required');
@@ -386,7 +394,7 @@ async function purchaseStoreFrameCandidate({store,uid,frameId}){
             core.sameEvent(core.parseReceipt(event.receipt,uid,'lab-uid'),r),'store-purchase-audit-conflict');
         }else requireThat(audit.eventKey===null,'store-purchase-audit-conflict');
       }
-      return {replayed:true,view:old,state};
+      return {replayed:true,view:raw,state};
     }
     requireThat(audit===null&&!native.ownedFrames.includes(frameId),'store-purchase-proof-conflict');
     const walletOld=await tx.get(wallet);
@@ -414,8 +422,9 @@ async function purchaseStoreFrameCandidate({store,uid,frameId}){
     }
     const row={frameId,receipt:{uid,frameId,kind:'lab_frame',cost:1000,createdMs},
       ownership:{uid,frameId,receiptId:uid+'_'+frameId,createdMs}};
-    const next=parse({...old,revision:old.revision+1,frames:[...old.frames,row]},uid);
-    preserve(old,next);
+    const checked=parse({...raw,revision:old.revision+1,frames:[...old.frames,row]},uid);
+    preserve(old,checked);
+    const next={...raw,revision:checked.revision,frames:checked.frames};
     const history=base+'/inventoryHistory/'+next.revision;
     requireThat(await tx.get(history)===null,'store-inventory-history-conflict');
     // All checks/read operations precede the first write.

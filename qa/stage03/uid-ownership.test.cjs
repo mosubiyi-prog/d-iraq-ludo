@@ -2004,6 +2004,14 @@ test('04 inter-section purchase after actual weekly gift receipt refreshes the e
     await assertSucceeds(setDoc(doc(second,walletPath),fresh));
     assert.deepEqual((await db.doc(base).get()).data(),moneyBefore);
     assert.deepEqual(await read(),received);
+    // Preserve exact stored ordering, not just the sorted parser projection.
+    assert.equal(received.diamondGifts.at(-1).giftId,gift.giftId);
+    assert.deepEqual((await db.doc(source).get()).data(),received);
+    const hp=base+'/inventoryHistory/'+received.revision;
+    assert.deepEqual((await db.doc(hp).get()).data(),received);
+    await db.doc(hp).set({...received,diamondGifts:[...received.diamondGifts].reverse()});
+    await assert.rejects(prepareStoreFrameCandidate({store,uid,frameId:'FRAME_05'}),{code:'store-inventory-history-conflict'});
+    await db.doc(hp).set(received);
     const plan=await prepareStoreFrameCandidate({store,uid,frameId:'FRAME_05'}),rows=plan.rows;
     const buy=(actor,entries)=>{const batch=writeBatch(actor);for(const row of entries)batch.set(doc(actor,row.p),storeExactClientValue(row.after));return batch.commit();};
     for(const entry of rows)await assertFails(buy(a,rows.filter(r=>r.p!==entry.p)));
