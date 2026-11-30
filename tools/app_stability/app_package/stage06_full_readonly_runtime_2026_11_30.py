@@ -12,5 +12,28 @@ def start():
 if __name__ == '__main__':
     runtime.start = start
     runtime.run()
+    # Independent final exercise of the original home entry using the
+    # exact same already verified synthetic identity. No new user.
+    import os
+    password=os.environ.pop('LAB_HOME_PASSWORD','')
+    if len(password)<16: raise RuntimeError('dedicated lab secret required')
+    runtime.adb('install','-r',os.environ['STAGE02_APK'])
+    try:
+        runtime.adb('shell','pm','clear',runtime.PACKAGE)
+        start()
+        runtime.wait_node('SIGNED_OUT_NO_ADMISSION')
+        runtime.credential(password)
+        runtime.tap('LOGIN_EXISTING')
+        runtime.wait_node('UID_MATCHED_SERVER_UNVERIFIED')
+        runtime.tap('VERIFY_SERVER')
+        runtime.wait_node('UID_SERVER_VERIFIED')
+        runtime.tap('OPEN_DEDA')
+        runtime.wait_node('DEDA_QA_ORIGINAL_HOME_ADMITTED',timeout=90)
+        # Existing home labels, not a diagnostic page.
+        runtime.wait_node('حسابي',timeout=90)
+        runtime.wait_node('هداياي',timeout=90)
+        print('PASS_ORIGINAL_HOME_RENDERED_AFTER_VERIFIED_UID')
+    finally:
+        runtime.adb('uninstall',runtime.PACKAGE)
     print('PASS_FULL_PACKAGE_READONLY_ACCOUNT_WALLET_FRIENDS_LEAGUE_RESTART_RECONNECT')
-    print('ORIGINAL_HOME_AND_MUTATION_AUTHORITY_STILL_HELD_NO_DELIVERY')
+    print('MUTATION_AUTHORITY_AND_ALL_SECTION_OPERATIONS_NOT_PROVEN_NO_DELIVERY')

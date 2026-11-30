@@ -170,9 +170,163 @@ def promote_full_readonly(root, config):
     print('PASS_FULL_ASSEMBLY_LAB_READONLY_NETWORK_CANDIDATE_ORIGINAL_ENTRY_HELD')
 
 
+def bind_original_home(root):
+    """Bind existing renderer only after the exact live read proof.
+    No original startup, invented phone, persisted login, or mutation grants.
+    """
+    root=Path(root).resolve()
+    lib=root/'lib'
+    main=lib/'main.dart'
+    entry=lib/ENTRY
+    def once(s,a,b):
+        gate.require(s.count(a)==1,'FULL_HOME_ANCHOR_REQUIRED')
+        return s.replace(a,b,1)
+    s=main.read_text()
+    s=once(s,'  const DedaApp({super.key});',
+           '  const DedaApp({super.key, this.labHome});\n  final Widget? labHome;')
+    # Preserve original MaterialApp, locale, theme and routes.
+    s=once(s,'          home: _dedaStage2PendingGoogleUid != null',
+           '          home: labHome ?? (_dedaStage2PendingGoogleUid != null')
+    s=once(s,'              : const LoginPage(),','              : const LoginPage()),')
+    # Home's original automatic phone-based registration must never run
+    # with the test principal. Keep its public renderer and private map routes.
+    s=once(s,'  Future<void> _initializeShareIdentity() async {',
+           '  Future<void> _initializeShareIdentity() async {\n'
+           '    if (DedaStage03LabStorage.enabled) return;')
+    # Bind UI lifetime to the existing verified SDK snapshot, not a phone
+    # or a new persistent login. The original login path remains held.
+    s=once(s,'class DedaApp extends StatelessWidget {', '''
+void dedaOpenVerifiedLabHome(DedaAuthSnapshot verified, String displayName) {
+  DedaAuthRuntime.checkSnapshot(verified);
+  if (!DedaStage03LabStorage.enabled ||
+      DedaStage02LabSingleUid.inspect(
+          expectedUid: DedaStage02LabSingleUid.approvedUid) !=
+          DedaStage02LabSingleUid.approvedUid ||
+      displayName.trim().isEmpty) {
+    throw StateError('lab-home-admission-rejected');
+  }
+  BuiltInMapCachingProvider.getOrCreateInstance(maxCacheSize: 128 * 1024 * 1024);
+  DedaPreferences.suspendLegacyLiveSessionForGoogle();
+  DedaPreferences.userName = displayName;
+  DedaPreferences.accountType = DedaAccountType.user;
+  DedaPreferences.isLoggedIn = true;
+  runApp(_DedaVerifiedLabRoot(verified: verified, displayName: displayName));
+}
+
+class _DedaVerifiedLabRoot extends StatefulWidget {
+  const _DedaVerifiedLabRoot({required this.verified, required this.displayName});
+  final DedaAuthSnapshot verified;
+  final String displayName;
+  @override
+  State<_DedaVerifiedLabRoot> createState() => _DedaVerifiedLabRootState();
+}
+
+class _DedaVerifiedLabRootState extends State<_DedaVerifiedLabRoot>
+    with WidgetsBindingObserver {
+  StreamSubscription<User?>? _auth;
+  bool _revoked = false;
+  bool _checking = false;
+  bool _current() {
+    try {
+      DedaAuthRuntime.checkSnapshot(widget.verified);
+      return !_revoked && DedaPreferences.isLoggedIn &&
+          DedaPreferences.phone.isEmpty &&
+          DedaStage02LabSingleUid.inspect(
+              expectedUid: DedaStage02LabSingleUid.approvedUid) ==
+              DedaStage02LabSingleUid.approvedUid;
+    } catch (_) { return false; }
+  }
+  void _revoke() {
+    if (_revoked) return;
+    DedaPreferences.suspendLegacyLiveSessionForGoogle();
+    if (mounted) setState(() { _revoked = true; _checking = false; });
+  }
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _auth = FirebaseAuth.instance.authStateChanges().listen((_) {
+      if (!_current()) _revoke();
+    }, onError: (Object _) => _revoke());
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_revoked && !_checking) {
+      if (!_current()) { _revoke(); return; }
+      setState(() => _checking = true);
+      unawaited(_verifyAgain());
+    }
+  }
+  Future<void> _verifyAgain() async {
+    try {
+      final fresh = await DedaStage02LabSingleUid.verifyServer(
+          expectedUid: DedaStage02LabSingleUid.approvedUid);
+      DedaAuthRuntime.checkSnapshot(fresh);
+      if (!_current()) { _revoke(); return; }
+      if (mounted) setState(() => _checking = false);
+    } catch (_) { _revoke(); }
+  }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _auth?.cancel();
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (!_current() || _checking) {
+      return const MaterialApp(home: Scaffold(body: Center(
+        child: Text('DEDA_QA_SESSION_HELD_REOPEN_APP'))));
+    }
+    return DedaApp(labHome: Semantics(label: 'DEDA_QA_ORIGINAL_HOME_ADMITTED',
+        container: true, child: HomePage(userName: widget.displayName)));
+  }
+}
+
+class DedaApp extends StatelessWidget {''')
+    # The original phone login page must never become a secondary entry
+    # into Auth while the lab build is active.
+    a=s.index('class _LoginPageState ')
+    z=s.index('\nclass ',a+len('class _LoginPageState '))
+    region=s[a:z]
+    region=once(region,'  Widget build(BuildContext context) {',
+      '  Widget build(BuildContext context) {\n'
+      '    if (DedaStage03LabStorage.enabled) return const Scaffold(body: Center(\n'
+      "      child: Text('DEDA_QA_SESSION_HELD_REOPEN_APP')));\n")
+    s=s[:a]+region+s[z:]
+    if "import 'deda_stage02_lab_single_uid_2026_11_25.dart';" not in s:
+        s="import 'deda_stage02_lab_single_uid_2026_11_25.dart';\n"+s
+    e=entry.read_text()
+    e=once(e,"import 'deda_auth_session_runtime.dart';",
+       "import 'deda_auth_session_runtime.dart';\nimport 'main.dart' show dedaOpenVerifiedLabHome;")
+    e=once(e,"  bool _busy = false;",
+           "  bool _busy = false;\n  DedaAuthSnapshot? _homeProof;\n  String? _homeName;")
+    e=once(e,"      profile.requireCurrent();",
+           "      profile.requireCurrent();\n      _homeProof = snapshot;\n      _homeName = p.displayName;")
+    e=once(e,"        Text(_status),",
+      """        Text(_status),
+        if (_status == 'UID_SERVER_VERIFIED' && _homeProof != null &&
+            _homeName != null)
+          ElevatedButton(onPressed: _busy ? null : () {
+            try { dedaOpenVerifiedLabHome(_homeProof!, _homeName!); }
+            catch (_) { if (mounted) setState(() => _status = 'HOME_ADMISSION_REJECTED'); }
+          }, child: const Text('OPEN_DEDA')),""")
+    e=once(e,"    setState(() { _busy = true; _status = 'CHECKING'; });\n    try {\n      final snapshot",
+      "    _homeProof = null; _homeName = null;\n    setState(() { _busy = true; _status = 'CHECKING'; });\n    try {\n      final snapshot")
+    main.write_text(s)
+    entry.write_text(e)
+    print('PASS_ORIGINAL_HOME_BOUND_TO_VERIFIED_LAB_SNAPSHOT_NO_PHONE_LOGIN')
+
+
 if __name__ == '__main__':
     try:
-        prepare(sys.argv[1],sys.argv[2],json.loads(os.environ['LAB_CONFIG']))
+        cfg=json.loads(os.environ['LAB_CONFIG'])
+        if sys.argv[2] in ('full-readonly','full-home'):
+            promote_full_readonly(sys.argv[1],cfg)
+            if sys.argv[2]=='full-home':
+                bind_original_home(sys.argv[1])
+        else:
+            prepare(sys.argv[1],sys.argv[2],cfg)
     except Exception as exc:
         print('BLOCK_STAGE02_ENTRY_BIND',type(exc).__name__)
         raise SystemExit(1) from None
