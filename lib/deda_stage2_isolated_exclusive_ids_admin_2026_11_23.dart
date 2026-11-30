@@ -89,7 +89,7 @@ class _DedaStage2IsolatedExclusiveIdsAdminPageState
     });
     try {
       if (!dedaIsolatedAdminIdentityEnabled ||
-          !DedaExclusiveAdminBridge.serverReadFlag) {
+          (!widget.admin.canOpenScopedExclusiveLab && !DedaExclusiveAdminBridge.serverReadFlag)) {
         throw StateError('exclusive100-read-server-not-deployed');
       }
       final result=await widget.admin.readScopedExclusive100(
@@ -144,8 +144,8 @@ class _DedaStage2IsolatedExclusiveIdsAdminPageState
   }
   Future<void> _act(DedaExclusiveAdminId item,{required bool gift}) async {
     if (_busy || _loading || !item.available || _catalog == null ||
-        !DedaExclusiveAdminBridge.serverReadFlag ||
-        !DedaExclusiveAdminBridge.serverActionsFlag ||
+        (widget.admin.canOpenScopedExclusiveLab ? !gift :
+          (!DedaExclusiveAdminBridge.serverReadFlag || !DedaExclusiveAdminBridge.serverActionsFlag)) ||
         widget.admin.scopedExclusiveAdminUid != _adminUid ||
         widget.admin.scopedExclusivePublicUid != _publicUid) { return; }
     final id=item.identifier;
@@ -240,6 +240,7 @@ class _DedaStage2IsolatedExclusiveIdsAdminPageState
     final allowed=!_busy && !_loading &&
         DedaExclusiveAdminBridge.serverReadFlag &&
         DedaExclusiveAdminBridge.serverActionsFlag;
+    final giftAllowed=allowed || (!_busy && !_loading && widget.admin.canOpenScopedExclusiveLab);
     final seq=item.sequence.toString().padLeft(3,'0');
     final recipient=item.ownerOriginalId ?? '';
     final chosen=colorName(color);
@@ -286,7 +287,7 @@ class _DedaStage2IsolatedExclusiveIdsAdminPageState
                 icon:const Icon(Icons.person_outline),
                 label:Text(t('استخدام لنفسي','Self use'))),
               FilledButton.icon(
-                onPressed:allowed?()=>_act(item,gift:true):null,
+                onPressed:giftAllowed?()=>_act(item,gift:true):null,
                 icon:const Icon(Icons.card_giftcard),
                 label:Text(t('منح هدية','Gift ID'))),
             ]),

@@ -1894,3 +1894,64 @@ test('03 existing catalog grant -> Hadaya pending -> receipt -> active profile, 
   assert.deepEqual((await db.doc(base).get()).data(),before);
   assert.deepEqual((await read()).frames,inv.frames);
 });
+
+test('03 existing native grant, receipt and profile-selection transactions obey combined lab rules',async()=>{
+  await seedFriendActionFixture();
+  const inv=fixture();inv.idGifts=[];await seed(inv);await apply();
+  const phone='9647700000000',adminPath='admins/'+uid,gatewayPath='admin_entry_access/'+phone;
+  await db.doc(adminPath).set({uid,email:'deda-qa-test@example.com',accountKey:phone,
+    displayName:'Synthetic manager',active:true,status:'active',role:'general_manager'});
+  const gateway={adminUid:uid,accountKey:phone,active:true,status:'active',allowedRole:'general_manager',
+    accessType:'general_manager_gateway'};
+  await db.doc(gatewayPath).set(gateway);
+  const cp='deda_stage71_admin_catalog/'+identifier,gp='deda_stage71_granted_registry/'+identifier,
+    rp='deda_stage74_id_gift_receipts/'+identifier;
+  const cat={identifier,group:'001',sequence:1,baseColor:'gold',status:'available'};
+  await db.doc(cp).set(cat);
+  const a=client(),second=client();
+  assert.equal((await getDocs(query(collection(a,'deda_stage71_admin_catalog'),where('group','==','001'),limit(101)))).size,1);
+  await assertFails(getDocFromServer(doc(client('foreign'),cp)));
+  const now=new Date(),grant={identifier,recipientOriginalId:original,group:'001',baseColor:'royal',
+    kind:'gifted',grantedByUid:uid,grantedAt:now};
+  const old=await read(),row={identifier,grant:{uid,identifier,group:'001',baseColor:'royal',
+    kind:'gifted',grantedMs:now.getTime()},acceptance:null};
+  const pending={...old,revision:old.revision+1,idGifts:[row]};
+  const issue=(actor,omit=false)=>{
+    const batch=writeBatch(actor);
+    batch.update(doc(actor,cp),{status:'gifted',baseColor:'royal',recipientOriginalId:original,grantedAt:now});
+    batch.set(doc(actor,gp),grant);
+    if(!omit)for(const p of [view,source,base+'/inventoryHistory/'+pending.revision])batch.set(doc(actor,p),pending);
+    return batch.commit();
+  };
+  await assertFails(issue(a,true));await db.doc(gatewayPath).update({active:false});
+  await assertFails(issue(a));await db.doc(gatewayPath).set(gateway);
+  await assertSucceeds(issue(a));await assertFails(issue(second));
+  assert.equal((await getDocFromServer(doc(second,view))).data().idGifts[0].acceptance,null);
+  const acceptedAt=new Date(),received={...row,acceptance:{uid,identifier,group:'001',receivedMs:acceptedAt.getTime()}};
+  const next={...pending,revision:pending.revision+1,idGifts:[received]};
+  const receive=(actor,omit=false)=>{
+    const batch=writeBatch(actor);
+    batch.set(doc(actor,rp),{identifier,originalId:original,group:'001',receivedAt:acceptedAt});
+    if(!omit)for(const p of [view,source,base+'/inventoryHistory/'+next.revision])batch.set(doc(actor,p),next);
+    return batch.commit();
+  };
+  await assertFails(receive(second,true));await assertSucceeds(receive(second));await assertFails(receive(a));
+  const active='deda_stage71_active_identifier/'+original,pub='deda_public_active_aliases/'+original;
+  const aliasPath='deda_public_alias_routes/'+identifier;
+  await db.doc(active).set({originalId:original,activeId:original,updatedAt:Timestamp.fromMillis(ms)});
+  await db.doc(pub).set({originalId:original,activeId:original,baseColor:null,updatedAt:Timestamp.fromMillis(ms)});
+  const acct=(await db.doc(acctView).get()).data();
+  const use=(actor,color='royal',omit=false)=>{
+    const next={...acct,revision:acct.revision+1,profile:{...acct.profile,activeId:identifier,fixedColor:color}};
+    const batch=writeBatch(actor);
+    for(const p of [acctView,acctSource,base+'/accountHistory/'+next.revision])batch.set(doc(actor,p),next);
+    batch.set(doc(actor,active),{originalId:original,activeId:identifier,updatedAt:serverTimestamp()});
+    batch.set(doc(actor,pub),{originalId:original,activeId:identifier,baseColor:color,updatedAt:serverTimestamp()});
+    if(!omit)batch.set(doc(actor,aliasPath),{originalId:original,aliasId:identifier,baseColor:color,updatedAt:serverTimestamp()});
+    return batch.commit();
+  };
+  await assertFails(use(a,'gold'));await assertFails(use(a,'royal',true));
+  await assertSucceeds(use(a));assert.equal((await getDocFromServer(doc(second,acctView))).data().profile.activeId,identifier);
+  assert.deepEqual((await read()).frames,inv.frames);
+  assert.equal((await db.doc(pub).get()).data().baseColor,'royal');
+});

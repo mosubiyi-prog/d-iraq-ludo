@@ -1769,6 +1769,103 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       bool.fromEnvironment('DEDA_STAGE04_GIFTS_CLAIM_CANDIDATE');
   static const adminGiftWalletLabMode = DedaStage02LabSingleUid.adminLabMode;
 
+  // Original Stage71/74 contracts, enabled only with the existing lab gates.
+  static bool get identifierGiftLabReady => giftsLabMode &&
+      giftsClaimCandidateEnabled && actionsCandidateEnabled && _matches();
+
+  static void _writeIdentifierGiftInventory(Transaction tx,FirebaseFirestore db,
+      DedaStage04ProfileView p,Map<String,dynamic> row) {
+    final root=db.doc('deda_lab_uid_authority/${p.uid}');
+    final rev=p.inventoryRevision+1;
+    final next=<String,dynamic>{...p._source.inventory,'revision':rev,
+      'idGifts':[...p.identifierGiftRecords.where((r)=>
+        (r as Map)['identifier']!=row['identifier']),row]};
+    tx.update(root.collection('inventory').doc('current'),next);
+    tx.update(root.collection('inventorySources').doc('current'),next);
+    tx.set(root.collection('inventoryHistory').doc('$rev'),next);
+  }
+
+  static Future<void> issueIdentifierGiftCandidate(FirebaseFirestore db,
+      String id,String color,String recipient) async {
+    if (!identifierGiftLabReady || !adminGiftWalletLabMode ||
+        db.app.name!=DedaStage02LabSingleUid.adminAppName ||
+        !RegExp(r'^@DEDA-[A-Z0-9]{4,12}$').hasMatch(id) ||
+        !const {'gold','diamond','royal','pink'}.contains(color)) {
+      throw StateError('identifier-gift-issue-held');
+    }
+    final opening=await openGiftsInbox(recipient);
+    final catalog=db.collection('deda_stage71_admin_catalog').doc(id);
+    final registry=db.collection('deda_stage71_granted_registry').doc(id);
+    await db.runTransaction<void>((tx) async {
+      final p=await readGiftInventoryInTransaction(tx,db,opening);
+      final c=await tx.get(catalog),g=await tx.get(registry);
+      final row=c.data();
+      if (p.originalId!=recipient || id==recipient || row==null ||
+          row['identifier']!=id || row['group']!='001' || row['status']!='available' ||
+          g.exists || p.verifiedIdentifierGifts.containsKey(id)) {
+        throw StateError('identifier-gift-issue-conflict');
+      }
+      final now=Timestamp.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch);
+      final grant=<String,dynamic>{'identifier':id,'recipientOriginalId':recipient,
+        'group':'001','baseColor':color,'kind':'gifted','grantedByUid':p.uid,'grantedAt':now};
+      opening.requireCurrent();
+      tx.update(catalog,{'status':'gifted','baseColor':color,
+        'recipientOriginalId':recipient,'grantedAt':now});
+      tx.set(registry,grant);
+      _writeIdentifierGiftInventory(tx,db,p,{'identifier':id,'grant':{
+        'uid':p.uid,'identifier':id,'group':'001','baseColor':color,
+        'kind':'gifted','grantedMs':now.millisecondsSinceEpoch},'acceptance':null});
+    });
+    opening.requireCurrent();
+    final fresh=(await openGiftsInbox(recipient)).requireCurrent();
+    final grant=fresh.verifiedIdentifierGifts[id]?['grant'] as Map?;
+    if(grant==null || grant['baseColor']!=color) {
+      throw StateError('identifier-gift-issue-readback');
+    }
+  }
+
+  static Future<void> receiveIdentifierGiftCandidate(
+      String original,String id,String group,String color) async {
+    if(!identifierGiftLabReady)throw StateError('identifier-gift-claim-held');
+    final opening=await openGiftsInbox(original);
+    final db=FirebaseFirestore.instanceFor(app:Firebase.app());
+    final registry=db.collection('deda_stage71_granted_registry').doc(id);
+    final receipt=db.collection('deda_stage74_id_gift_receipts').doc(id);
+    await db.runTransaction<void>((tx) async {
+      final p=await readGiftInventoryInTransaction(tx,db,opening);
+      final proof=p.verifiedIdentifierGifts[id];
+      final grant=proof?['grant'] as Map?;
+      final g=(await tx.get(registry)).data(),r=await tx.get(receipt);
+      if (grant==null || g==null || grant['group']!=group ||
+          grant['baseColor']!=color || g['identifier']!=id ||
+          g['recipientOriginalId']!=original || g['group']!=group ||
+          g['baseColor']!=color || g['kind']!='gifted' ||
+          (g['grantedAt'] as Timestamp?)?.millisecondsSinceEpoch!=grant['grantedMs']) {
+        throw StateError('identifier-gift-receipt-proof');
+      }
+      if(r.exists) {
+        final a=proof?['acceptance'] as Map?,data=r.data();
+        if(a==null || data?['identifier']!=id || data?['originalId']!=original ||
+            data?['group']!=group ||
+            (data?['receivedAt'] as Timestamp?)?.millisecondsSinceEpoch!=a['receivedMs']) {
+          throw StateError('identifier-gift-receipt-conflict');
+        }
+        return;
+      }
+      if(proof?['acceptance']!=null)throw StateError('identifier-gift-receipt-missing');
+      final now=Timestamp.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch);
+      opening.requireCurrent();
+      tx.set(receipt,{'identifier':id,'originalId':original,'group':group,'receivedAt':now});
+      _writeIdentifierGiftInventory(tx,db,p,{'identifier':id,'grant':grant,
+        'acceptance':{'uid':p.uid,'identifier':id,'group':group,
+          'receivedMs':now.millisecondsSinceEpoch}});
+    });
+    opening.requireCurrent();
+    final fresh=(await openGiftsInbox(original)).requireCurrent();
+    if(!fresh.acceptedGiftIds.contains(id))throw StateError('identifier-gift-receipt-readback');
+  }
+
+
   /// Read the already provisioned administrative wallet for this UID.
   /// The candidate rules recheck the current role and its bound gateway.
   static Future<int> readAdminGiftWallet() async {

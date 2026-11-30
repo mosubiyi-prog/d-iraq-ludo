@@ -1271,15 +1271,15 @@ service cloud.firestore {
       // The admin gift transaction must update the projection and both mirrors.
       match /inventory/current {
         allow get: if owner(uid);
-        allow update: if owner(uid) && labAdminGiftInventory(uid,resource.data,request.resource.data);
+        allow update: if owner(uid) && (request.resource.data.diff(resource.data).affectedKeys().hasAny(['idGifts']) ? idLabInventory(resource.data,request.resource.data) : labAdminGiftInventory(uid,resource.data,request.resource.data));
         allow list, create, delete: if false;
       }
       match /inventorySources/current {
-        allow update: if owner(uid) && labAdminGiftInventoryMirror(uid,request.resource.data);
+        allow update: if owner(uid) && (labAdminGiftInventoryMirror(uid,request.resource.data) || idLabMirror(request.resource.data));
       }
       match /inventoryHistory/{revision} {
         allow create: if owner(uid) && revision == string(request.resource.data.revision) &&
-          labAdminGiftInventoryMirror(uid,request.resource.data);
+          (labAdminGiftInventoryMirror(uid,request.resource.data) || idLabMirror(request.resource.data));
       }
       // UNPUBLISHED candidate: same owner-only account snapshot.
       // No client can produce this snapshot, its sources or its history.
@@ -1851,6 +1851,195 @@ service cloud.firestore {
         get(p).data.targetPublicId == id && get(p).data.sourceType in ['admin','weekly_league'] &&
         get(p).data.status == 'pending' && getAfter(p).data.status == 'received' &&
         d.balance == (exists(w) ? get(w).data.balance : 0) + get(p).data.amount;
+    }
+
+
+    // 03: original Stage71/74 paths, unpublished single-UID lab only.
+    function idLabPath(c,id) {
+      return /databases/$(database)/documents/$(c)/$(id);
+    }
+    function idLabPrivate(c,id) {
+      return /databases/$(database)/documents/deda_lab_uid_authority/$(mapUid())/$(c)/$(id);
+    }
+    function idLabOwner() {
+      return mapOwner() &&
+        get(idLabPrivate('account','current')).data.profile.originalId == '@DEDA-QA1234';
+    }
+    function idLabKey(id) {
+      return id.matches('^@DEDA-[A-Z0-9]{4,12}$') && id != '@DEDA-QA1234';
+    }
+    function idLabPending(g) {
+      return {'identifier':g.identifier,'grant':{'uid':mapUid(),'identifier':g.identifier,
+        'group':g.group,'baseColor':g.baseColor,'kind':'gifted','grantedMs':g.grantedAt.toMillis()},
+        'acceptance':null};
+    }
+    function idLabAccepted(g,rec) {
+      return {'identifier':g.identifier,'grant':idLabPending(g).grant,
+        'acceptance':{'uid':mapUid(),'identifier':g.identifier,'group':g.group,
+        'receivedMs':rec.receivedAt.toMillis()}};
+    }
+    function idLabGrantShape(id,g) {
+      return idLabKey(id) && g.keys().hasOnly(['identifier','recipientOriginalId','group',
+        'baseColor','kind','grantedByUid','grantedAt']) &&
+        g.identifier == id && g.recipientOriginalId == '@DEDA-QA1234' &&
+        g.group == '001' && g.baseColor in ['gold','diamond','royal','pink'] &&
+        g.kind == 'gifted' && g.grantedByUid == mapUid();
+    }
+    function idLabReceiptShape(id,g,rec) {
+      return rec.keys().hasOnly(['identifier','originalId','group','receivedAt']) &&
+        rec.identifier == id && rec.originalId == g.recipientOriginalId &&
+        rec.group == g.group && labAdminGiftTime(rec.receivedAt) &&
+        rec.receivedAt >= g.grantedAt;
+    }
+    function idLabInventory(b,d) {
+      let tail = d.idGifts[d.idGifts.size()-1];
+      let gp = idLabPath('deda_stage71_granted_registry',tail.identifier);
+      let rp = idLabPath('deda_stage74_id_gift_receipts',tail.identifier);
+      let g = getAfter(gp).data;
+      let s = idLabPrivate('inventorySources','current');
+      let h = idLabPrivate('inventoryHistory',string(d.revision));
+      return idLabOwner() && d.diff(b).affectedKeys().hasOnly(['idGifts','revision']) &&
+        d.revision == b.revision+1 && d.revision <= 9007199254740990 &&
+        d.idGifts.size() <= 200 && d.idGifts.toSet().size() == d.idGifts.size() &&
+        get(s).data == b && getAfter(s).data == d && !exists(h) && getAfter(h).data == d &&
+        idLabGrantShape(tail.identifier,g) &&
+        (!exists(gp)
+          ? tail == idLabPending(g) && d.idGifts.size() == b.idGifts.size()+1 &&
+            d.idGifts.hasAll(b.idGifts)
+          : !exists(rp) && tail == idLabAccepted(g,getAfter(rp).data) &&
+            b.idGifts.hasAll([idLabPending(g)]) && d.idGifts.size() == b.idGifts.size() &&
+            d.idGifts.hasAll(b.idGifts.removeAll([idLabPending(g)])));
+    }
+    function idLabMirror(d) {
+      let p = idLabPrivate('inventory','current');
+      let old = get(p).data;
+      return idLabOwner() && getAfter(p).data == d && d.revision == old.revision+1 &&
+        d.diff(old).affectedKeys().hasOnly(['idGifts','revision']) && d.idGifts != old.idGifts;
+    }
+    function idLabProjected(row) {
+      let p = idLabPrivate('inventory','current');
+      let d = getAfter(p).data;
+      return d.revision == get(p).data.revision+1 &&
+        d.idGifts[d.idGifts.size()-1] == row;
+    }
+    function idLabCatalogTransition(id,b,d,g) {
+      return idLabOwner() && labAdmin() && idLabGrantShape(id,g) &&
+        b.identifier == id && b.group == '001' && b.sequence is int &&
+        b.sequence >= 1 && b.sequence <= 100 && b.status == 'available' &&
+        b.get('recipientOriginalId',null) == null && b.get('grantedAt',null) == null &&
+        d.diff(b).affectedKeys().hasOnly(['status','baseColor','recipientOriginalId','grantedAt']) &&
+        d.status == 'gifted' && d.baseColor == g.baseColor &&
+        d.recipientOriginalId == g.recipientOriginalId && d.grantedAt == g.grantedAt &&
+        labAdminGiftTime(g.grantedAt) && idLabProjected(idLabPending(g));
+    }
+    match /deda_stage71_admin_catalog/{id} {
+      allow get: if idLabOwner() && labAdmin() && resource.data.group == '001';
+      allow list: if idLabOwner() && labAdmin() && resource.data.group == '001' && request.query.limit <= 101;
+      allow update: if !exists(idLabPath('deda_stage71_granted_registry',id)) &&
+        idLabCatalogTransition(id,resource.data,request.resource.data,
+          getAfter(idLabPath('deda_stage71_granted_registry',id)).data);
+      allow create, delete: if false;
+    }
+    match /deda_stage71_granted_registry/{id} {
+      allow get: if idLabOwner() && (!exists(idLabPath('deda_stage71_granted_registry',id)) ||
+        resource.data.recipientOriginalId == '@DEDA-QA1234');
+      allow create: if !exists(idLabPath('deda_share_ids',id)) &&
+        !exists(idLabPath('deda_public_alias_routes',id)) &&
+        !exists(idLabPath('deda_owned_identifier_registry',id)) &&
+        !exists(idLabPath('deda_owned_identifier_aliases',id)) &&
+        idLabCatalogTransition(id,get(idLabPath('deda_stage71_admin_catalog',id)).data,
+          getAfter(idLabPath('deda_stage71_admin_catalog',id)).data,request.resource.data);
+      allow list, update, delete: if false;
+    }
+    match /deda_stage74_id_gift_receipts/{id} {
+      allow get: if idLabOwner() && (!exists(idLabPath('deda_stage74_id_gift_receipts',id)) ||
+        resource.data.originalId == '@DEDA-QA1234');
+      allow create: if idLabOwner() &&
+        idLabGrantShape(id,get(idLabPath('deda_stage71_granted_registry',id)).data) &&
+        idLabReceiptShape(id,get(idLabPath('deda_stage71_granted_registry',id)).data,request.resource.data) &&
+        idLabProjected(idLabAccepted(get(idLabPath('deda_stage71_granted_registry',id)).data,request.resource.data));
+      allow list, update, delete: if false;
+    }
+    // Preserve the generated exact-fixture rules; add only atomic ID selection.
+    function idLabProfileChange(old,next) {
+      return idLabOwner() && next.diff(old).affectedKeys().hasOnly(['profile','revision']) &&
+        next.revision == old.revision+1 && next.revision <= 9007199254740990 &&
+        next.profile.diff(old.profile).affectedKeys().hasOnly(['activeId','fixedColor']) &&
+        next.profile.activeId != old.profile.activeId &&
+        (next.profile.activeId == '@DEDA-QA1234' ? next.profile.fixedColor == null :
+          idLabKey(next.profile.activeId) && next.profile.fixedColor in ['gold','diamond','royal','pink']);
+    }
+    function idLabActiveRow(p) {
+      return {'originalId':p.originalId,'activeId':p.activeId,'updatedAt':request.time};
+    }
+    function idLabPublicRow(p) {
+      return {'originalId':p.originalId,'activeId':p.activeId,'baseColor':p.fixedColor,'updatedAt':request.time};
+    }
+    function idLabAliasRow(p) {
+      return {'aliasId':p.activeId,'originalId':p.originalId,'baseColor':p.fixedColor,'updatedAt':request.time};
+    }
+    function idLabAccountCommit(next) {
+      let a = idLabPrivate('account','current');
+      let s = idLabPrivate('accountSources','current');
+      let h = idLabPrivate('accountHistory',string(next.revision));
+      let old = get(a).data;
+      let p = next.profile;
+      return idLabProfileChange(old,next) && get(s).data == old &&
+        get(idLabPrivate('accountHistory',string(old.revision))).data == old &&
+        !exists(h) && getAfter(a).data == next && getAfter(s).data == next && getAfter(h).data == next &&
+        getAfter(idLabPath('deda_stage71_active_identifier',p.originalId)).data == idLabActiveRow(p) &&
+        getAfter(idLabPath('deda_public_active_aliases',p.originalId)).data == idLabPublicRow(p) &&
+        (p.activeId == p.originalId ||
+          getAfter(idLabPath('deda_public_alias_routes',p.activeId)).data == idLabAliasRow(p));
+    }
+    function idLabDirectoryChange() {
+      let p = idLabPrivate('account','current');
+      return idLabProfileChange(get(p).data,getAfter(p).data);
+    }
+    function idLabOwnedAlias(id,p) {
+      let g = get(idLabPath('deda_stage71_granted_registry',id)).data;
+      let rec = get(idLabPath('deda_stage74_id_gift_receipts',id)).data;
+      let inv = get(idLabPrivate('inventory','current')).data;
+      return idLabGrantShape(id,g) && rec.identifier == id && rec.originalId == p.originalId &&
+        rec.group == g.group && rec.receivedAt >= g.grantedAt &&
+        p.fixedColor == g.baseColor && inv.idGifts.hasAll([idLabAccepted(g,rec)]) &&
+        !exists(idLabPath('deda_share_ids',id));
+    }
+    match /deda_lab_uid_authority/{uid}/account/current {
+      allow update: if owner(uid) && idLabAccountCommit(request.resource.data);
+    }
+    match /deda_lab_uid_authority/{uid}/accountSources/current {
+      allow update: if owner(uid) && idLabAccountCommit(request.resource.data);
+    }
+    match /deda_lab_uid_authority/{uid}/accountHistory/{revision} {
+      allow create: if owner(uid) && revision == string(request.resource.data.revision) &&
+        idLabAccountCommit(request.resource.data);
+    }
+    match /deda_stage71_active_identifier/{id} {
+      allow get: if idLabOwner() && id == '@DEDA-QA1234';
+      allow update: if id == '@DEDA-QA1234' && idLabDirectoryChange() &&
+        resource.data.originalId == id &&
+        resource.data.activeId == get(idLabPrivate('account','current')).data.profile.activeId &&
+        request.resource.data == idLabActiveRow(getAfter(idLabPrivate('account','current')).data.profile);
+    }
+    match /deda_public_active_aliases/{id} {
+      allow get: if idLabOwner() && id == '@DEDA-QA1234';
+      allow update: if id == '@DEDA-QA1234' && idLabDirectoryChange() &&
+        resource.data.originalId == id &&
+        resource.data.activeId == get(idLabPrivate('account','current')).data.profile.activeId &&
+        resource.data.baseColor == get(idLabPrivate('account','current')).data.profile.fixedColor &&
+        request.resource.data == idLabPublicRow(getAfter(idLabPrivate('account','current')).data.profile);
+    }
+    match /deda_public_alias_routes/{id} {
+      function acceptedSelection() {
+        let p = getAfter(idLabPrivate('account','current')).data.profile;
+        return idLabDirectoryChange() && p.activeId == id && idLabOwnedAlias(id,p) &&
+          request.resource.data == idLabAliasRow(p);
+      }
+      allow get: if idLabOwner();
+      allow create: if acceptedSelection();
+      allow update: if acceptedSelection() && resource.data.originalId == request.resource.data.originalId &&
+        resource.data.aliasId == id && resource.data.baseColor == request.resource.data.baseColor;
     }
 
     match /{document=**} { allow read, write: if false; }

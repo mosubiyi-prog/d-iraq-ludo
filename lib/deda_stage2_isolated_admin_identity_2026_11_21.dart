@@ -7111,12 +7111,69 @@ class DedaIsolatedAdminIdentity {
     return snapshot;
   }
 
+  bool get canOpenScopedExclusiveLab => canOpenScopedDiamondGifts &&
+      DedaStage02LabSingleUid.adminLabMode && DedaStage03LabStorage.identifierGiftLabReady;
+
+  Future<DedaExclusiveAdminSnapshot> _readScopedLabExclusive(String phone) async {
+    if(!canOpenScopedExclusiveLab)throw StateError('exclusive100-lab-held');
+    await _scopedGiftManager(phone);
+    final opening=await DedaStage03LabStorage.openGiftsInbox();
+    final owner=opening.requireCurrent().originalId;
+    final rows=await _firestore.collection('deda_stage71_admin_catalog')
+        .where('group',isEqualTo:'001').limit(101)
+        .get(const GetOptions(source:Source.server));
+    final ids=<DedaExclusiveAdminId>[],history=<DedaExclusiveAdminGrant>[];
+    for(final doc in rows.docs) {
+      final row=doc.data(),status=row['status'],seq=row['sequence'];
+      if(row['identifier']!=doc.id || row['group']!='001' || seq is! int ||
+          !const {'available','gifted'}.contains(status)) {
+        throw StateError('exclusive100-lab-catalog-invalid');
+      }
+      if(status=='available') {
+        if(row['recipientOriginalId']!=null || row['grantedAt']!=null) {
+          throw StateError('exclusive100-lab-catalog-conflict');
+        }
+        ids.add(DedaExclusiveAdminId(sequence:seq,identifier:doc.id,status:'available',
+          permanentColor:null,ownerOriginalId:null));
+        continue;
+      }
+      final grant=(await _firestore.collection('deda_stage71_granted_registry').doc(doc.id)
+          .get(const GetOptions(source:Source.server))).data();
+      final proof=opening.requireCurrent().verifiedIdentifierGifts[doc.id]?['grant'] as Map?;
+      final stamp=row['grantedAt'],color=row['baseColor'];
+      if(grant==null || proof==null || stamp is! Timestamp || color is! String ||
+          row['recipientOriginalId']!=owner || grant['identifier']!=doc.id ||
+          grant['recipientOriginalId']!=owner || grant['kind']!='gifted' ||
+          grant['group']!='001' || grant['baseColor']!=color ||
+          (grant['grantedAt'] as Timestamp?)?.millisecondsSinceEpoch!=stamp.millisecondsSinceEpoch ||
+          proof['baseColor']!=color || proof['grantedMs']!=stamp.millisecondsSinceEpoch) {
+        throw StateError('exclusive100-lab-grant-conflict');
+      }
+      ids.add(DedaExclusiveAdminId(sequence:seq,identifier:doc.id,status:'gifted',
+        permanentColor:color,ownerOriginalId:owner));
+      history.add(DedaExclusiveAdminGrant(identifier:doc.id,recipientOriginalId:owner,
+        color:color,grantedAt:stamp.toDate(),kind:'gifted'));
+    }
+    ids.sort((a,b)=>a.sequence.compareTo(b.sequence));
+    history.sort((a,b)=>b.grantedAt.compareTo(a.grantedAt));
+    final snap=DedaExclusiveAdminSnapshot(serverConfirmed:true,total:100,identifiers:ids,history:history);
+    await _scopedGiftManager(phone);
+    opening.requireCurrent();
+    if(!DedaExclusiveAdminSnapshotVerifier.isSafe(snap)) {
+      throw StateError('exclusive100-lab-catalog-incomplete');
+    }
+    return snap;
+  }
+
   Future<DedaExclusiveAdminSnapshot> readScopedExclusive100({
     required String dedaPhone,
-  }) async => _decodeScopedExclusive100(await _exclusive100ServerCall(
-    dedaPhone:dedaPhone, name:'dedaStage19Exclusive100Read',
-    data:<String,dynamic>{}, mutation:false,
-  ));
+  }) async {
+    if (DedaStage02LabSingleUid.adminLabMode) return _readScopedLabExclusive(dedaPhone);
+    return _decodeScopedExclusive100(await _exclusive100ServerCall(
+      dedaPhone:dedaPhone, name:'dedaStage19Exclusive100Read',
+      data:<String,dynamic>{}, mutation:false,
+    ));
+  }
 
   /// Self-use or gift: no direct Firestore/UID/wallet/alias writes. Actions
   /// remain disabled until a separately approved, AppCheck-guarded server.
@@ -7124,6 +7181,20 @@ class DedaIsolatedAdminIdentity {
     required String dedaPhone, required String identifier,
     required String color, String? recipientOriginalId,
   }) async {
+    if (DedaStage02LabSingleUid.adminLabMode) {
+      if(!canOpenScopedExclusiveLab || recipientOriginalId==null) {
+        throw StateError('exclusive100-lab-grant-only');
+      }
+      final manager=await _scopedGiftManager(dedaPhone);
+      final previous=await _readScopedLabExclusive(dedaPhone);
+      if(!DedaIsolatedAdminProofPolicy.exclusive100CanAssign(admin:manager,
+          snapshot:previous,identifier:identifier,color:color,recipient:recipientOriginalId)) {
+        throw StateError('exclusive100-lab-grant-invalid');
+      }
+      await DedaStage03LabStorage.issueIdentifierGiftCandidate(
+        _firestore,identifier,color,recipientOriginalId);
+      return _readScopedLabExclusive(dedaPhone);
+    }
     if (!dedaIsolatedAdminIdentityEnabled ||
         !DedaExclusiveAdminBridge.serverReadFlag ||
         !DedaExclusiveAdminBridge.serverActionsFlag) {

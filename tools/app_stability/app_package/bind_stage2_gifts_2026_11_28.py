@@ -209,47 +209,13 @@ def patch_identifier_service(s):
       return rows;
     }''', 'gifts-identifier-protected-read')
     s = one(s, '    final uid = await DedaSectionOperationContext.wait(() => _verifiedOwner(gift.originalId));',
-        '''    final labMode = DedaStage03LabStorage.giftsLabMode;
-    if (labMode && !DedaStage03LabStorage.giftsClaimCandidateEnabled) {
-      throw StateError('identifier-gift-claim-held');
+        '''    if (DedaStage03LabStorage.giftsLabMode) {
+      await DedaStage03LabStorage.receiveIdentifierGiftCandidate(
+          gift.originalId,gift.identifier,gift.group,gift.baseColor);
+      return;
     }
-    final opening = labMode
-        ? await DedaStage03LabStorage.openGiftsInbox(gift.originalId) : null;
-    final uid = opening?.requireCurrent().uid ??
-        await DedaSectionOperationContext.wait(() => _verifiedOwner(gift.originalId));''',
-        'gifts-identifier-current-session')
-    s = one(s, '      final row = issued.data();',
-        '''      if (opening != null) {
-        final fresh = await DedaStage03LabStorage.readGiftInventoryInTransaction(
-            transaction, db, opening);
-        final proof = fresh.verifiedIdentifierGifts[gift.identifier];
-        final grantProof = proof?['grant'] as Map?;
-        if (grantProof == null || grantProof['group'] != gift.group ||
-            grantProof['baseColor'] != gift.baseColor ||
-            (proof?['acceptance'] != null && !existing.exists)) {
-          throw StateError('identifier-gift-inventory-conflict');
-        }
-      }
-      final row = issued.data();''', 'gifts-identifier-existing-transaction')
-    s = one(s, '      transaction.set(receipt, {',
-        '      opening?.requireCurrent();\n      transaction.set(receipt, {',
-        'gifts-identifier-before-write')
-    s = one(s, '    final data = confirmed.data();',
-        '    opening?.requireCurrent();\n    final data = confirmed.data();',
-        'gifts-identifier-readback')
-    s = one(s, "      throw StateError('gift-receipt-readback-unconfirmed');\n    }",
-        '''      throw StateError('gift-receipt-readback-unconfirmed');
-    }
-    if (opening != null) {
-      final projected = await DedaStage03LabStorage.openGiftsInbox(gift.originalId);
-      final proof = projected.requireCurrent().verifiedIdentifierGifts[gift.identifier];
-      final acceptance = proof?['acceptance'] as Map?;
-      final receivedAt = data['receivedAt'] as Timestamp;
-      opening.requireCurrent();
-      if (acceptance?['receivedMs'] != receivedAt.millisecondsSinceEpoch) {
-        throw StateError('identifier-gift-projection-unconfirmed');
-      }
-    }''', 'gifts-identifier-central-confirmation')
+    final uid = await DedaSectionOperationContext.wait(() => _verifiedOwner(gift.originalId));''',
+        'gifts-identifier-atomic-existing-receipt')
     s = one(s, '  static Future<bool> isReceived(String originalId, String identifier) async {',
         '''  static Future<bool> isReceived(String originalId, String identifier) async {
     if (DedaStage03LabStorage.giftsLabMode) {
