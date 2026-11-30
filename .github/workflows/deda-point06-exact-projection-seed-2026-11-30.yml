@@ -1,0 +1,41 @@
+name: DEDA Point06 exact synthetic projection seed LAB ONLY NO DEPLOY
+on:
+  push:
+    branches: [deda-100451-owner-admin-session-safe-repair-2026-11-20]
+    paths:
+      - 'tools/app_stability/app_package/stage06_lab_exact_projection_seed_2026_11_30.mjs'
+      - '.github/workflows/deda-point06-exact-projection-seed-2026-11-30.yml'
+permissions:
+  contents: read
+concurrency:
+  group: deda-point06-exact-projection-seed
+  cancel-in-progress: false
+jobs:
+  exact-lab-seed:
+    if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned client SDK
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/point06-projection"
+          mkdir -p "$work"
+          cp tools/app_stability/app_package/stage06_lab_exact_projection_seed_2026_11_30.mjs "$work/seed.mjs"
+          cd "$work"
+          npm install --no-audit --no-fund --ignore-scripts --no-package-lock firebase@11.10.0
+          node --check seed.mjs
+      - name: Exact immutable synthetic projections after owner publication
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+          LAB_PASSWORD: ${{ secrets.DEDA_STAGE02_LAB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/point06-projection"
+          node seed.mjs
