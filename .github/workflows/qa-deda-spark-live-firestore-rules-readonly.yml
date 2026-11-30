@@ -1,7 +1,7 @@
 name: DEDA Spark Read Live Firestore Rules Baseline NO DEPLOY
 on:
   push:
-    branches: [deda-100374-ids-qa32-frames-deferred-2026-10-21]
+    branches: [deda-100374-ids-qa32-frames-deferred-2026-10-21, deda-100451-owner-admin-session-safe-repair-2026-11-20]
     paths: ['.github/workflows/qa-deda-spark-live-firestore-rules-readonly.yml']
   workflow_dispatch:
 permissions:
@@ -31,30 +31,36 @@ jobs:
           credential=os.environ.get("DEDA_SERVICE_ACCOUNT") or os.environ.get("DEDA_FALLBACK_ACCOUNT")
           if not credential:
               print("SPARK_LIVE_RULES_CREDENTIAL_MISSING")
-              raise SystemExit(0)
+              raise SystemExit(3)
           try:
               js=json.loads(credential)
+              if js.get('project_id')!='deda-25b88':
+                  raise ValueError('wrong-project')
               creds=service_account.Credentials.from_service_account_info(
                   js,scopes=['https://www.googleapis.com/auth/cloud-platform'])
               creds.refresh(Request())
           except Exception as exc:
               print("SPARK_LIVE_RULES_CREDENTIAL_UNUSABLE",type(exc).__name__)
-              raise SystemExit(0)
+              raise SystemExit(3)
           client=requests.Session()
           h={'Authorization':'Bearer '+creds.token}
           base='https://firebaserules.googleapis.com/v1/projects/deda-25b88'
           r=client.get(base+'/releases/cloud.firestore',headers=h,timeout=25)
           print("SPARK_LIVE_RULES_RELEASE_HTTP",r.status_code)
-          if r.status_code!=200:raise SystemExit(0)
+          if r.status_code!=200:raise SystemExit(3)
           name=r.json().get('rulesetName')
           if not name or not name.startswith('projects/deda-25b88/rulesets/'):
               print("SPARK_LIVE_RULES_RELEASE_UNTRUSTED")
-              raise SystemExit(0)
+              raise SystemExit(3)
           r=client.get('https://firebaserules.googleapis.com/v1/'+name,headers=h,timeout=25)
           print("SPARK_LIVE_RULESET_HTTP",r.status_code)
-          if r.status_code!=200:raise SystemExit(0)
+          if r.status_code!=200:raise SystemExit(3)
           files=r.json().get('source',{}).get('files',[])
+          if not files or any(not isinstance(f.get('content'),str) for f in files):
+              raise SystemExit('LIVE_RULES_SOURCE_UNAVAILABLE')
           rules='\n'.join(f.get('content','') for f in files)
+          if not rules.strip().startswith('rules_version'):
+              raise SystemExit('LIVE_RULES_SOURCE_UNVERIFIED')
           sha=hashlib.sha256(rules.encode()).hexdigest()
           print("SPARK_LIVE_RULESET_SHA256",sha)
           print("SPARK_LIVE_RULESET_LINES",len(rules.splitlines()))
@@ -67,4 +73,25 @@ jobs:
           print("SPARK_CHECKED_IN_RULES_EXACT_MATCH",snapshot.rstrip()==rules.rstrip())
           # Do NOT print raw rule content, service-account JSON or user data.
           print("SPARK_LIVE_RULES_AUDIT_READ_ONLY_NO_BILLING_NO_DEPLOY")
+          # Presence only: never interpret a matching path as an access grant.
+          if os.environ.get('GITHUB_REF_NAME')=='deda-100451-owner-admin-session-safe-repair-2026-11-20':
+              import re
+              domains={
+                  'identity': ('deda_sessions','deda_credentials','deda_account_directory','deda_account_profiles','users','deda_share_ids'),
+                  'friends': ('deda_social_profiles','deda_friendships'),
+                  'league': ('deda_weekly_direct_accounts','deda_weekly_direct_weeks','deda_weekly_direct_control','deda_weekly_direct_prize_plans'),
+                  'admin': ('admins','admin_entry_access','admin_audit'),
+                  'wallet_gifts': ('deda_admin_diamond_wallets','deda_diamond_gifts','deda_diamond_gift_balances'),
+                  'tasks': ('deda_daily_published_task_slots',),
+                  'map_support': ('deda_location_shares','published_places','support_requests'),
+              }
+              missing=[]
+              for domain,paths in domains.items():
+                  absent=[p for p in paths if not re.search(r'\bmatch\s+/'+re.escape(p)+r'/',rules)]
+                  print('LIVE_RULE_PATH_INVENTORY',domain,'MISSING:'+','.join(absent) if absent else 'PRESENT')
+                  missing.extend(absent)
+              print('LIVE_RULE_PATH_PRESENCE_ONLY_NOT_AUTHORIZATION_OR_OPERATION_PROOF')
+              if missing:
+                  raise SystemExit('BLOCK_PRODUCTION_HANDOFF_MISSING_EXPLICIT_RULE_PATHS')
+              print('PASS_LIVE_ROUTE_INVENTORY_ONLY_NO_USER_READ_NO_MUTATION')
           PY_RULES_ONLY
