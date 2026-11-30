@@ -1263,7 +1263,7 @@ service cloud.firestore {
       allow get: if owner(uid);
       allow list, create, update, delete: if false;
       // Candidate only: owner may read the verified inventory projection.
-      // Sources and history remain denied by the default rule.
+      // The admin gift transaction must update the projection and both mirrors.
       match /inventory/current {
         allow get: if owner(uid);
         allow update: if owner(uid) && labAdminGiftInventory(uid,resource.data,request.resource.data);
@@ -1735,7 +1735,10 @@ service cloud.firestore {
     }
     function labAdminGiftInventoryMirror(uid,d) {
       let v = labAdminGiftInventoryPath(uid,'inventory','current');
-      return getAfter(v).data == d && get(v).data.revision + 1 == d.revision;
+      let before = get(v).data;
+      return getAfter(v).data == d && before.revision + 1 == d.revision &&
+        d.diff(before).affectedKeys().hasOnly(['revision','diamondGifts']) &&
+        d.diamondGifts != before.diamondGifts;
     }
     function labAdminGiftTime(t) {
       return t is timestamp && t >= request.time - duration.value(2,'m') &&

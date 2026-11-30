@@ -1871,7 +1871,7 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       final snap=await tx.get(ref), balanceSnap=await tx.get(balance);
       final gift=verifyAdminDiamondGift(current,giftId,snap.data()??{});
       if (gift['status']!='pending') throw StateError('gift-already-claimed');
-      final previous=balanceSnap.exists ? balanceSnap.data()?['balance'] : 0;
+      final previous = balanceSnap.exists ? (balanceSnap.data()?['balance']) : 0;
       if (previous is! int || previous<0) throw StateError('gift-balance-unverified');
       final amount=gift['amount'] as int;
       final claimed=<String,dynamic>{...gift,'status':'received',

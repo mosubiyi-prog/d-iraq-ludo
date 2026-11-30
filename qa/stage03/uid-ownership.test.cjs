@@ -827,8 +827,14 @@ test('04/01 static wallet projection read by same UID only, all client writes de
       await assertFails(getDocs(collection(owner,base,'wallet')));
       await assertFails(setDoc(doc(owner,base+'/wallet/other'),proof));
       await assertFails(getDocFromServer(doc(owner,walletGiftPath)));
-      await assertFails(getDocFromServer(doc(owner,walletPersonalPath)));
+      // The direct reader needs to distinguish an absent personal wallet
+      // from a real manager wallet to avoid substituting a local balance.
+      assert.equal((await assertSucceeds(getDocFromServer(doc(owner,walletPersonalPath)))).exists(),false);
     }
+    await assertFails(getDocFromServer(doc(c(other),walletPersonalPath)));
+    await db.doc(walletPersonalPath).set({accountKey:uid,balance:1000000});
+    await assertFails(getDocFromServer(doc(c(),walletPersonalPath)));
+    await db.doc(walletPersonalPath).delete();
     for(const denied of [c(other),c(uid,'anonymous'),local.unauthenticatedContext().firestore()]){
       await assertFails(getDocFromServer(doc(denied,wallet)));
       await assertFails(setDoc(doc(denied,wallet),proof));
