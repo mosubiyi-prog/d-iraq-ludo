@@ -115,7 +115,7 @@ function publicationDecision(preview, slotId, trustedNow) {
  * No Cloud Function is exported; no automatic runtime execution occurs.
  * This code does not award balances and sets 'rewardsEnabled' to false.
  */
-async function publishDueDailySlots(db, trustedNow) {
+async function publishDueDailySlots(db, trustedNow, {authorizePreview} = {}) {
   if (!db || typeof db.runTransaction !== "function") {
     throw Error("server-firestore-required");
   }
@@ -140,6 +140,9 @@ async function publishDueDailySlots(db, trustedNow) {
       const preview = src.data();
       const decision = publicationDecision(preview, slotId, instant);
       if (!decision.eligible) return decision.reason;
+      if (authorizePreview && !await authorizePreview(tx, preview, slotId)) {
+        return "preview-not-authorized";
+      }
       if (priorHistory.exists ||
           (current.exists && current.data().effectiveDay === dayId)) {
         return "already-published";

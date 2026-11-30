@@ -727,6 +727,11 @@ service cloud.firestore {
     function labTaskAuditPath(c,id,revision) {
       return supportAuditPath('task_'+c+'_'+id+'_'+string(revision));
     }
+
+    match /deda_daily_published_task_slots/{slotId} {
+      allow get, list: if mapOwner();
+      allow write: if false;
+    }
     function labTaskEditableKeys() {
       return ['cycle','action','titleAr','titleEn','targetCount','rewardUnit','rewardAmount','url','status'];
     }

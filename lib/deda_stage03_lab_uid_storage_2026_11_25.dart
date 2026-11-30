@@ -1475,6 +1475,27 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   static const tasksLabMode=bool.fromEnvironment('DEDA_STAGE04_TASKS_LAB');
   static String tasksAccountKey()=>tasksLabMode && _matches()?uid:'';
 
+  static Stream<Map<String, Map<String, dynamic>>>
+      watchPublishedTaskDocuments() async* {
+    final current = _intent();
+    if (tasksAccountKey() != uid) throw const DedaPrivateDataStale();
+    final day = DedaStage04LeagueRead.day(DateTime.now().toUtc());
+    final collection = FirebaseFirestore.instanceFor(app: Firebase.app())
+        .collection('deda_daily_published_task_slots');
+    await for (final snapshot in collection
+        .where('effectiveDay', isEqualTo: day)
+        .snapshots(includeMetadataChanges: true)) {
+      if (!current() || day != DedaStage04LeagueRead.day(DateTime.now().toUtc())) {
+        throw const DedaPrivateDataStale();
+      }
+      if (snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) {
+        yield const {};
+        continue;
+      }
+      yield {for (final document in snapshot.docs) document.id: document.data()};
+    }
+  }
+
   static const taskActionsCandidateEnabled=bool.fromEnvironment('DEDA_STAGE04_TASK_ACTIONS_CANDIDATE');
   static const taskAdsCandidateEnabled=bool.fromEnvironment('DEDA_STAGE04_TASK_ADS_CANDIDATE');
 

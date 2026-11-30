@@ -1002,15 +1002,28 @@ async function syncHadayaReceiptCandidate({store,uid,kind,id}){
     const previous=old[field].find(row=>row[identifier]===id);
     let projected;
     if(kind==='identifier'){
-      requireThat(previous,'hadaya-receipt-not-in-inventory');
       const grant=await tx.get('deda_stage71_granted_registry/'+id);
       const receipt=await tx.get('deda_stage74_id_gift_receipts/'+id);
       requireThat(grant?.identifier===id&&grant.recipientOriginalId===originalId&&
-        grant.kind==='gifted'&&grant.group===previous.grant.group&&
-        grant.baseColor===previous.grant.baseColor&&receipt?.identifier===id&&
+        grant.kind==='gifted'&&(!previous||
+          grant.group===previous.grant.group&&grant.baseColor===previous.grant.baseColor),
+        'hadaya-identifier-original-receipt');
+      const grantedMs=grant.grantedAt?.toMillis?.();
+      if(!previous || receipt===null){
+        const catalog=await tx.get('deda_stage71_admin_catalog/'+id);
+        requireThat(grant.grantedByUid===uid&&stamp(grantedMs)&&
+          (!previous||previous.grant.grantedMs===grantedMs)&&
+          catalog?.identifier===id&&catalog.recipientOriginalId===originalId&&
+          catalog.status==='gifted'&&catalog.group===grant.group&&
+          catalog.baseColor===grant.baseColor&&catalog.grantedAt?.toMillis?.()===grantedMs,
+          'hadaya-identifier-original-grant');
+      }
+      if(receipt!==null)requireThat(receipt.identifier===id&&
         receipt.originalId===originalId&&receipt.group===grant.group,
         'hadaya-identifier-original-receipt');
-      projected={...previous,acceptance:{uid,identifier:id,group:grant.group,
+      projected={identifier:id,grant:previous?.grant??{
+        uid,identifier:id,group:grant.group,baseColor:grant.baseColor,kind:'gifted',grantedMs,
+      },acceptance:receipt===null?null:{uid,identifier:id,group:grant.group,
         receivedMs:receipt.receivedAt?.toMillis?.()}};
     }else{
       const receipt=await tx.get('deda_diamond_gifts/'+id);
@@ -1249,6 +1262,38 @@ function generateStoreDirectCandidateRules({store,uid,originalRules}){
   requireThat(rule.split(marker).length===2,'store-rule-role-layout');
   return originalRules.replace(tail,()=>rule.replace(marker,
     'request.resource.data == stExpectedPair(stA()) && stRole(stW()) && !exists(stPairOwner(id))')+tail);
+}
+
+// Publish a compatible title for the existing task. The original completion
+// and reward ledger still determines the award, using the same task/day key.
+async function publishLabDailyTasks({store,uid,nowMs}){
+  requireDemo(store,uid);
+  const {publishDueDailySlots}=require('./deda_daily_task_publisher.js');
+  return publishDueDailySlots(store.db,nowMs,{authorizePreview:async (tx,preview,slotId)=>{
+    if(preview.createdByUid!==uid || preview.updatedByUid!==uid ||
+      preview.action!==slotId || preview.targetCount!==1 ||
+      preview.rewardUnit!=='points' || preview.rewardAmount!==5 ||
+      preview.titleAr.trim()!==preview.titleAr)return false;
+    const admin=(await tx.get(store.db.doc('admins/'+uid))).data();
+    if(admin?.uid!==uid || admin.email!=='deda-qa-test@example.com' ||
+      admin.role!=='general_manager' || admin.active!==true ||
+      admin.status!=='active' || !/^9647[0-9]{9}$/.test(admin.accountKey??''))return false;
+    const auditPath='admin_audit/task_admin_daily_schedule_previews_preview_'+slotId+'_'+preview.revision;
+    const [gateway,audit]=await Promise.all([
+      tx.get(store.db.doc('admin_entry_access/'+admin.accountKey)),
+      tx.get(store.db.doc(auditPath)),
+    ]);
+    const g=gateway.data(),a=audit.data();
+    return g?.adminUid===uid && g.accountKey===admin.accountKey && g.active===true &&
+      g.status==='active' && g.accessType==='general_manager_gateway' &&
+      g.allowedRole==='general_manager' && a?.adminUid===uid &&
+      a.adminRole==='general_manager' && a.action==='daily_schedule_preview_prepared' &&
+      a.sourceCollection==='admin_daily_schedule_previews' && a.sourceId==='preview_'+slotId &&
+      a.revision===preview.revision && a.slotId===slotId &&
+      preview.updatedAt?.isEqual?.(a.createdAt)===true &&
+      ['action','titleAr','titleEn','targetCount','rewardUnit','rewardAmount','url']
+        .every(field=>a.after?.[field]===preview[field]);
+  }});
 }
 
 // 04/06 trusted synthetic candidate; no callable or client award authority.
@@ -1512,4 +1557,4 @@ async function executeDailyTaskCommandCandidate({store,uid,commandId,nowMs,catal
   });
 }
 
-module.exports={dailyCommandId,completeDailyTaskCandidate,openDailyQuizCandidate,executeDailyTaskCommandCandidate,claimDailyTaskCandidate,generateStoreDirectCandidateRules,prepareStoreFrameCandidate,purchaseStoreFrameCandidate,syncStoreFrameReceipts,project,parse,projectAccount,parseAccount,readWalletEvidence,refreshWallet,activateOwnedId,pointTier,pointReceipt,generateWalletRead,mutateFriendCandidate,executeFriendCandidateCommand,generateFriendCandidateRules,buildLeagueCandidate,syncLeagueGiftCandidate,settleLeagueCandidate,generateLeagueCandidateRules,generateGiftsReadCandidateRules,syncHadayaReceiptCandidate};
+module.exports={publishLabDailyTasks,dailyCommandId,completeDailyTaskCandidate,openDailyQuizCandidate,executeDailyTaskCommandCandidate,claimDailyTaskCandidate,generateStoreDirectCandidateRules,prepareStoreFrameCandidate,purchaseStoreFrameCandidate,syncStoreFrameReceipts,project,parse,projectAccount,parseAccount,readWalletEvidence,refreshWallet,activateOwnedId,pointTier,pointReceipt,generateWalletRead,mutateFriendCandidate,executeFriendCandidateCommand,generateFriendCandidateRules,buildLeagueCandidate,syncLeagueGiftCandidate,settleLeagueCandidate,generateLeagueCandidateRules,generateGiftsReadCandidateRules,syncHadayaReceiptCandidate};

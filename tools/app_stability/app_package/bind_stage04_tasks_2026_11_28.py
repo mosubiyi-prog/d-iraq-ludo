@@ -171,9 +171,22 @@ def patch_engine(s):
 def patch_page(s):
     s=one(s,'  Timer? _taskDayTimer;',
         '  StreamSubscription<Map<String,dynamic>>? _taskLabUpdates;\n'
+        '  StreamSubscription<Map<String,Map<String,dynamic>>>? _taskPublishedUpdates;\n'
+        '  Map<String,Map<String,dynamic>> _taskPublishedDocuments = const {};\n'
         '  Timer? _taskDayTimer;','task-live-subscription')
+    s=one(s,'                                      title: task.$2,',
+        '                                      title: DedaDailyUserTaskDisplay.titleForExistingCard(\n'
+        '                                        slotId: taskId, originalTitle: task.$2,\n'
+        '                                        isArabic: DedaLanguageState.isArabic,\n'
+        '                                        publicDocuments: _taskPublishedDocuments),',
+        'published-task-original-card')
     s=one(s,'    _loadRewardState();',
         '    if(DedaStage03LabStorage.tasksLabMode) {\n'
+        '      _taskPublishedUpdates=DedaStage03LabStorage.watchPublishedTaskDocuments().listen((docs){\n'
+        '        if(dedaSectionCurrent && _taskDayCurrent) setState(()=>_taskPublishedDocuments=docs);\n'
+        '      },onError:(Object error,StackTrace trace){\n'
+        '        if(dedaSectionCurrent && _taskDayCurrent) setState(()=>_taskPublishedDocuments=const {});\n'
+        '      });\n'
         '      _taskLabUpdates=DedaStage03LabStorage.watchTaskState(\n'
         '        DedaStage03LabStorage.tasksAccountKey()).listen((state){\n'
         '          if(!dedaSectionCurrent || !_taskDayCurrent)return;\n'
@@ -190,8 +203,10 @@ def patch_page(s):
         '        });\n'
         '    }\n    _loadRewardState();','observe-central-state')
     s=one(s,"      if (!dedaSectionCurrent || !_taskDayCurrent) {\n        timer.cancel();",
-        "      if (!dedaSectionCurrent || !_taskDayCurrent) {\n        _taskLabUpdates?.cancel();\n        timer.cancel();",'cancel-on-session-and-day')
-    s=one(s,'    _taskDayTimer?.cancel();','    _taskLabUpdates?.cancel();\n    _taskDayTimer?.cancel();','cancel-task-read')
+        "      if (!dedaSectionCurrent || !_taskDayCurrent) {\n        _taskLabUpdates?.cancel();\n        _taskPublishedUpdates?.cancel();\n        if (mounted) setState(()=>_taskPublishedDocuments=const {});\n        timer.cancel();",'cancel-on-session-and-day')
+    s=one(s,'    _taskDayTimer?.cancel();',
+        '    _taskLabUpdates?.cancel();\n    _taskPublishedUpdates?.cancel();\n    _taskDayTimer?.cancel();',
+        'cancel-task-read')
     # Neither an advertisement callback nor its preloader may reach the old
     # financial writer while the new protected UI authority is held.
     for signature in ['  Future<void> _watchTaskRewardedAd(String taskId) async {',

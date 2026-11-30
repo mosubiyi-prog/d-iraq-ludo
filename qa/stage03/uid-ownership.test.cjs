@@ -888,22 +888,35 @@ test('04/01 use received ID atomically in existing account and public directory;
   await seedWalletEvidence();
   const {buildAccount}=require('./uid-trusted-fixture.cjs');
   for(const [path,row] of Object.entries(buildAccount()))await db.doc(path).set(row);
-  const inv=require('./uid-trusted-fixture.cjs').build()[view];
+  const inv={...require('./uid-trusted-fixture.cjs').build()[view],idGifts:[]};
   await seed(inv);
+  await db.doc(view).set(inv);
   await db.doc(base+'/inventoryHistory/1').set(inv);
   const active='deda_stage71_active_identifier/'+original,pub='deda_public_active_aliases/'+original;
   const aliasPath='deda_public_alias_routes/'+identifier;
   const registry='deda_stage71_granted_registry/'+identifier;
+  const catalog='deda_stage71_admin_catalog/'+identifier;
   const receipt='deda_stage74_id_gift_receipts/'+identifier;
   await db.doc(active).set({originalId:original,activeId:original,updatedAt:FieldValue.serverTimestamp()});
   await db.doc(pub).set({originalId:original,activeId:original,baseColor:null,updatedAt:FieldValue.serverTimestamp()});
   const use=(id,rev)=>activateOwnedId({store,uid,identifier:id,expectedRevision:rev});
+  const sync=()=>syncHadayaReceiptCandidate({store,uid,kind:'identifier',id:identifier});
   await assert.rejects(use(identifier,1),{code:'active-id-ownership-unproven'});
-  inv.revision=2;inv.idGifts[0].acceptance={uid,identifier,group:'001',receivedMs:ms+1};
-  await seed(inv);await apply();
-  await db.doc(registry).set({identifier,recipientOriginalId:original,group:'001',baseColor:'gold',kind:'gifted'});
-  const {Timestamp}=require('firebase-admin/firestore');
+  const originalGrant={identifier,recipientOriginalId:original,group:'001',baseColor:'gold',
+    kind:'gifted',grantedByUid:uid,grantedAt:Timestamp.fromMillis(ms)};
+  await db.doc(registry).set(originalGrant);
+  await assert.rejects(sync(),{code:'hadaya-identifier-original-grant'});
+  const catalogProof={identifier,recipientOriginalId:original,group:'001',baseColor:'gold',
+    status:'gifted',grantedAt:Timestamp.fromMillis(ms)};
+  await db.doc(catalog).set({...catalogProof,recipientOriginalId:peerId});
+  await assert.rejects(sync(),{code:'hadaya-identifier-original-grant'});
+  await db.doc(catalog).set(catalogProof);
+  assert.equal((await sync()).replayed,false);
+  assert.equal((await sync()).replayed,true);
+  assert.equal((await getDocFromServer(doc(client(),view))).data().idGifts[0].acceptance,null);
+  await assert.rejects(use(identifier,1),{code:'active-id-ownership-unproven'});
   await db.doc(receipt).set({identifier,originalId:original,group:'001',receivedAt:Timestamp.fromMillis(ms+1)});
+  assert.equal((await sync()).view.idGifts[0].acceptance.receivedMs,ms+1);
   await db.doc(aliasPath).set({aliasId:identifier,originalId:peerId,baseColor:'gold'});
   await assert.rejects(use(identifier,1),{code:'active-id-ownership-unproven'});
   await db.doc(aliasPath).delete();
@@ -1550,7 +1563,7 @@ test('04/06 all eight original tasks share one ledger and a new day retains past
   assert.equal((await db.collection(base+'/events').get()).size,9);
 });
 
-const {dailyCommandId,executeDailyTaskCommandCandidate}=require('./uid-ownership-projection.cjs');
+const {dailyCommandId,executeDailyTaskCommandCandidate,publishLabDailyTasks}=require('./uid-ownership-projection.cjs');
 const trafficCatalog=JSON.parse(readFileSync('traffic-reward-catalog.json','utf8'));
 async function commandFixture(){
   const {build}=require('./uid-trusted-fixture.cjs');
@@ -1567,6 +1580,54 @@ async function submitCommand(clientDb,action,target,{choice=null,selection=null,
   return {id,existed};
 }
 const processCommand=id=>executeDailyTaskCommandCandidate({store,uid,commandId:id,nowMs:Date.now(),catalog:trafficCatalog});
+test('04/12 audited admin task publication and native claim share the original task and award once',async()=>{
+  await commandFixture();
+  const {iraqDayId,midnightUtcForIraqDay}=require('./deda_daily_task_publisher.js');
+  const at=Date.now(), dayId=iraqDayId(at), start=midnightUtcForIraqDay(dayId).getTime();
+  const slotId='open_map', sourceId='preview_'+slotId, phone='9647700000000';
+  const titleAr='افتح خارطة ديدا';
+  const changes={action:slotId,titleAr,titleEn:titleAr,targetCount:1,rewardUnit:'points',rewardAmount:5,url:''};
+  const stamp=Timestamp.fromMillis(start-1000);
+  await db.doc('admins/'+uid).set({uid,email:'deda-qa-test@example.com',
+    role:'general_manager',active:true,status:'active',accountKey:phone});
+  const gateway=db.doc('admin_entry_access/'+phone);
+  const proof={adminUid:uid,accountKey:phone,active:true,status:'active',
+    accessType:'general_manager_gateway',allowedRole:'general_manager'};
+  await gateway.set({...proof,active:false});
+  await db.doc('admin_daily_schedule_previews/'+sourceId).set({...changes,slotId,
+    status:'pending',createdByUid:uid,updatedByUid:uid,revision:1,
+    effectiveAt:Timestamp.fromMillis(start),updatedAt:stamp});
+  const publish=async()=> (await publishLabDailyTasks({store,uid,nowMs:start})).find(r=>r.slotId===slotId).outcome;
+  const audit=db.doc('admin_audit/task_admin_daily_schedule_previews_'+sourceId+'_1');
+  const receipt={action:'daily_schedule_preview_prepared',adminUid:uid,adminRole:'general_manager',
+    revision:1,slotId,sourceId,sourceCollection:'admin_daily_schedule_previews',createdAt:stamp,after:changes};
+  await audit.set(receipt);
+  assert.equal(await publish(),'preview-not-authorized');
+  await gateway.set(proof);
+  await audit.delete();
+  assert.equal(await publish(),'preview-not-authorized');
+  await audit.set(receipt);
+  const publications=await Promise.all([publish(),publish()]);
+  assert.deepEqual(publications.sort(),['already-published','published-config-only']);
+  const path='deda_daily_published_task_slots/'+slotId;
+  const owner=client(), second=client();
+  const published=(await assertSucceeds(getDocFromServer(doc(second,path)))).data();
+  assert.equal(published.titleAr,titleAr);
+  assert.equal(published.effectiveDay,dayId);
+  await assertFails(getDocFromServer(doc(client('foreign'),path)));
+  await assertFails(setDoc(doc(owner,path),{...published,rewardAmount:100}));
+
+  const before=(await db.doc(base).get()).data();
+  const eventCount=(await db.collection(base+'/events').get()).size;
+  const complete=await submitCommand(owner,'complete',slotId,{dayId});
+  assert.equal((await processCommand(complete.id)).awarded,false);
+  const claim=await submitCommand(second,'claim',slotId,{dayId});
+  await Promise.all([processCommand(claim.id),processCommand(claim.id)]);
+  const after=(await db.doc(base).get()).data();
+  assert.deepEqual(after.balances,{...before.balances,points:before.balances.points+5,
+    coins:before.balances.coins+10,xp:before.balances.xp+20});
+  assert.equal((await db.collection(base+'/events').get()).size,eventCount+1);
+});
 test('04/06 native request contract records completion, claims coins/XP/points once and reads same response on two devices',async()=>{
   await commandFixture();const a=client(),b=client(),before=(await db.doc(base).get()).data();
   for(const task of ['open_map','open_saved_place']){
