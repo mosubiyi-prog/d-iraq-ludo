@@ -1806,6 +1806,30 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       DedaStage04ProfileView profile, Map<String,dynamic> gift) {
     final root='deda_lab_uid_authority/${profile.uid}';
     final revision=profile.inventoryRevision+1;
+    final row=_adminGiftRow(gift,profile.uid);
+    if (gift['sourceType']=='weekly_league') {
+      final match=RegExp(r'^deda-weekly-(20[0-9]{2}-[0-9]{2}-[0-9]{2})-DEDA-QA1234
+    final next=<String,dynamic>{
+      ...profile._source.inventory, 'revision':revision,
+      'diamondGifts':[
+        ...profile.diamondGiftRecords.where((existing) =>
+            (existing as Map)['giftId']!=row['giftId']),
+        row,
+      ],
+    };
+    tx.update(db.doc('$root/inventory/current'),next);
+    tx.update(db.doc('$root/inventorySources/current'),next);
+    tx.set(db.doc('$root/inventoryHistory/$revision'),next);
+  }
+
+)
+          .firstMatch(gift['giftId'] as String);
+      if (match==null) throw StateError('weekly-gift-key');
+      final week=match.group(1)!;
+      row['giftId']='deda-weekly-$week-${profile.uid}';
+      row['sourceType']='weekly_league';
+      row['weekId']=week;
+    }
     final next=<String,dynamic>{
       ...profile._source.inventory, 'revision':revision,
       'diamondGifts':[
@@ -1877,23 +1901,27 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   /// Weekly gifts keep their existing verified claim path.
   static Future<Map<String,dynamic>?> claimAdminGift(
       String originalId,String giftId) async {
-    if (!adminGiftWalletLabMode || !giftsLabMode ||
-        !RegExp(r'^[A-Za-z0-9]{20}$').hasMatch(giftId)) return null;
+    final weekly=RegExp(r'^deda-weekly-20[0-9]{2}-[0-9]{2}-[0-9]{2}-DEDA-QA1234$').hasMatch(giftId);
+    if (weekly ? !giftsInboxLabMode : (!adminGiftWalletLabMode || !giftsLabMode ||
+        !RegExp(r'^[A-Za-z0-9]{20}$').hasMatch(giftId))) return null;
     final opening=await openGiftsInbox(originalId);
     final profile=opening.requireCurrent();
-    if (!profile.diamondGiftRecords.any((row) =>
+    if (!weekly && !profile.diamondGiftRecords.any((row) =>
         row is Map && row['sourceType']=='admin' && row['giftId']==giftId)) return null;
-    if (!giftsClaimCandidateEnabled) throw StateError('gift-claim-held');
+    if (weekly ? !leagueGiftClaimCandidateEnabled : !giftsClaimCandidateEnabled) {
+      throw StateError('gift-claim-held');
+    }
     final db=FirebaseFirestore.instanceFor(app:Firebase.app());
     final ref=db.collection('deda_diamond_gifts').doc(giftId);
     final balance=db.collection('deda_diamond_gift_balances').doc(originalId);
     final result=await db.runTransaction((tx) async {
       final current=await readGiftInventoryInTransaction(tx,db,opening);
       final snap=await tx.get(ref), balanceSnap=await tx.get(balance);
-      final gift=verifyAdminDiamondGift(current,giftId,snap.data()??{});
+      final gift=weekly ? DedaStage04LeagueRead.verifyWeeklyGift(current,giftId,snap.data()??{})
+          : verifyAdminDiamondGift(current,giftId,snap.data()??{});
       if (gift['status']!='pending') throw StateError('gift-already-claimed');
       final previous = balanceSnap.exists ? (balanceSnap.data()?['balance']) : 0;
-      if (previous is! int || previous<0) throw StateError('gift-balance-unverified');
+      if (previous is! int || previous<0 || (balanceSnap.exists && balanceSnap.data()?['publicId']!=originalId)) throw StateError('gift-balance-unverified');
       final amount=gift['amount'] as int;
       final claimed=<String,dynamic>{...gift,'status':'received',
         'claimedAt':Timestamp.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch)};

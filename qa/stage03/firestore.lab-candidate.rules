@@ -1754,30 +1754,49 @@ service cloud.firestore {
         'amount':d.amount,'status':d.status,'createdMs':d.createdAt.toMillis(),
         'receivedMs':d.status == 'received' ? d.claimedAt.toMillis() : null};
     }
+    function labWeeklyGiftIdentity(g,w) {
+      return w is string && labLeagueWeek(w) &&
+        g.giftId == 'deda-weekly-'+w+'-DEDA-QA1234' &&
+        g.sourceType == 'weekly_league' && g.adminUid == 'deda-weekly-league-system' &&
+        g.targetPublicId == '@DEDA-QA1234' && labHadayaOwner(g) &&
+        g.amount is int && g.amount > 0 && g.amount <= 1000000;
+    }
+    function labGiftRow(g,tail) {
+      return tail.sourceType == 'weekly_league'
+        ? {'giftId':'deda-weekly-'+tail.weekId+'-'+mapUid(),'uid':mapUid(),
+          'sourceType':'weekly_league','weekId':tail.weekId,'amount':g.amount,'status':g.status,
+          'createdMs':g.createdAt.toMillis(),
+          'receivedMs':g.status == 'received' ? g.claimedAt.toMillis() : null}
+        : labAdminGiftRow(g.giftId,g);
+    }
     function labAdminGiftInventory(uid,b,d) {
       let s = labAdminGiftInventoryPath(uid,'inventorySources','current');
       let h = labAdminGiftInventoryPath(uid,'inventoryHistory',string(d.revision));
       let tail = d.diamondGifts[d.diamondGifts.size()-1];
-      let p = labAdminGiftPath(tail.giftId);
+      let p = labAdminGiftPath(tail.sourceType == 'weekly_league' ?
+        'deda-weekly-'+tail.weekId+'-DEDA-QA1234' : tail.giftId);
       let g = getAfter(p).data;
       return d.diff(b).affectedKeys().hasOnly(['revision','diamondGifts']) &&
         d.revision == b.revision + 1 && d.diamondGifts.size() <= 200 &&
         d.diamondGifts.toSet().size() == d.diamondGifts.size() &&
         get(s).data == b && getAfter(s).data == d && !exists(h) && getAfter(h).data == d &&
-        g.sourceType == 'admin' && g.giftId == tail.giftId && tail == labAdminGiftRow(tail.giftId,g) &&
+        (tail.sourceType == 'weekly_league' ? labWeeklyGiftIdentity(g,tail.weekId) && exists(p)
+          : g.sourceType == 'admin' && g.giftId == tail.giftId) && tail == labGiftRow(g,tail) &&
         (!exists(p)
-          ? g.status == 'pending' && d.diamondGifts.size() == b.diamondGifts.size() + 1 &&
+          ? g.sourceType == 'admin' && g.status == 'pending' && d.diamondGifts.size() == b.diamondGifts.size() + 1 &&
             d.diamondGifts.hasAll(b.diamondGifts)
           : g.status == 'received' && get(p).data.status == 'pending' &&
-            b.diamondGifts.hasAll([labAdminGiftRow(tail.giftId,get(p).data)]) &&
+            b.diamondGifts.hasAll([labGiftRow(get(p).data,tail)]) &&
             d.diamondGifts.size() == b.diamondGifts.size() &&
-            d.diamondGifts.hasAll(b.diamondGifts.removeAll([labAdminGiftRow(tail.giftId,get(p).data)])));
+            d.diamondGifts.hasAll(b.diamondGifts.removeAll([labGiftRow(get(p).data,tail)])));
     }
     function labAdminGiftProjected(g) {
       let v = labAdminGiftInventoryPath(mapUid(),'inventory','current');
       let d = getAfter(v).data;
+      let tail = d.diamondGifts[d.diamondGifts.size()-1];
       return d.revision == get(v).data.revision + 1 &&
-        d.diamondGifts[d.diamondGifts.size()-1] == labAdminGiftRow(g.giftId,g);
+        (g.sourceType == 'weekly_league' ? labWeeklyGiftIdentity(g,tail.weekId)
+          : g.sourceType == 'admin') && tail == labGiftRow(g,tail);
     }
     function labAdminGiftDebit(uid,b,d) {
       let p = labAdminGiftPath(d.lastGiftId);
@@ -1813,7 +1832,8 @@ service cloud.firestore {
     }
     function labAdminGiftClaim(id,b,d) {
       let p = labAdminGiftBalancePath(b.targetPublicId);
-      return b.sourceType == 'admin' && b.adminUid == mapUid() && b.giftId == id &&
+      return (b.sourceType == 'admin' && b.adminUid == mapUid() ||
+          b.sourceType == 'weekly_league' && b.adminUid == 'deda-weekly-league-system') && b.giftId == id &&
         b.status == 'pending' && d.status == 'received' &&
         d.diff(b).affectedKeys().hasOnly(['status','claimedAt']) &&
         labAdminGiftTime(d.claimedAt) && d.claimedAt >= b.createdAt &&
@@ -1828,7 +1848,7 @@ service cloud.firestore {
         (exists(w) ? d.diff(get(w).data).affectedKeys().hasOnly(['balance','lastClaimGiftId','updatedAt'])
           : d.keys().hasOnly(['publicId','balance','lastClaimGiftId','updatedAt','createdAt']) &&
             d.createdAt == request.time) &&
-        get(p).data.targetPublicId == id && get(p).data.sourceType == 'admin' &&
+        get(p).data.targetPublicId == id && get(p).data.sourceType in ['admin','weekly_league'] &&
         get(p).data.status == 'pending' && getAfter(p).data.status == 'received' &&
         d.balance == (exists(w) ? get(w).data.balance : 0) + get(p).data.amount;
     }

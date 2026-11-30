@@ -1800,3 +1800,39 @@ test('04/06 missing daily projection cannot reset the ad limit or erase an alrea
   await assert.rejects(processCommand(second.id),{code:'task-award-history-conflict'});
   assert.deepEqual((await db.doc(base).get()).data(),before);
 });
+
+test('02 original weekly payout and atomic protected Hadaya claim across two sessions',async()=>{
+  await seedFriendActionFixture();
+  const inv=fixture();inv.diamondGifts=[admin()];await seed(inv);await apply();
+  const docs=await buildLeagueCandidate({store,uid,weekId});
+  const batch=db.batch();for(const [p,v] of Object.entries(docs))batch.set(db.doc(p),v);
+  batch.set(db.doc('deda_weekly_direct_prize_plans/'+weekId),{weekId,amounts:[250,200,150,100,100,100,100,100,100,100]});
+  batch.set(db.doc('deda_weekly_direct_control/active'),{weekId,paused:false});await batch.commit();
+  await settleLeagueCandidate({store,uid,weekId,atMs:ms+100});
+  const id='deda-weekly-'+weekId+'-'+original.slice(1),g='deda_diamond_gifts/'+id,b='deda_diamond_gift_balances/'+original;
+  const a=client(),second=client(),pending=await read(),now=Timestamp.now();
+  const row=pending.diamondGifts.find(x=>x.sourceType==='weekly_league');
+  assert.equal(row.status,'pending');
+  assert.equal((await getDocFromServer(doc(a,g))).data().status,'pending');
+  assert.equal((await getDocFromServer(doc(second,b))).exists(),false);
+  const next={...pending,revision:pending.revision+1,diamondGifts:[...pending.diamondGifts.filter(x=>x.giftId!==row.giftId),{...row,status:'received',receivedMs:now.toMillis()}]};
+  const claim=(actor,amount=250,omit=false)=>{
+    const batch=writeBatch(actor);
+    batch.update(doc(actor,g),{status:'received',claimedAt:now});
+    batch.set(doc(actor,b),{publicId:original,balance:amount,lastClaimGiftId:id,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    if(!omit)for(const p of [view,source,base+'/inventoryHistory/'+next.revision])batch.set(doc(actor,p),next);
+    return batch.commit();
+  };
+  await assertFails(claim(a,251));await assertFails(claim(a,250,true));await assertFails(claim(client('foreign')));
+  const results=await Promise.allSettled([claim(a),claim(second)]);
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+  for(const actor of [a,second]){
+    const data=(await getDocFromServer(doc(actor,view))).data();
+    assert.equal(data.diamondGifts.filter(x=>x.sourceType==='weekly_league'&&x.status==='pending').length,0);
+    assert.equal((await getDocFromServer(doc(actor,b))).data().balance,250);
+    assert.equal((await getDocFromServer(doc(actor,g))).data().status,'received');
+  }
+  await assertFails(claim(a));assert.equal((await db.doc(b).get()).data().balance,250);
+  assert.equal((await db.collection(base+'/inventoryHistory').get()).size,3);
+  assert.deepEqual((await read()).frames,pending.frames);
+});
