@@ -1808,21 +1808,7 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     final revision=profile.inventoryRevision+1;
     final row=_adminGiftRow(gift,profile.uid);
     if (gift['sourceType']=='weekly_league') {
-      final match=RegExp(r'^deda-weekly-(20[0-9]{2}-[0-9]{2}-[0-9]{2})-DEDA-QA1234
-    final next=<String,dynamic>{
-      ...profile._source.inventory, 'revision':revision,
-      'diamondGifts':[
-        ...profile.diamondGiftRecords.where((existing) =>
-            (existing as Map)['giftId']!=row['giftId']),
-        row,
-      ],
-    };
-    tx.update(db.doc('$root/inventory/current'),next);
-    tx.update(db.doc('$root/inventorySources/current'),next);
-    tx.set(db.doc('$root/inventoryHistory/$revision'),next);
-  }
-
-)
+      final match=RegExp(r'^deda-weekly-(20[0-9]{2}-[0-9]{2}-[0-9]{2})-DEDA-QA1234$')
           .firstMatch(gift['giftId'] as String);
       if (match==null) throw StateError('weekly-gift-key');
       final week=match.group(1)!;
@@ -1833,9 +1819,9 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     final next=<String,dynamic>{
       ...profile._source.inventory, 'revision':revision,
       'diamondGifts':[
-        ...profile.diamondGiftRecords.where((row) =>
-            (row as Map)['giftId']!=gift['giftId']),
-        _adminGiftRow(gift,profile.uid),
+        ...profile.diamondGiftRecords.where((existing) =>
+            (existing as Map)['giftId']!=row['giftId']),
+        row,
       ],
     };
     tx.update(db.doc('$root/inventory/current'),next);
