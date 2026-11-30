@@ -975,11 +975,15 @@ function generateLeagueCandidateRules(originalRules){
   return originalRules.replace(tail,()=>root+tail);
 }
 
-// Project an original receipt after the existing issue or claim transaction.
-// This trusted demo worker only writes the protected inventory and history.
-async function syncHadayaReceiptCandidate({store,uid,kind,id}){
+// Reuse the existing Stage71 grant and Stage74 receipt in the protected
+// inventory transaction. Optional issue/receive operations are trusted
+// emulator-only, never a public callable, client authority or catalog seed.
+async function syncHadayaReceiptCandidate({store,uid,kind,id,operation='sync',
+    color=null,recipientOriginalId=null,nowMs=null}){
   requireDemo(store,uid);
   requireThat(kind==='identifier'?alias(id):kind==='admin'&&key(id),'hadaya-receipt-key');
+  requireThat(operation==='sync'||(kind==='identifier'&&['grant','receive'].includes(operation)&&
+    stamp(nowMs)),'hadaya-identifier-operation');
   const base='deda_lab_uid_authority/'+uid;
   const source=base+'/inventorySources/current',view=base+'/inventory/current';
   return store.runTransaction(async tx=>{
@@ -1001,16 +1005,62 @@ async function syncHadayaReceiptCandidate({store,uid,kind,id}){
     const identifier=kind==='identifier'?'identifier':'giftId';
     const previous=old[field].find(row=>row[identifier]===id);
     let projected;
+    const writes=[];
     if(kind==='identifier'){
-      const grant=await tx.get('deda_stage71_granted_registry/'+id);
-      const receipt=await tx.get('deda_stage74_id_gift_receipts/'+id);
+      const gp='deda_stage71_granted_registry/'+id,rp='deda_stage74_id_gift_receipts/'+id;
+      const cp='deda_stage71_admin_catalog/'+id;
+      let grant=await tx.get(gp),receipt=await tx.get(rp),catalog=null;
+      if(operation!=='sync'){
+        catalog=await tx.get(cp);
+        requireThat(id!==originalId&&catalog?.identifier===id&&catalog.group==='001'&&
+          Number.isInteger(catalog.sequence)&&catalog.sequence>=1&&catalog.sequence<=100&&
+          ['gold','diamond','royal','pink'].includes(catalog.baseColor),'hadaya-identifier-catalog');
+        const {Timestamp}=require('firebase-admin/firestore');
+        if(operation==='grant'){
+          requireThat(recipientOriginalId===originalId&&['gold','diamond','royal','pink'].includes(color),
+            'hadaya-identifier-recipient-color');
+          const admin=await tx.get('admins/'+uid),phone=admin?.accountKey;
+          requireThat(admin?.uid===uid&&admin.email==='deda-qa-test@example.com'&&
+            admin.active===true&&admin.status==='active'&&admin.role==='general_manager'&&
+            typeof phone==='string'&&/^9647[0-9]{9}$/.test(phone),'hadaya-identifier-manager');
+          const gateway=await tx.get('admin_entry_access/'+phone);
+          requireThat(gateway?.accountKey===phone&&gateway.adminUid===uid&&gateway.active===true&&
+            gateway.status==='active'&&gateway.allowedRole==='general_manager'&&
+            gateway.accessType==='general_manager_gateway','hadaya-identifier-manager');
+          if(grant===null){
+            requireThat(!previous&&receipt===null&&catalog.status==='available'&&
+              catalog.recipientOriginalId==null&&catalog.grantedAt==null,'hadaya-identifier-unavailable');
+            for(const p of ['deda_share_ids/','deda_public_alias_routes/',
+              'deda_owned_identifier_registry/','deda_owned_identifier_aliases/']){
+              requireThat(await tx.get(p+id)===null,'hadaya-identifier-collision');
+            }
+            const time=Timestamp.fromMillis(nowMs);
+            grant={identifier:id,recipientOriginalId:originalId,group:catalog.group,
+              baseColor:color,kind:'gifted',grantedByUid:uid,grantedAt:time};
+            catalog={...catalog,status:'gifted',recipientOriginalId:originalId,baseColor:color,grantedAt:time};
+            writes.push([gp,grant],[cp,catalog]);
+          }else{
+            requireThat(grant.baseColor===color&&grant.recipientOriginalId===originalId,
+              'hadaya-identifier-locked');
+          }
+        }else{
+          requireThat(previous&&grant?.recipientOriginalId===originalId&&grant.kind==='gifted'&&
+            grant.grantedAt?.toMillis?.()===previous.grant.grantedMs&&nowMs>=previous.grant.grantedMs,
+            'hadaya-identifier-not-granted');
+          if(receipt===null){
+            requireThat(previous.acceptance===null,'hadaya-identifier-receipt-missing');
+            receipt={identifier:id,originalId,group:grant.group,receivedAt:Timestamp.fromMillis(nowMs)};
+            writes.push([rp,receipt]);
+          }
+        }
+      }
       requireThat(grant?.identifier===id&&grant.recipientOriginalId===originalId&&
         grant.kind==='gifted'&&(!previous||
           grant.group===previous.grant.group&&grant.baseColor===previous.grant.baseColor),
         'hadaya-identifier-original-receipt');
       const grantedMs=grant.grantedAt?.toMillis?.();
-      if(!previous || receipt===null){
-        const catalog=await tx.get('deda_stage71_admin_catalog/'+id);
+      if(operation!=='sync'||!previous || receipt===null){
+        catalog??=await tx.get(cp);
         requireThat(grant.grantedByUid===uid&&stamp(grantedMs)&&
           (!previous||previous.grant.grantedMs===grantedMs)&&
           catalog?.identifier===id&&catalog.recipientOriginalId===originalId&&
@@ -1019,7 +1069,9 @@ async function syncHadayaReceiptCandidate({store,uid,kind,id}){
           'hadaya-identifier-original-grant');
       }
       if(receipt!==null)requireThat(receipt.identifier===id&&
-        receipt.originalId===originalId&&receipt.group===grant.group,
+        receipt.originalId===originalId&&receipt.group===grant.group&&
+        (operation==='sync'||stamp(receipt.receivedAt?.toMillis?.())&&
+          receipt.receivedAt.toMillis()>=grantedMs&&receipt.receivedAt.toMillis()<=nowMs),
         'hadaya-identifier-original-receipt');
       projected={identifier:id,grant:previous?.grant??{
         uid,identifier:id,group:grant.group,baseColor:grant.baseColor,kind:'gifted',grantedMs,
@@ -1060,13 +1112,17 @@ async function syncHadayaReceiptCandidate({store,uid,kind,id}){
         status:receipt.status,createdMs,
         receivedMs:receipt.status==='received'?receipt.claimedAt?.toMillis?.():null};
     }
-    if(equal(previous,projected))return {replayed:true,view:old};
+    if(equal(previous,projected)){
+      requireThat(writes.length===0,'hadaya-identifier-partial-write');
+      return {replayed:true,view:old};
+    }
     const next=parse({...old,revision:old.revision+1,
       [field]:previous ? old[field].map(row=>row[identifier]===id?projected:row)
         : [...old[field],projected]},uid);
     preserve(old,next);
     const history=base+'/inventoryHistory/'+next.revision;
     requireThat(await tx.get(history)===null,'hadaya-receipt-inventory');
+    for(const [path,row] of writes)tx.set(path,row);
     tx.set(source,next);tx.set(view,next);tx.set(history,next);
     return {replayed:false,view:next};
   });

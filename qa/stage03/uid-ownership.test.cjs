@@ -1836,3 +1836,61 @@ test('02 original weekly payout and atomic protected Hadaya claim across two ses
   assert.equal((await db.collection(base+'/inventoryHistory').get()).size,3);
   assert.deepEqual((await read()).frames,pending.frames);
 });
+
+test('03 existing catalog grant -> Hadaya pending -> receipt -> active profile, atomic and exactly once',async()=>{
+  await seedFriendActionFixture();
+  const inv=fixture();inv.idGifts=[];await seed(inv);await apply();
+  const {build}=require('./uid-trusted-fixture.cjs');
+  await db.doc(base).set(build()[base]);
+  const phone='9647700000000',adminPath='admins/'+uid,gatewayPath='admin_entry_access/'+phone;
+  const adminProof={uid,email:'deda-qa-test@example.com',accountKey:phone,displayName:'Synthetic manager',
+    active:true,status:'active',role:'general_manager'};
+  const gateway={adminUid:uid,accountKey:phone,active:true,status:'active',allowedRole:'general_manager',
+    accessType:'general_manager_gateway'};
+  await db.doc(adminPath).set(adminProof);await db.doc(gatewayPath).set(gateway);
+  const catalog='deda_stage71_admin_catalog/'+identifier,registry='deda_stage71_granted_registry/'+identifier,
+    receipt='deda_stage74_id_gift_receipts/'+identifier;
+  const originalCatalog={identifier,group:'001',sequence:1,baseColor:'gold',status:'available'};
+  await db.doc(catalog).set(originalCatalog);
+  const active='deda_stage71_active_identifier/'+original,pub='deda_public_active_aliases/'+original;
+  await db.doc(active).set({originalId:original,activeId:original,updatedAt:Timestamp.fromMillis(ms)});
+  await db.doc(pub).set({originalId:original,activeId:original,baseColor:null,updatedAt:Timestamp.fromMillis(ms)});
+  const operate=(operation,opts={})=>syncHadayaReceiptCandidate({store,uid,kind:'identifier',
+    id:identifier,operation,nowMs:ms+1000,color:'royal',recipientOriginalId:original,...opts});
+  const use=(revision)=>activateOwnedId({store,uid,identifier,expectedRevision:revision});
+  await assert.rejects(operate('receive'),{code:'hadaya-identifier-not-granted'});
+  await assert.rejects(operate('grant',{recipientOriginalId:peerId}),{code:'hadaya-identifier-recipient-color'});
+  await db.doc(gatewayPath).update({active:false});
+  await assert.rejects(operate('grant'),{code:'hadaya-identifier-manager'});
+  await db.doc(gatewayPath).set(gateway);
+  await db.doc('deda_share_ids/'+identifier).set({publicId:identifier,ownerUid:other});
+  await assert.rejects(operate('grant'),{code:'hadaya-identifier-collision'});
+  await db.doc('deda_share_ids/'+identifier).delete();
+  assert.equal((await db.doc(registry).get()).exists,false);
+  assert.equal((await read()).revision,1);
+  const issue=await Promise.all([operate('grant'),operate('grant')]);
+  assert.equal(issue.filter(x=>x.replayed).length,1);
+  const pending=await read();
+  assert.equal(pending.idGifts.length,1);assert.equal(pending.idGifts[0].acceptance,null);
+  assert.equal(pending.idGifts[0].grant.baseColor,'royal');
+  assert.equal((await db.doc(catalog).get()).data().status,'gifted');
+  assert.equal((await db.doc(registry).get()).data().baseColor,'royal');
+  await assert.rejects(operate('grant',{color:'gold'}),{code:'hadaya-identifier-locked'});
+  await assert.rejects(use(1),{code:'active-id-ownership-unproven'});
+  const acceptance=await Promise.all([operate('receive',{nowMs:ms+2000}),operate('receive',{nowMs:ms+2000})]);
+  assert.equal(acceptance.filter(x=>x.replayed).length,1);
+  for(const actor of [client(),client()]){
+    const snapshot=(await getDocFromServer(doc(actor,view))).data();
+    assert.equal(snapshot.idGifts[0].acceptance.receivedMs,ms+2000);
+    assert.equal(snapshot.idGifts[0].grant.baseColor,'royal');
+  }
+  await assertFails(getDocFromServer(doc(client('foreign'),view)));
+  await assertFails(setDoc(doc(client(),receipt),{identifier,originalId:original,group:'001',receivedAt:serverTimestamp()}));
+  const before=(await db.doc(base).get()).data(),selected=await use(1);
+  assert.equal(selected.view.profile.activeId,identifier);
+  assert.equal(selected.view.profile.fixedColor,'royal');
+  assert.equal((await db.doc(pub).get()).data().activeId,identifier);
+  assert.equal((await db.doc(base+'/inventoryHistory/3').get()).exists,true);
+  assert.deepEqual((await db.doc(base).get()).data(),before);
+  assert.deepEqual((await read()).frames,inv.frames);
+});
