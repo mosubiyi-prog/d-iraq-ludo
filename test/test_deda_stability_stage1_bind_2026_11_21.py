@@ -84,6 +84,32 @@ class Stage1SessionBinding(unittest.TestCase):
         with self.assertRaises(ValueError):
             binder.bind(self.root, verify_only=True)
 
+    def test_existing_owner_pin_proof_preserves_assembled_runtime_waits(self):
+        path = self.root / FILES[1]
+        source = path.read_text()
+        # Match the existing reconcile_stage2_auth_conflicts reviewed overlay,
+        # not a new auth lane or replacement SDK.
+        for raw, guarded in (
+            ("await _ensurePinSessionForAccount(accountKey);",
+             "await DedaAuthRuntime.wait(() => _ensurePinSessionForAccount(accountKey));"),
+            ("await _provePin(\n      accountKey: accountKey, pin: pin, expectedOriginalUid: expectedUid);",
+             "await DedaAuthRuntime.wait(() => _provePin(\n      accountKey: accountKey, pin: pin, expectedOriginalUid: expectedUid));"),
+            ("await _openSession(accountKey, expectedOriginalUid: expectedUid);",
+             "await DedaAuthRuntime.wait(() => _openSession(accountKey, expectedOriginalUid: expectedUid));"),
+        ):
+            self.assertEqual(source.count(raw), 1)
+            source = source.replace(raw, guarded, 1)
+        path.write_text(source)
+        binder.bind(self.root)
+        binder.bind(self.root, verify_only=True)
+        bound = path.read_text()
+        proof = "final String? expectedUid = await DedaAuthRuntime.wait(() => _verifiedExistingPinUid(accountKey));"
+        self.assertIn(proof, bound)
+        self.assertIn("? await DedaAuthRuntime.wait(() => _ensurePinSessionForAccount(accountKey))", bound)
+        path.write_text(bound.replace(proof, "final String? expectedUid = await _verifiedExistingPinUid(accountKey);", 1))
+        with self.assertRaises(ValueError):
+            binder.bind(self.root, verify_only=True)
+
     def test_legacy_admin_authority_requires_explicit_role_and_fresh_proof(self):
         binder.bind(self.root)
         path = self.root / FILES[0]

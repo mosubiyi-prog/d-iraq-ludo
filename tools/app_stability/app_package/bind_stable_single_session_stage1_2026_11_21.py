@@ -317,23 +317,38 @@ def patch_pin(text: str) -> str:
     # Real existing-account entry must always prove its original UID before
     # PIN/session writes, even when the old optional linked-owner flag is off.
     # Reuse the existing server directory/projection/immutable route proof.
-    text = change_once(text,
-        """    final expectedUid = dedaLinkedOwnerCompatEnabled
+    raw_proof = "await _verifiedExistingPinUid(accountKey)"
+    guarded_proof = "await DedaAuthRuntime.wait(() => _verifiedExistingPinUid(accountKey))"
+    # The assembled source already serializes PIN and session writes.
+    # Preserve that same lane for the additional mandatory proof.
+    proof_call = guarded_proof if "await DedaAuthRuntime.wait(() => _openSession(" in text else raw_proof
+    text = change_variant(text, [
+        ("""    final expectedUid = dedaLinkedOwnerCompatEnabled
         ? await _verifiedExistingPinUid(accountKey)
-        : null;""",
-        """    final String? expectedUid = await _verifiedExistingPinUid(accountKey);""", path)
+        : null;""", "    final String? expectedUid = " + proof_call + ";"),
+        ("""    final expectedUid = dedaLinkedOwnerCompatEnabled
+        ? await DedaAuthRuntime.wait(() => _verifiedExistingPinUid(accountKey))
+        : null;""", "    final String? expectedUid = " + guarded_proof + ";"),
+    ], path)
     # A proven non-anonymous owner must not be switched by the legacy helper.
     # Only accept the already-proven live principal; preserve new enrollment.
-    text = change_once(text,
-        """    final user = await _ensurePinSessionForAccount(accountKey);
-    if (expectedOriginalUid != null && user.uid != expectedOriginalUid) {""",
-        """    final user = expectedOriginalUid == null
-        ? await _ensurePinSessionForAccount(accountKey)
+    session_tail = """
+    if (expectedOriginalUid != null && user.uid != expectedOriginalUid) {"""
+    session_replacement = """    final user = expectedOriginalUid == null
+        ? {call}
         : FirebaseAuth.instance.currentUser;
-    if (user == null) {
+    if (user == null) {{
       throw StateError('original-pin-session-principal-changed');
-    }
-    if (expectedOriginalUid != null && user.uid != expectedOriginalUid) {""", path)
+    }}""" + session_tail.replace("{", "{{")
+    session_calls = (
+        "await _ensurePinSessionForAccount(accountKey)",
+        "await DedaAuthRuntime.wait(() => _ensurePinSessionForAccount(accountKey))",
+    )
+    text = change_variant(text, [
+        ("    final user = " + call + ";" + session_tail,
+         session_replacement.format(call=call))
+        for call in session_calls
+    ], path)
     text = change_once(text,
         """    final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) {
@@ -473,10 +488,16 @@ def bind(project: Path, *, verify_only: bool = False) -> dict:
                 login = original.split(
                     "  static Future<Map<String, dynamic>> signIn({", 1
                 )[1].split("  static Future<void> markCurrentDeviceTrusted()", 1)[0]
-                proof = "final String? expectedUid = await _verifiedExistingPinUid(accountKey);"
-                if (login.count(proof) != 1 or
-                    login.index(proof) > login.index("await _provePin(") or
-                    login.index("await _provePin(") > login.index("await _openSession(") or
+                proof_raw = "final String? expectedUid = await _verifiedExistingPinUid(accountKey);"
+                proof_guarded = "final String? expectedUid = await DedaAuthRuntime.wait(() => _verifiedExistingPinUid(accountKey));"
+                guarded = "await DedaAuthRuntime.wait(() => _openSession(" in login
+                proof = proof_guarded if guarded else proof_raw
+                pin_call = ("await DedaAuthRuntime.wait(() => _provePin(" if guarded else "await _provePin(")
+                session_call = ("await DedaAuthRuntime.wait(() => _openSession(" if guarded else "await _openSession(")
+                if (login.count(proof) != 1 or login.count(pin_call) != 1 or
+                    login.count(session_call) != 1 or
+                    login.index(proof) > login.index(pin_call) or
+                    login.index(pin_call) > login.index(session_call) or
                     "expectedOriginalUid: expectedUid" not in login or
                     "final expectedUid = dedaLinkedOwnerCompatEnabled" in login):
                     raise ValueError("STAGE1_VERIFY_EXISTING_OWNER_PIN_PROOF")
