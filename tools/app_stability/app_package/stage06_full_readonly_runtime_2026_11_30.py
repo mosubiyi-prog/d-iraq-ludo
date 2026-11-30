@@ -3,6 +3,21 @@ import stage02_lab_android_runtime_2026_11_25 as runtime
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import threading
+import re
+
+TRACE=re.compile(r'\bDEDA_HOME_TRACE_(?:SETTINGS_BEGIN|SETTINGS_LOADED|SETTINGS_READY|SETTINGS_HELD|ORIGINAL_BUILD|ORIGINAL_FRAME)\b')
+
+
+def trace_reader(proc):
+    seen=set()
+    for line in proc.stdout:
+        match=TRACE.search(line)
+        if match and match.group() not in seen:
+            seen.add(match.group())
+            print(match.group(),flush=True)
+    print('HOME_TRACE_STREAM_ENDED',flush=True)
+
 
 
 def wait_live_node(label, timeout=65):
@@ -47,6 +62,11 @@ if __name__ == '__main__':
     password=os.environ.pop('LAB_HOME_PASSWORD','')
     if len(password)<16: raise RuntimeError('dedicated lab secret required')
     runtime.adb('install','-r',os.environ['STAGE02_APK'])
+    # Stream only allowlisted milestones; never emit raw logcat or UI dumps.
+    trace=subprocess.Popen(['adb','logcat','-T','1','-v','brief','-s','flutter:I'],
+                           stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                           text=True,bufsize=1)
+    threading.Thread(target=trace_reader,args=(trace,),daemon=True).start()
     try:
         runtime.adb('shell','pm','clear',runtime.PACKAGE)
         start()
@@ -86,6 +106,11 @@ if __name__ == '__main__':
             raise
         print('PASS_ORIGINAL_HOME_RENDERED_AFTER_VERIFIED_UID')
     finally:
+        trace.terminate()
+        try:
+            trace.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            trace.kill()
         try:
             runtime.adb('uninstall',runtime.PACKAGE)
         except (RuntimeError, subprocess.TimeoutExpired):

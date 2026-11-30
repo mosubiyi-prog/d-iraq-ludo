@@ -313,9 +313,48 @@ class DedaApp extends StatelessWidget {''')
           }, child: const Text('OPEN_DEDA')),""")
     e=once(e,"    setState(() { _busy = true; _status = 'CHECKING'; });\n    try {\n      final snapshot",
       "    _homeProof = null; _homeName = null;\n    setState(() { _busy = true; _status = 'CHECKING'; });\n    try {\n      final snapshot")
+    # Only the isolated QA manifest: select Skia rather than Impeller.
+    # Keep every original HomePage, map, route, guard and permission intact.
+    manifest=root/'android/app/src/main/AndroidManifest.xml'
+    tree=ET.parse(manifest)
+    app=tree.getroot().find('application')
+    gate.require(app is not None, 'FULL_HOME_MANIFEST_REQUIRED')
+    key='io.flutter.embedding.android.EnableImpeller'
+    nodes=[n for n in app.findall('meta-data') if n.get('{'+ANDROID+'}name')==key]
+    gate.require(len(nodes)<=1,'DUPLICATE_RENDERER_METADATA')
+    node=nodes[0] if nodes else ET.SubElement(app,'meta-data',{'{'+ANDROID+'}name':key})
+    node.set('{'+ANDROID+'}value','false')
+    tree.write(manifest,encoding='utf-8',xml_declaration=True)
+    # Fixed, non-sensitive startup milestones. Never log account values.
+    a=s.index('class _HomePageState ')
+    z=s.index('\nclass ',a+len('class _HomePageState '))
+    region=s[a:z]
+    region=once(region,'      final lease=DedaStage03LabStorage.captureSettingsIntent();',
+      "      debugPrint('DEDA_HOME_TRACE_SETTINGS_BEGIN');\n      final lease=DedaStage03LabStorage.captureSettingsIntent();")
+    region=once(region,'      await DedaPreferences.loadUidSettings(reload:reload);',
+      "      await DedaPreferences.loadUidSettings(reload:reload);\n      debugPrint('DEDA_HOME_TRACE_SETTINGS_LOADED');")
+    region=once(region,'      if(mounted && lease()) setState(() { _settingsHomeReady=true; _settingsHomeError=false; });',
+      "      if(mounted && lease()) {\n        debugPrint('DEDA_HOME_TRACE_SETTINGS_READY');\n        setState(() { _settingsHomeReady=true; _settingsHomeError=false; });\n      }")
+    region=once(region,'      if(mounted) setState(() { _settingsHomeReady=false; _settingsHomeError=true; });',
+      "      debugPrint('DEDA_HOME_TRACE_SETTINGS_HELD');\n      if(mounted) setState(() { _settingsHomeReady=false; _settingsHomeError=true; });")
+    region=once(region,'  bool _settingsHomeReady=false, _settingsHomeError=false;',
+      '  bool _settingsHomeReady=false, _settingsHomeError=false;\n  bool _labHomeFrameScheduled=false;')
+    region=once(region,'  Widget build(BuildContext context) {\n    if(DedaStage03LabStorage.settingsLabMode &&',
+      """  Widget build(BuildContext context) {
+    if (DedaStage03LabStorage.settingsLabMode && _settingsHomeReady &&
+        _settingsHomeLease?.call()==true && !_labHomeFrameScheduled) {
+      _labHomeFrameScheduled=true;
+      debugPrint('DEDA_HOME_TRACE_ORIGINAL_BUILD');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if(mounted) debugPrint('DEDA_HOME_TRACE_ORIGINAL_FRAME');
+      });
+    }
+    if(DedaStage03LabStorage.settingsLabMode &&""")
+    s=s[:a]+region+s[z:]
     main.write_text(s)
     entry.write_text(e)
     print('PASS_ORIGINAL_HOME_BOUND_TO_VERIFIED_LAB_SNAPSHOT_NO_PHONE_LOGIN')
+    print('PASS_QA_SKIA_RENDERER_AND_FIXED_HOME_TRACE_ONLY')
 
 
 if __name__ == '__main__':

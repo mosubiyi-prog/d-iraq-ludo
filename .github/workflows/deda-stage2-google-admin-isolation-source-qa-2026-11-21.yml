@@ -787,6 +787,9 @@ jobs:
           assert root.find('application').get(ns+'allowBackup')=='false'
           assert all(n.get(ns+'name')!='com.google.firebase.provider.FirebaseInitProvider' for n in root.iter('provider'))
           assert any(n.get(ns+'name')=='android.permission.INTERNET' for n in root.iter('uses-permission'))
+          renderer=[n for n in root.find('application').findall('meta-data') if n.get(ns+'name')=='io.flutter.embedding.android.EnableImpeller']
+          assert len(renderer)==1 and renderer[0].get(ns+'value')=='false'
+          print('PASS_PACKAGED_QA_SKIA_RENDERER_NO_ORIGINAL_SECTION_REMOVED')
           PY
           signer="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
           "$signer" verify --verbose "$apk"
