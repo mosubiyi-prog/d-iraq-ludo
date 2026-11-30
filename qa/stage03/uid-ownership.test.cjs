@@ -1962,9 +1962,19 @@ test('04 inter-section purchase after actual weekly gift receipt refreshes the e
   const install=async value=>{await env.cleanup();env=await initializeTestEnvironment({projectId,firestore:{rules:value}});};
   try{
     await install(rules);
-    await seedStorePurchase();
+    // Seed each protected revision once. The independent store fixture also
+    // seeds account/current and inventory/current; combining both fixtures
+    // would attempt to replace revision 1 without its matching history.
     await seedFriendActionFixture();
+    const {build}=require('./uid-trusted-fixture.cjs');
+    await db.doc(base).set(build()[base]);
     const inv=fixture();inv.diamondGifts=[admin()];await seed(inv);await apply();
+    const owned=inv.frames[0],createdAt=Timestamp.fromMillis(owned.receipt.createdMs);
+    await db.doc('deda_lab_frame_receipts/'+original+'/frames/'+owned.frameId).set(
+      {publicId:original,frameId:owned.frameId,kind:'lab_frame',cost:1000,createdAt});
+    await db.doc('deda_lab_owned_frames/'+original+'/frames/'+owned.frameId).set(
+      {publicId:original,frameId:owned.frameId,receiptId:original+'_'+owned.frameId,createdAt});
+    await db.doc(nativeStorePath).set({originalId:original,ownedFrames:[owned.frameId],pendingFrames:[]});
     await db.doc(walletGiftPath).set({publicId:original,balance:700});
     await refreshWallet({store,uid});
     const walletPath=base+'/wallet/current',stale=(await db.doc(walletPath).get()).data();
