@@ -51,6 +51,21 @@ class StoreBindingPreflight(unittest.TestCase):
                         self.assertIn('DedaStage03LabStorage.readStorePurchaseBalance(',new)
                         self.assertIn('priceDiamonds = 1000',new)
 
+    def test_direct_store_refreshes_the_same_wallet_before_checkout(self):
+        storage = (ROOT/'lib/deda_stage03_lab_uid_storage_2026_11_25.dart').read_text()
+        refresh = storage.split('static Future<int> _refreshStoreWalletCandidate(',1)[1].split(
+            'static Future<int> readStorePurchaseBalance(',1)[0]
+        self.assertIn("DedaStage04PersonalWallet.fromSources(", refresh)
+        self.assertIn("tx.set(wallet,next)", refresh)
+        self.assertNotIn("tx.set(root,", refresh)
+        self.assertNotIn("tx.update(", refresh)
+        checkout = storage.split('static Future<void> performStoreCheckoutCandidate(',1)[1].split(
+            'static Future<DedaStage04ProfileRead> readStoreProfile(',1)[0]
+        self.assertEqual(checkout.count('await _refreshStoreWalletCandidate(originalId)'),1)
+        self.assertIn('DedaStage04StoreDirectRows.prepare(', checkout)
+        self.assertIn('for(final entry in writes.entries){tx.set(db.doc(entry.key),entry.value);}',checkout)
+        self.assertIn('verifiedPaidFrameIds.contains(frameId)',checkout)
+
     def test_profile_route_uses_existing_foil(self):
         # Reuse actual profile binder literal, not a guessed main.dart header.
         import bind_stage2_profile_owner_2026_11_23 as profile

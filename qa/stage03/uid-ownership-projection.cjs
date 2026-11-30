@@ -239,14 +239,18 @@ async function walletEvidence(tx,uid){
       (!Object.hasOwn(gift,'ownerUid')||gift.ownerUid===uid)&&money(gift.balance),
       'wallet-gift-source-unproven');
     const admin=await tx.get('admins/'+uid);
-    const access=await tx.get('admin_entry_access/'+uid);
+    const phone=admin?.accountKey;
+    const scoped=typeof phone==='string'&&/^9647[0-9]{9}$/.test(phone);
+    const access=await tx.get('admin_entry_access/'+(scoped?phone:uid));
     const personal=await tx.get('deda_gm_personal_diamond_wallets/'+uid);
     // Only the demo's explicit active GM role AND gateway may admit a
     // personal wallet. Missing gift balance or ambiguous roles always HOLD.
     const hasManagerPersonal=admin?.role==='general_manager'&&admin.active===true&&
-      admin.status==='active'&&access?.accountKey===uid&&access.active===true&&
+      admin.status==='active'&&access?.accountKey===(scoped?phone:uid)&&access.active===true&&
       access.status==='active'&&access.accessType==='general_manager_gateway'&&
-      access.allowedRole==='general_manager';
+      access.allowedRole==='general_manager'&&
+      (scoped?admin.uid===uid&&admin.email==='deda-qa-test@example.com'&&access.adminUid===uid:
+        (phone==null||phone===uid));
     let managerPersonal=0;
     if(hasManagerPersonal){
       requireThat(personal&&personal.accountKey===uid&&money(personal.balance),
@@ -1282,11 +1286,18 @@ function generateStoreDirectCandidateRules({store,uid,originalRules}){
     '    function stExpectedReceipt(a) { return {"format":1,"accountKey":'+u+',"source":"cosmetic-debit-v1","sourceId":"stage04-store-frame|" + '+o+' + "|" + a.frameId,"kind":"spend","delta":{"points":0,"coins":0,"xp":0,"earnedDiamonds":0-a.payment.earnedDiamonds}}; }\n'+
     '    function stRole(w) {\n'+
     '      let admin = '+p('admins/'+uid)+'; let access = '+p('admin_entry_access/'+uid)+';\n'+
-    '      return w.hasManagerPersonal ? get(admin).data.role == "general_manager" && get(admin).data.active == true && get(admin).data.status == "active" && get(access).data.accountKey == '+u+' && get(access).data.active == true && get(access).data.status == "active" && get(access).data.accessType == "general_manager_gateway" && get(access).data.allowedRole == "general_manager" : !exists(admin) && !exists(access) && !exists(stPersonal());\n'+
+    '      return w.hasManagerPersonal ? (get(admin).data.get("accountKey","") == "" || get(admin).data.get("accountKey","") == '+u+') ? get(admin).data.role == "general_manager" && get(admin).data.active == true && get(admin).data.status == "active" && get(access).data.accountKey == '+u+' && get(access).data.active == true && get(access).data.status == "active" && get(access).data.accessType == "general_manager_gateway" && get(access).data.allowedRole == "general_manager" : labAdmin() : !exists(admin) && !exists(access) && !exists(stPersonal());\n'+
     '    }\n'+
     '    function stIdentity() {\n'+
     '      let user = get('+p('users/'+uid)+').data; let session = get('+p('deda_sessions/'+uid)+').data; let route = get('+p('deda_share_ids/'+original)+').data;\n'+
     '      return user.accountKey == '+u+' && user.sharePersonalId == '+o+' && session.uid == '+u+' && session.accountKey == '+u+' && route.ownerUid == '+u+' && route.publicId == '+o+' && route.kind == "personal" && route.active == true;\n'+
+    '    }\n'+
+    // The existing wallet document is a derived cache, not an issuer.
+    // Rebuild only from the canonical protected sources before checkout;
+    // never trust a client-proposed balance, role or revision.
+    '    function stRefresh(w) {\n'+
+    '      let progress=get(stRoot()).data; let inv=get(stInv()).data; let account=get(stAccount()).data; let gift=get(stGift()).data;\n'+
+    '      return owner('+u+') && w.keys().hasOnly(["format","uid","complete","sourceKind","progressVersion","inventoryRevision","accountRevision","originalId","giftResidual","managerPersonal","hasManagerPersonal"]) && w.format==1 && w.uid=='+u+' && w.complete==true && w.sourceKind=="synthetic-lab-wallet-v1" && w.originalId=='+o+' && account.uid=='+u+' && account.profile.originalId=='+o+' && inv.uid=='+u+' && inv.complete==true && progress.accountKey=='+u+' && w.progressVersion==progress.version && w.inventoryRevision==inv.revision && w.accountRevision==account.revision && gift.publicId=='+o+' && (!gift.keys().hasAny(["ownerUid"]) || gift.ownerUid=='+u+') && w.giftResidual==gift.balance && stMoney(w.giftResidual) && stMoney(w.managerPersonal) && stMoney(progress.balances.earnedDiamonds) && w.giftResidual+w.managerPersonal+progress.balances.earnedDiamonds<=9007199254740990 && w.hasManagerPersonal is bool && (w.hasManagerPersonal ? get(stPersonal()).data.accountKey=='+u+' && get(stPersonal()).data.balance==w.managerPersonal : w.managerPersonal==0) && stRole(w) && stIdentity();\n'+
     '    }\n'+
     '    function stValidAudit(a,id) {\n'+
     '      let w=stW(); let progress=get(stRoot()).data; let e=progress.balances.earnedDiamonds; let pay=a.payment;\n'+
@@ -1298,7 +1309,7 @@ function generateStoreDirectCandidateRules({store,uid,originalRules}){
     '    }\n'+
     '    function stValidWallet(old,n,a) {\n'+
     '      let pay=a.payment; let inv=getAfter(stInv()).data; let gift=get(stGift()).data;\n'+
-    '      return old.uid == '+u+' && old.originalId == '+o+' && old.complete == true && old.inventoryRevision+1 == inv.revision && n.diff(old).affectedKeys().hasOnly(["progressVersion","inventoryRevision","giftResidual","managerPersonal"]) && n.progressVersion == a.progressVersion && n.inventoryRevision == inv.revision && n.giftResidual == old.giftResidual-pay.giftedDiamonds && n.managerPersonal == old.managerPersonal-pay.managerDiamonds && stMoney(n.giftResidual) && stMoney(n.managerPersonal) && gift.publicId == '+o+' && gift.balance == old.giftResidual && (pay.earnedDiamonds == 0 || getAfter(stRoot()).data.version == a.progressVersion) && (pay.giftedDiamonds == 0 || getAfter(stGift()).data.balance == n.giftResidual) && (pay.managerDiamonds == 0 || getAfter(stPersonal()).data.balance == n.managerPersonal);\n'+
+    '      return old.uid == '+u+' && old.originalId == '+o+' && old.complete == true && old.inventoryRevision+1 == inv.revision && n.diff(old).affectedKeys().hasOnly(["progressVersion","inventoryRevision","giftResidual","managerPersonal"]) && n.progressVersion == a.progressVersion && n.inventoryRevision == inv.revision && n.giftResidual == old.giftResidual-pay.giftedDiamonds && n.managerPersonal == old.managerPersonal-pay.managerDiamonds && stMoney(n.giftResidual) && stMoney(n.managerPersonal) && gift.publicId == '+o+' && gift.balance == old.giftResidual && (pay.earnedDiamonds == 0 || (getAfter(stRoot()).data.version == a.progressVersion && getAfter(stRoot()).data.balances.earnedDiamonds == get(stRoot()).data.balances.earnedDiamonds-pay.earnedDiamonds)) && (pay.giftedDiamonds == 0 || getAfter(stGift()).data.balance == n.giftResidual) && (pay.managerDiamonds == 0 || getAfter(stPersonal()).data.balance == n.managerPersonal);\n'+
     '    }\n'+
     '    match /'+root+'/framePurchases/{id} { allow create: if stValidAudit(request.resource.data,id); }\n'+
     '    match /'+root+'/inventory/current { allow update: if stNew() && stValidInventory(resource.data,request.resource.data,stA()); }\n'+
@@ -1307,7 +1318,7 @@ function generateStoreDirectCandidateRules({store,uid,originalRules}){
     '    match /deda_native_account_cosmetics/'+original+' { allow get: if owner('+u+'); allow update: if stNew() && resource.data.originalId == '+o+' && resource.data.pendingFrames.size()==0 && resource.data.ownedFrames.size()==get(stInv()).data.frames.size() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["ownedFrames","updatedAt"]) && request.resource.data.ownedFrames == resource.data.ownedFrames.concat([stFrame()]) && request.resource.data.updatedAt == stTime(stA()) && !exists(stPairReceipt(stFrame())) && getAfter(stPairReceipt(stFrame())).data == stExpectedPair(stA()); }\n'+
     '    match /deda_lab_frame_receipts/'+original+'/frames/{id} { allow create: if stNew() && id == stFrame() && request.resource.data == stExpectedPair(stA()) && !exists(stPairOwner(id)) && getAfter(stPairOwner(id)).data == stExpectedOwner(stA()); }\n'+
     '    match /deda_lab_owned_frames/'+original+'/frames/{id} { allow create: if stNew() && id == stFrame() && request.resource.data == stExpectedOwner(stA()) && stW().inventoryRevision == get(stInv()).data.revision && getAfter(stWallet()).data.inventoryRevision == getAfter(stInv()).data.revision && get(stAccount()).data.profile.originalId == '+o+' && get(stAccount()).data.uid == '+u+' && get(stAccount()).data.revision == stW().accountRevision; }\n'+
-    '    match /'+root+'/wallet/current { allow get: if owner('+u+'); allow update: if stNew() && stValidWallet(resource.data,request.resource.data,stA()); }\n'+
+    '    match /'+root+'/wallet/current { allow get: if owner('+u+'); allow create: if stRefresh(request.resource.data); allow update: if (request.resource.data.inventoryRevision == get(stInv()).data.revision ? stRefresh(request.resource.data) && request.resource.data.progressVersion >= resource.data.progressVersion && request.resource.data.inventoryRevision >= resource.data.inventoryRevision && request.resource.data.accountRevision >= resource.data.accountRevision : stNew() && stValidWallet(resource.data,request.resource.data,stA())); }\n'+
     '    match /'+root+' { allow update: if stNew() && stA().payment.earnedDiamonds > 0 && resource.data.accountKey == '+u+' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["version","balances"]) && request.resource.data.version == resource.data.version+1 && request.resource.data.version == stA().progressVersion && request.resource.data.balances.diff(resource.data.balances).affectedKeys().hasOnly(["earnedDiamonds"]) && request.resource.data.balances.earnedDiamonds == resource.data.balances.earnedDiamonds-stA().payment.earnedDiamonds && stMoney(request.resource.data.balances.earnedDiamonds) && !exists(stReceipt(stA().eventKey)) && getAfter(stReceipt(stA().eventKey)).data == stExpectedReceipt(stA()); }\n'+
     '    match /'+root+'/receipts/{key} { allow create: if stNew() && key == stA().eventKey && stA().payment.earnedDiamonds > 0 && request.resource.data == stExpectedReceipt(stA()) && !exists(stEvent(key)) && getAfter(stEvent(key)).data.receipt == request.resource.data; }\n'+
     '    match /'+root+'/events/{key} { allow create: if stNew() && key == stA().eventKey && stA().payment.earnedDiamonds > 0 && request.resource.data == {"format":1,"accountKey":'+u+',"eventKey":key,"receipt":stExpectedReceipt(stA()),"receiptId":key,"appliedVersion":stA().progressVersion,"afterBalances":getAfter(stRoot()).data.balances,"createdAt":stTime(stA())}; }\n'+

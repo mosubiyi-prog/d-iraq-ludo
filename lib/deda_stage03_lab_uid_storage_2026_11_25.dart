@@ -2635,10 +2635,55 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   static const storeDirectCandidateEnabled = storeCheckoutCandidateEnabled &&
       bool.fromEnvironment('DEDA_STAGE04_STORE_DIRECT_CANDIDATE');
 
+  // Refresh the existing derived wallet from authoritative documents only.
+  // No debit here: price and ownership still commit in the checkout transaction.
+  static Future<int> _refreshStoreWalletCandidate(String originalId) async {
+    if(!storeDirectCandidateEnabled)throw StateError('store-direct-disabled');
+    final opening=await readStoreProfile(originalId),current=_intent();
+    void check(){if(!current())throw const DedaPrivateDataStale();opening.requireCurrent();}
+    await _io.verifyOwner(uid,uid,check);
+    final db=FirebaseFirestore.instanceFor(app:Firebase.app());
+    final root=db.doc('deda_lab_uid_authority/$uid');
+    final wallet=root.collection('wallet').doc('current');
+    final result=await db.runTransaction<int>((tx) async {
+      check();
+      final p=await tx.get(root),i=await tx.get(root.collection('inventory').doc('current')),
+        a=await tx.get(root.collection('account').doc('current'));
+      final g=await tx.get(db.doc('deda_diamond_gift_balances/$originalId'));
+      final m=await tx.get(db.doc('deda_gm_personal_diamond_wallets/$uid'));
+      final prior=await tx.get(wallet);
+      check();
+      for(final row in [p,i,a,g,m,prior]){
+        if(row.metadata.isFromCache||row.metadata.hasPendingWrites)throw const DedaPrivateDataConflict();
+      }
+      if(!p.exists||!i.exists||!a.exists||!g.exists)throw const DedaPrivateDataConflict();
+      final fresh=DedaStage04ProfileView.fromProtected(DedaStage03ProtectedSnapshot.decode(
+        expectedUid:uid,progress:p.data(),inventory:i.data(),account:a.data()));
+      final verified=DedaStage04PersonalWallet.fromSources(
+        opening.requireCurrent(),fresh,g.data(),m.data());
+      final next=<String,dynamic>{'format':1,'uid':uid,'complete':true,
+        'sourceKind':'synthetic-lab-wallet-v1','progressVersion':fresh.progressRevision,
+        'inventoryRevision':fresh.inventoryRevision,'accountRevision':fresh.accountRevision,
+        'originalId':fresh.originalId,'giftResidual':verified.giftResidual,
+        'managerPersonal':verified.managerPersonal,'hasManagerPersonal':verified.hasManagerPersonal};
+      final old=prior.data();
+      if(old!=null && (old['uid']!=uid||old['originalId']!=originalId||
+          old['sourceKind']!='synthetic-lab-wallet-v1'))throw const DedaPrivateDataConflict();
+      if(old==null||old.length!=next.length||!next.entries.every((e)=>old[e.key]==e.value)){
+        check();
+        tx.set(wallet,next);
+      }
+      return verified.visibleDiamonds;
+    });
+    check();
+    return result;
+  }
+
   static Future<int> readStorePurchaseBalance(String originalId) async {
     if (!storeCheckoutCandidateEnabled) {
       throw StateError('store-central-spend-authority-held');
     }
+    if(storeDirectCandidateEnabled)return _refreshStoreWalletCandidate(originalId);
     final opening=await readStoreProfile(originalId),current=_intent();
     void check(){if(!current())throw const DedaPrivateDataStale();opening.requireCurrent();}
     await _io.verifyOwner(uid,uid,check);
@@ -2662,6 +2707,7 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     if(!RegExp(r'^FRAME_(03|0[5-9]|1[0-6])$').hasMatch(frameId)) {
       throw ArgumentError('unknown-paid-frame');
     }
+    if(storeDirectCandidateEnabled)await _refreshStoreWalletCandidate(originalId);
     final opening=await readStoreProfile(originalId), current=_intent();
     void check(){if(!current())throw const DedaPrivateDataStale();opening.requireCurrent();}
     await _io.verifyOwner(uid,uid,check);

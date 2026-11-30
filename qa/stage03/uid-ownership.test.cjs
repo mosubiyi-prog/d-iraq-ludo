@@ -1955,3 +1955,56 @@ test('03 existing native grant, receipt and profile-selection transactions obey 
   assert.deepEqual((await read()).frames,inv.frames);
   assert.equal((await db.doc(pub).get()).data().baseColor,'royal');
 });
+
+test('04 inter-section purchase after actual weekly gift receipt refreshes the existing wallet and debits once',async()=>{
+  const originalRules=readFileSync('firestore.rules','utf8');
+  const rules=generateStoreDirectCandidateRules({store,uid,originalRules});
+  const install=async value=>{await env.cleanup();env=await initializeTestEnvironment({projectId,firestore:{rules:value}});};
+  try{
+    await install(rules);
+    await seedStorePurchase();
+    await seedFriendActionFixture();
+    const inv=fixture();inv.diamondGifts=[admin()];await seed(inv);await apply();
+    await db.doc(walletGiftPath).set({publicId:original,balance:700});
+    await refreshWallet({store,uid});
+    const walletPath=base+'/wallet/current',stale=(await db.doc(walletPath).get()).data();
+    const docs=await buildLeagueCandidate({store,uid,weekId});
+    const setup=db.batch();for(const [p,v] of Object.entries(docs))setup.set(db.doc(p),v);
+    setup.set(db.doc('deda_weekly_direct_prize_plans/'+weekId),{weekId,amounts:[250,200,150,100,100,100,100,100,100,100]});
+    setup.set(db.doc('deda_weekly_direct_control/active'),{weekId,paused:false});await setup.commit();
+    await settleLeagueCandidate({store,uid,weekId,atMs:ms+100});
+    const id='deda-weekly-'+weekId+'-'+original.slice(1),giftPath='deda_diamond_gifts/'+id;
+    const a=client(),second=client(),pending=await read(),now=new Date();
+    const gift=pending.diamondGifts.find(x=>x.sourceType==='weekly_league');
+    const received={...pending,revision:pending.revision+1,diamondGifts:[...pending.diamondGifts.filter(x=>x.giftId!==gift.giftId),
+      {...gift,status:'received',receivedMs:now.getTime()}]};
+    const claim=writeBatch(a);
+    claim.update(doc(a,giftPath),{status:'received',claimedAt:now});
+    claim.update(doc(a,walletGiftPath),{balance:950,lastClaimGiftId:id,updatedAt:serverTimestamp()});
+    for(const p of [view,source,base+'/inventoryHistory/'+received.revision])claim.set(doc(a,p),received);
+    await assertSucceeds(claim.commit());
+    assert.deepEqual((await db.doc(walletPath).get()).data(),stale);
+    const fresh=await readWallet();
+    assert.equal(fresh.giftResidual,950);
+    const moneyBefore=(await db.doc(base).get()).data();
+    await assertFails(setDoc(doc(a,walletPath),{...fresh,giftResidual:99999}));
+    await assertFails(setDoc(doc(a,walletPath),{...fresh,hasManagerPersonal:true,managerPersonal:1000000}));
+    await assertFails(setDoc(doc(a,walletPath),stale));
+    await assertFails(setDoc(doc(client('foreign'),walletPath),fresh));
+    await assertSucceeds(setDoc(doc(second,walletPath),fresh));
+    assert.deepEqual((await db.doc(base).get()).data(),moneyBefore);
+    assert.deepEqual(await read(),received);
+    const plan=await prepareStoreFrameCandidate({store,uid,frameId:'FRAME_05'}),rows=plan.rows;
+    const buy=(actor,entries)=>{const batch=writeBatch(actor);for(const row of entries)batch.set(doc(actor,row.p),storeExactClientValue(row.after));return batch.commit();};
+    for(const entry of rows)await assertFails(buy(a,rows.filter(r=>r.p!==entry.p)));
+    await assertSucceeds(buy(a,rows));await assertFails(buy(second,rows));
+    const final=(await getDocFromServer(doc(second,view))).data();
+    assert.deepEqual(final.frames.map(r=>r.frameId),['FRAME_03','FRAME_05']);
+    assert.deepEqual(final.diamondGifts,received.diamondGifts);
+    assert.deepEqual(final.idGifts,received.idGifts);
+    assert.equal((await db.doc(walletGiftPath).get()).data().balance,150);
+    assert.equal((await db.doc(base).get()).data().balances.earnedDiamonds,0);
+    assert.deepEqual((await db.doc(walletPath).get()).data(),await readWallet());
+    assert.equal((await purchaseStore('FRAME_05')).replayed,true);
+  }finally{await install(originalRules);}
+});
