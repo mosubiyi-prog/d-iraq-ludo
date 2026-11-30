@@ -161,6 +161,47 @@ async function main(){
       findings[label]=a.state;
       console.log('STAGE04_LIVE_SOURCE',label,a.state);
     }
+    // Point 06: inspect fixed intersection sources before full app admission.
+    // Read only, using the already verified lab UID and existing two clients.
+    stage='stage06-intersection-readiness';
+    const fixed=accountRows[accountView], relation=fixed.friends[0],
+      week=fixed.league[0], peerId=relation.recipientPublicId,
+      peerUid=relation.recipientUid;
+    require(peerId==='@DEDA-QA5678'&&peerUid==='synthetic-peer-001'&&
+      week.weekId==='2026-10-31'&&relation.members.includes(uid));
+    const ranking='deda_weekly_direct_weeks/'+week.weekId;
+    const intersectionSpecs=[
+      ['friends-directory','deda_share_ids/'+peerId,d=>d.publicId===peerId&&d.ownerUid===peerUid&&d.kind==='personal'&&d.active===true],
+      ['friends-profile','deda_social_profiles/'+peerId,d=>d.publicId===peerId&&d.ownerUid===peerUid&&d.displayName===relation.recipientName&&
+        ['avatarStyle','frameStyle','backgroundStyle','level'].every(k=>Number.isInteger(d[k]))&&Array.isArray(d.badges)&&d.badges.every(v=>typeof v==='string')],
+      ['friends-relation','deda_friendships/'+relation.pairKey,d=>d.pairKey===relation.pairKey&&same(d.members,relation.members)&&
+        d.requesterUid===uid&&d.recipientUid===peerUid&&d.status===relation.status&&
+        d.requesterPublicId===o&&d.recipientPublicId===peerId],
+      ['league-proof',ranking,d=>d.format===1&&d.synthetic===true&&d.complete===true&&d.ownerUid===uid&&d.weekId===week.weekId&&
+        Number.isSafeInteger(d.accountRevision)&&d.accountRevision>=1&&d.accountRevision<=fixed.revision&&Array.isArray(d.rows)&&
+        d.rows.some(x=>x.publicId===o&&x.ownerUid===uid&&same(x.claimedKeys,week.claimedKeys)&&x.reachedMs===fixed.tasks[0].claimedMs)],
+      ['league-owner-score',ranking+'/scores/'+o,d=>d.publicId===o&&d.weekId===week.weekId&&d.weeklyXp===week.weeklyXp&&
+        d.completedTasks===week.completedTasks&&same(d.claimedKeys,week.claimedKeys)&&d.updatedAt?.toMillis?.()===fixed.tasks[0].claimedMs],
+      ['store-native-cosmetics','deda_native_account_cosmetics/'+o,d=>d.originalId===o&&Array.isArray(d.ownedFrames)&&Array.isArray(d.pendingFrames)],
+    ];
+    const intersection={};
+    for(const [label,path,valid] of intersectionSpecs){
+      const a=await inspect(first,path,valid),b=await inspect(second,path,valid);
+      require(a.state===b.state);
+      if(a.value!==undefined||b.value!==undefined)require(same(a.value,b.value));
+      intersection[label]=a.state;
+      console.log('STAGE06_LIVE_INTERSECTION',label,a.state);
+    }
+    if(Object.values(intersection).some(s=>s!=='verified-shape')){
+      console.log('BLOCK_STAGE06_INTERSECTION_SOURCE_READINESS');
+      process.exitCode=1;
+    }else{
+      console.log('PASS_STAGE06_FIXED_INTERSECTION_READS_TWO_CLIENTS');
+    }
+    // This is fixed-fixture read evidence, not current week, write authority,
+    // app admission or an APK. Never change or publish rules from this probe.
+    console.log('STAGE06_RUNTIME_AND_MUTATION_AUTHORITY_NOT_PROVEN');
+    stage='stage04-profile-live-readiness';
     // A successful read is not proof of issuance or mutation authorization.
     // Missing/denied residuals must not be converted into zero. Never infer
     // a real prize code from the synthetic fixture. Evidence-only outcome.
