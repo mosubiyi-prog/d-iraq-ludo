@@ -2026,3 +2026,49 @@ test('04 inter-section purchase after actual weekly gift receipt refreshes the e
     assert.equal((await purchaseStore('FRAME_05')).replayed,true);
   }finally{await install(originalRules);}
 });
+
+test('05 league card peer uses the existing friend transaction and standings survive unrelated account revisions',async()=>{
+  const initial=await seedFriendActionFixture();
+  await db.doc('deda_social_profiles/'+peerId).update({avatarStyle:1,frameStyle:0,backgroundStyle:0,level:1,badges:[]});
+  const peerTasks=[{claimKey:'2026-11-01|long_trip',dayId:'2026-11-01',
+    taskId:'long_trip',completedMs:claimMs-10,claimedMs:claimMs-9}];
+  const docs=await buildLeagueCandidate({store,uid,weekId,peerTasks});
+  const ranking='deda_weekly_direct_weeks/'+weekId;
+  const seed=db.batch();for(const [p,v] of Object.entries(docs))seed.set(db.doc(p),v);await seed.commit();
+  const originalRules=readFileSync('firestore.rules','utf8');
+  const rules=generateLeagueCandidateRules(generateFriendCandidateRules(originalRules));
+  const local=await initializeTestEnvironment({projectId,firestore:{rules}});
+  try{
+    const c=(id=uid)=>local.authenticatedContext(id,{firebase:{sign_in_provider:'password'}}).firestore();
+    const owner=c(),second=c();
+    const proof=(await getDocFromServer(doc(owner,ranking))).data();
+    const score=(await getDocFromServer(doc(owner,ranking+'/scores/'+peerId))).data();
+    const peer=(await getDocFromServer(doc(owner,'deda_social_profiles/'+peerId))).data();
+    assert.equal(proof.rows.find(r=>r.publicId===peerId).ownerUid,peer.ownerUid);
+    assert.equal(score.displayName,peer.displayName);
+    const commit=(actor,next,omit='')=>{
+      const batch=writeBatch(actor);
+      for(const p of [acctView,acctSource,base+'/accountHistory/'+next.revision])
+        if(p!==omit)batch.set(doc(actor,p),next);
+      if(next.friends.length)batch.set(doc(actor,friendGraphPath),next.friends[0]);
+      else batch.delete(doc(actor,friendGraphPath));
+      return batch.commit();
+    };
+    const removed={...initial,revision:2,friends:[]};
+    await assertSucceeds(commit(owner,removed));
+    const pending={...removed,revision:3,friends:[{pairKey:[uid,other].sort().join('__'),
+      members:[uid,other],requesterUid:uid,recipientUid:other,requesterPublicId:original,
+      recipientPublicId:peerId,requesterName:initial.profile.displayName,recipientName:peer.displayName,
+      status:'pending',requestRevision:3}]};
+    await assertFails(commit(owner,pending,acctSource));
+    await assertFails(commit(c(other),pending));
+    await assertFails(commit(owner,{...pending,league:[]}));
+    await assertSucceeds(commit(owner,pending));await assertFails(commit(second,pending));
+    assert.deepEqual((await getDocFromServer(doc(second,acctView))).data(),pending);
+    assert.deepEqual((await getDocFromServer(doc(second,friendGraphPath))).data(),pending.friends[0]);
+    assert.deepEqual((await getDocFromServer(doc(second,ranking))).data(),proof);
+    assert.deepEqual((await getDocFromServer(doc(second,ranking+'/scores/'+peerId))).data(),score);
+    assert.equal((await db.doc('users/'+other).get()).exists,false);
+    assert.deepEqual(pending.tasks,initial.tasks);assert.deepEqual(pending.league,initial.league);
+  }finally{await local.cleanup();}
+});

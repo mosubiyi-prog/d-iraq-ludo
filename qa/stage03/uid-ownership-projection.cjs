@@ -828,12 +828,21 @@ async function leagueGiftEvidence({store,uid,weekId,atMs,inspectOnly=false,trans
     const proof=await get(weekPath);
     exact(proof,['format','synthetic','complete','ownerUid','weekId','accountRevision','rows']);
     requireThat(proof.format===1&&proof.synthetic===true&&proof.complete===true&&
-      proof.ownerUid===uid&&proof.weekId===weekId&&proof.accountRevision===acct.revision&&
+      proof.ownerUid===uid&&proof.weekId===weekId&&Number.isSafeInteger(proof.accountRevision)&&
+      proof.accountRevision>=1&&proof.accountRevision<=acct.revision&&
       Array.isArray(proof.rows)&&proof.rows.length<=2,'league-gift-ranking-conflict');
     const scores=await tx.get(db.collection(weekPath+'/scores').limit(3));
     requireThat(scores.size===proof.rows.length,'league-gift-ranking-conflict');
     const records=scores.docs.map(d=>({id:d.id,data:d.data()})),seen=new Set();
     const ownClaims=acct.league.find(x=>x.weekId===weekId)?.claimedKeys??[];
+    const ownTimes=acct.tasks.filter(t=>ownClaims.includes(t.claimKey)).map(t=>t.claimedMs);
+    if(proof.accountRevision!==acct.revision){
+      const prior=parseAccount(await get(base+'/accountHistory/'+proof.accountRevision),uid);
+      requireThat(prior.revision===proof.accountRevision&&equal(prior.profile,acct.profile)&&
+        equal(prior.league.find(x=>x.weekId===weekId)??null,acct.league.find(x=>x.weekId===weekId)??null)&&
+        equal(prior.tasks.filter(t=>ownClaims.includes(t.claimKey)),
+          acct.tasks.filter(t=>ownClaims.includes(t.claimKey))),'league-gift-ranking-conflict');
+    }
     for(const p of proof.rows){
       exact(p,['publicId','ownerUid','activeId','displayName','claimedKeys','reachedMs']);
       const isOwner=p.publicId===ownerId;
@@ -855,7 +864,8 @@ async function leagueGiftEvidence({store,uid,weekId,atMs,inspectOnly=false,trans
       requireThat(s&&s.publicId===p.publicId&&s.weekId===weekId&&
         s.displayName===p.displayName&&s.updatedAt?.toMillis?.()===p.reachedMs&&
         s.weeklyXp===20*p.claimedKeys.length&&s.completedTasks===p.claimedKeys.length&&
-        equal(s.claimedKeys,p.claimedKeys)&&(!isOwner||equal(p.claimedKeys,ownClaims)),
+        equal(s.claimedKeys,p.claimedKeys)&&(!isOwner||(equal(p.claimedKeys,ownClaims)&&
+          ownTimes.length===ownClaims.length&&p.reachedMs===Math.max(...ownTimes))),
         'league-gift-score-conflict');
     }
     requireThat(seen.has(ownerId)===(ownClaims.length>0),'league-gift-owner-score-missing');

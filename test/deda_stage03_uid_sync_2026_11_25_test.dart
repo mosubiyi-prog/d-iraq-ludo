@@ -490,6 +490,16 @@ void main(){
     expect(()=>verify(proof,{}),throwsStateError);
     expect(()=>verify(proof,{p.originalId:{...score,'weeklyXp':40}}),throwsStateError);
     expect(()=>verify({...proof,'rows':[{...row,'ownerUid':'other'}]},scores),throwsStateError);
+    final revised=DedaStage04ProfileView.fromProtected(DedaStage03ProtectedSnapshot.decode(
+      expectedUid:uid,progress:protectedProgress(),inventory:protectedInventory(),
+      account:{...a,'revision':2}));
+    Map<String,Map<String,dynamic>> after(Map<String,dynamic> evidence,Map<String,Map<String,dynamic>> values)=>
+      DedaStage04LeagueRead.verifyRankingProof(revised,'2026-10-31',evidence,values);
+    expect(after(proof,scores).keys,[p.originalId]);
+    expect(()=>after({...proof,'accountRevision':0},scores),throwsStateError);
+    expect(()=>after({...proof,'accountRevision':3},scores),throwsStateError);
+    expect(()=>after({...proof,'rows':[{...row,'reachedMs':at+2}]},
+      {p.originalId:{...score,'updatedAt':Timestamp.fromMillisecondsSinceEpoch(at+2)}}),throwsStateError);
   });
   test('04/03 protected weekly claims match score exactly and exclude frozen claims',(){
     final account=protectedAccount();

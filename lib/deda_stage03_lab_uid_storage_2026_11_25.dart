@@ -813,7 +813,10 @@ class DedaStage04LeagueRead {
     if(proof==null || proof.length!=7 || proof['format']!=1 ||
         proof['synthetic']!=true || proof['complete']!=true ||
         proof['ownerUid']!=p.uid || proof['weekId']!=week ||
-        proof['accountRevision']!=p.accountRevision || proof['rows'] is! List ||
+        // A friendship-only revision does not invalidate a server-owned
+        // ranking whose identity and exact protected claims still match.
+        proof['accountRevision'] is! int || (proof['accountRevision'] as int)<1 ||
+        (proof['accountRevision'] as int)>p.accountRevision || proof['rows'] is! List ||
         (proof['rows'] as List).length!=scores.length || scores.length>2)
       throw StateError('league-fixture-completeness');
     final result=<String,Map<String,dynamic>>{};
@@ -853,6 +856,15 @@ class DedaStage04LeagueRead {
       result[id]=Map<String,dynamic>.unmodifiable(Map<String,dynamic>.from(raw));
     }
     validateOwnerScore(p,week,scores[p.originalId]);
+    final ownerKeys=verifiedWeeks(p)[week]??const <String>{};
+    if(ownerKeys.isNotEmpty){
+      final times=(p._source.account['tasks'] as List)
+          .where((r)=>ownerKeys.contains((r as Map)['claimKey']))
+          .map((r)=>(r as Map)['claimedMs'] as int).toList()..sort();
+      if(times.length!=ownerKeys.length ||
+          result[p.originalId]?['reachedMs']!=times.last)
+        throw StateError('league-fixture-owner-reached-conflict');
+    }
     return Map.unmodifiable(result);
   }
 
@@ -1689,7 +1701,7 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       bool.fromEnvironment('DEDA_STAGE04_FRIEND_ACTIONS_CANDIDATE');
 
   static Future<String> performFriendCandidate(String action,String peerUid,
-      String peerPublicId,{String? renderedEvent}) async {
+      String peerPublicId,{String? renderedEvent,String? expectedPeerName}) async {
     if(!friendActionsCandidateEnabled || peerUid!='synthetic-peer-001' ||
         peerPublicId!='@DEDA-QA5678')throw StateError('friends-lab-authority-held');
     final opening=await readFriends(), current=_intent();
@@ -1720,7 +1732,9 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
           old['uid']!=uid || old['friends'] is! List ||
           (old['friends'] as List).length>1 || view.originalId!='@DEDA-QA1234' ||
           peer==null || peer['ownerUid']!=peerUid || peer['publicId']!=peerPublicId ||
-          peer['displayName'] is! String || route==null || route['ownerUid']!=peerUid ||
+          peer['displayName'] is! String ||
+          (expectedPeerName!=null && peer['displayName']!=expectedPeerName) ||
+          route==null || route['ownerUid']!=peerUid ||
           route['publicId']!=peerPublicId || route['kind']!='personal' || route['active']!=true)
         throw const DedaPrivateDataConflict();
       final rows=old['friends'] as List;

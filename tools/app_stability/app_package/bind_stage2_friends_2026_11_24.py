@@ -555,7 +555,7 @@ def patch_lab_service(src):
         ('  static Future<DedaSocialProfile?> findByPublicId(', '  static Stream<List<DedaFriendshipRecord>> watchRelations(',
          'if(stage04LabMode)return readLabPublicProfile(raw);'),
         ('  static Future<String> sendFriendRequest(', '  static Future<void> respondToRequest(',
-         "if(stage04LabMode){ if(!sender.stage04Current)throw StateError('friends-action-stale-session'); return DedaStage03LabStorage.performFriendCandidate('send',target.ownerUid,target.publicId); }"),
+         "if(stage04LabMode){ if(!sender.stage04Current)throw StateError('friends-action-stale-session'); return DedaStage03LabStorage.performFriendCandidate('send',target.ownerUid,target.publicId,expectedPeerName:target.displayName); }"),
         ('  static Future<void> respondToRequest(', '  static Future<void> removeRelation(',
          "if(stage04LabMode){ await _performLabFriendAction(accept?'accept':'reject',relationId,renderedEvent:stage04Event); return; }"),
         ('  static Future<void> removeRelation(', '  static Future<DedaSocialProfile?> profileForFriend(',

@@ -112,6 +112,9 @@ class WeeklySourceTests(unittest.TestCase):
             'friendRelationFor:'):
             self.assertIn(marker,bound)
         self.assertEqual(bound.count('DedaSocialService.sendFriendRequest('),1)
+        self.assertIn('league-social-request-readback',bound)
+        self.assertIn('setState(()=>_labFriends=updated)',bound)
+        self.assertLess(bound.index('league-social-request-readback'),bound.index('تم إرسال طلب الصداقة'))
         self.assertNotIn('FirebaseFirestore',mod.LAB_SOCIAL)
         self.assertNotIn('performFriendCandidate(',mod.LAB_SOCIAL)
         self.assertNotIn('claimAfterOriginalReward(',mod.LAB_SOCIAL)

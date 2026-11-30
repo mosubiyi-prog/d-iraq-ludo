@@ -608,7 +608,16 @@ LAB_SOCIAL = r'''
         // Reuse the original service and its fresh central transaction;
         // do not create a relation, task receipt or reward in this screen.
         await DedaSocialService.sendFriendRequest(sender:session,target:profile);
+        final updated=await DedaStage03LabStorage.readFriends();
+        check();
+        final relation=updated.requireCurrent();
+        final matches=relation.rows.where((r)=>r.peerUid==profile.ownerUid &&
+            r.peerPublicId==profile.publicId).toList();
+        if(relation.uid!=owner || matches.length!=1 ||
+            !const {'pending','accepted'}.contains(matches.single.status))
+          throw StateError('league-social-request-readback');
         if(_labSocialEnabled && session.stage04Current) {
+          setState(()=>_labFriends=updated);
           ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content:Text('تم إرسال طلب الصداقة')));
           unawaited(_read());
