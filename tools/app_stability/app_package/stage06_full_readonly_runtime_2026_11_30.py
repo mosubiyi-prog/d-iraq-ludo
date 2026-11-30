@@ -30,8 +30,21 @@ if __name__ == '__main__':
         runtime.tap('OPEN_DEDA')
         runtime.wait_node('DEDA_QA_ORIGINAL_HOME_ADMITTED',timeout=90)
         # Existing home labels, not a diagnostic page.
-        runtime.wait_node('حسابي',timeout=90)
-        runtime.wait_node('هداياي',timeout=90)
+        try:
+            runtime.wait_node('حسابي',timeout=90)
+            runtime.wait_node('هداياي',timeout=90)
+        except RuntimeError:
+            # Only fixed known screen-state labels; never dump personal UI.
+            known=('تعذر تأكيد إعدادات الحساب','إعادة التحميل',
+                   'DEDA_QA_SESSION_HELD_REOPEN_APP','DEDA_QA_ORIGINAL_HOME_ADMITTED')
+            try:
+                nodes=runtime.ui().iter('node')
+                found={label for n in nodes for label in known
+                       if label in (n.get('text','')+' '+n.get('content-desc',''))}
+                print('HOME_FIXED_SCREEN_STATES',','.join(sorted(found)),flush=True)
+            except Exception:
+                print('HOME_FIXED_SCREEN_STATES_UNAVAILABLE',flush=True)
+            raise
         print('PASS_ORIGINAL_HOME_RENDERED_AFTER_VERIFIED_UID')
     finally:
         runtime.adb('uninstall',runtime.PACKAGE)

@@ -28,13 +28,24 @@ class DedaStage04SettingsData {
     final result=<String,Object?>{...defaults,'deda_language_v1':'ar',
       for(final key in DedaPrivateDataPayload.uidPreferenceKeys)
         if(fields.containsKey(key)) key:fields[key]};
+    // Earlier UID journals preserved legacy display values byte-for-byte.
+    // Convert only recognized display preferences at the UI read boundary;
+    // never change the archived record, owner, or authority.
+    final rate=result['deda_speech_rate_v1'];
+    if (rate is double && rate.isFinite && rate>=0.1 && rate<=2.0) {
+      result['deda_speech_rate_v1']=rate.clamp(0.35,0.65).toDouble();
+    }
+    if (result['deda_default_travel_mode_v1']=='driving') {
+      result['deda_default_travel_mode_v1']='car';
+    }
     for(final entry in result.entries) { validate(entry.key,entry.value); }
     return Map.unmodifiable(result);
   }
   static DedaPrivateDataPayload change(DedaPrivateDataRevision opening,String key,Object? value) {
     validate(key,value);
+    final display=read(opening);
     return DedaPrivateDataPayload({
-      ...?opening.payload?.fields,...read(opening),key:value,
+      ...display,...?opening.payload?.fields,key:value,
     },uidScoped:true);
   }
 }
