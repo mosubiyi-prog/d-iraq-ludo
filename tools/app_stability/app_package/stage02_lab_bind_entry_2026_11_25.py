@@ -102,6 +102,74 @@ flutter:
     print('PASS_STAGE02_ENTRY_BOUND_'+mode.upper().replace('-','_'))
 
 
+def promote_full_readonly(root, config):
+    """Promote only the already assembled held entry to a real lab connection.
+    The original application remains unreachable. No mutation candidate enabled.
+    """
+    root = Path(root).resolve()
+    repo = gate.ROOT.resolve()
+    gate.require(root.is_dir() and root != repo and repo not in root.parents
+                 and root not in repo.parents, 'DISPOSABLE_ROOT_REQUIRED')
+    gate.validate(config, gate.PACKAGE)
+    canonical = json.dumps(config, sort_keys=True, separators=(',', ':')).encode()
+    gate.require(hashlib.sha256(canonical).hexdigest() == EXPECTED_CONFIG,
+                 'LAB_CONFIG_FINGERPRINT_REQUIRED')
+    gate.require(not list(root.rglob('google-services.json')), 'NATIVE_CONFIG_FORBIDDEN')
+    lib = root/'lib'
+    main = (lib/'main.dart').read_text()
+    gate.require(main.count('stage02Lab.main()') == 1 and main.count(HELD) == 1
+                 and main.count('_dedaStage01HeldOriginalMain(') == 1,
+                 'FULL_HELD_ENTRY_REQUIRED')
+    gate.require((lib/'deda_stage03_lab_uid_storage_2026_11_25.dart').is_file(),
+                 'ASSEMBLED_STORAGE_REQUIRED')
+    def once(s, a, b):
+        gate.require(s.count(a) == 1, 'FULL_READONLY_ANCHOR_REQUIRED')
+        return s.replace(a, b, 1)
+    entry = lib/ENTRY
+    s = once(entry.read_text(), "import 'deda_auth_session_runtime.dart';",
+             "import 'deda_auth_session_runtime.dart';\nimport 'deda_stage03_lab_uid_storage_2026_11_25.dart';")
+    anchor = '      DedaAuthRuntime.checkSnapshot(snapshot);'
+    s = once(s, anchor, anchor + '''
+      final profile = await DedaStage03LabStorage.readProfile();
+      final p = profile.requireCurrent();
+      final wallet = await DedaStage03LabStorage.readWalletCandidate(profile);
+      final friends = await DedaStage03LabStorage.readFriends();
+      final league = await DedaStage03LabStorage.readLeague();
+      final verified = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+      DedaAuthRuntime.checkSnapshot(snapshot);
+      DedaAuthRuntime.checkSnapshot(verified);
+      if (p.uid != _uid || p.originalId != '@DEDA-QA1234' ||
+          p.displayName != 'Synthetic QA' || wallet.visibleDiamonds != 270 ||
+          friends.requireCurrent().uid != _uid ||
+          league.requireCurrent().uid != _uid) {
+        throw StateError('full-readonly-proof-rejected');
+      }
+      profile.requireCurrent();
+''')
+    options = lib/OPTIONS
+    new_options = once(options.read_text(), json.dumps('AIza'+'x'*35),
+                       json.dumps(config['client'][0]['api_key'][0]['current_key']))
+    manifest = root/'android/app/src/main/AndroidManifest.xml'
+    tree = ET.parse(manifest)
+    doc = tree.getroot()
+    app = doc.find('application')
+    gate.require(app is not None and app.get('{'+ANDROID+'}allowBackup') == 'false',
+                 'BACKUP_HOLD_REQUIRED')
+    gate.require(any(n.get('{'+ANDROID+'}name') == 'com.google.firebase.provider.FirebaseInitProvider'
+                     and n.get('{'+TOOLS+'}node') == 'remove' for n in app),
+                 'NATIVE_FIREBASE_HOLD_REQUIRED')
+    for name in ('android.permission.INTERNET','android.permission.ACCESS_NETWORK_STATE'):
+        nodes = [n for n in doc if n.get('{'+ANDROID+'}name') == name]
+        gate.require(len(nodes) == 1 and nodes[0].get('{'+TOOLS+'}node') == 'remove',
+                     'OFFLINE_HOLD_REQUIRED')
+        doc.remove(nodes[0])
+        ET.SubElement(doc, 'uses-permission', {'{'+ANDROID+'}name':name})
+    entry.write_text(s)
+    options.write_text(new_options)
+    tree.write(manifest, encoding='utf-8', xml_declaration=True)
+    print('PASS_FULL_ASSEMBLY_LAB_READONLY_NETWORK_CANDIDATE_ORIGINAL_ENTRY_HELD')
+
+
 if __name__ == '__main__':
     try:
         prepare(sys.argv[1],sys.argv[2],json.loads(os.environ['LAB_CONFIG']))
