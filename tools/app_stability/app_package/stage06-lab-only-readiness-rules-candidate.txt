@@ -1,0 +1,38 @@
+// DEDA Point 06 — LAB-ONLY candidate, not deployed.
+// Project: deda-qa-uid-lab-20261108
+// Insert within match /databases/{database}/documents, keeping existing rules.
+// Existing stage04ReadinessOwner() pins the password-authenticated QA UID
+// and its original account ID. Do not publish in production.
+// Exact get only, including missing-doc reads; no writes or collection lists.
+function stage06FixedReader() {
+  return request.auth != null &&
+    stage04ReadinessOwner(request.auth.uid);
+}
+match /deda_share_ids/{id} {
+  allow get: if id == '@DEDA-QA5678' && stage06FixedReader();
+}
+match /deda_social_profiles/{id} {
+  allow get: if id == '@DEDA-QA5678' && stage06FixedReader();
+}
+match /deda_friendships/{id} {
+  allow get: if id == 'PLmG06Uhhheef1hDE2MLfX6DEpg2__synthetic-peer-001' &&
+    stage06FixedReader();
+}
+match /deda_weekly_direct_weeks/{week} {
+  allow get: if week == '2026-10-31' && stage06FixedReader();
+  match /scores/{id} {
+    allow get: if week == '2026-10-31' && id == '@DEDA-QA1234' &&
+      stage06FixedReader();
+  }
+}
+match /deda_native_account_cosmetics/{id} {
+  allow get: if id == '@DEDA-QA1234' && stage06FixedReader();
+}
+// Retain all existing rules and default deny. This candidate only resolves
+// the read-permission barrier; it does not create missing fixture documents,
+// grant mutation authority, establish runtime success, or build an APK.
+// Before accepting: validate in emulator; verify anonymous/foreign denial,
+// owner get of the six exact paths, no list/write, and existing lock rules.
+// After authorized lab-only publication, rerun the original probe. Missing or
+// unexpected-shape documents remain blockers; do not replace them with zeros
+// or invent financial entitlements. No production deployment.
