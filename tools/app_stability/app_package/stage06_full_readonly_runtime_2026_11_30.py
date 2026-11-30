@@ -11,7 +11,7 @@ def start():
 
 if __name__ == '__main__':
     runtime.start = start
-    runtime.run()
+    # Run the previously failing home proof first, before the repeated Auth suite.
     # Independent final exercise of the original home entry using the
     # exact same already verified synthetic identity. No new user.
     import os
@@ -34,6 +34,13 @@ if __name__ == '__main__':
             runtime.wait_node('حسابي',timeout=90)
             runtime.wait_node('هداياي',timeout=90)
         except RuntimeError:
+            try:
+                state=runtime.adb('get-state').decode().strip()
+                print('HOME_ADB_STATE', 'device' if state=='device' else 'unavailable',flush=True)
+                alive=bool(runtime.adb('shell','pidof',runtime.PACKAGE).strip())
+                print('HOME_APP_PROCESS_ALIVE',alive,flush=True)
+            except Exception:
+                print('HOME_ANDROID_TRANSPORT_UNAVAILABLE',flush=True)
             # Only fixed known screen-state labels; never dump personal UI.
             known=('تعذر تأكيد إعدادات الحساب','إعادة التحميل',
                    'DEDA_QA_SESSION_HELD_REOPEN_APP','DEDA_QA_ORIGINAL_HOME_ADMITTED')
@@ -47,6 +54,10 @@ if __name__ == '__main__':
             raise
         print('PASS_ORIGINAL_HOME_RENDERED_AFTER_VERIFIED_UID')
     finally:
-        runtime.adb('uninstall',runtime.PACKAGE)
+        try:
+            runtime.adb('uninstall',runtime.PACKAGE)
+        except RuntimeError:
+            print('ANDROID_CLEANUP_TRANSPORT_UNAVAILABLE',flush=True)
+    runtime.run()
     print('PASS_FULL_PACKAGE_READONLY_ACCOUNT_WALLET_FRIENDS_LEAGUE_RESTART_RECONNECT')
     print('MUTATION_AUTHORITY_AND_ALL_SECTION_OPERATIONS_NOT_PROVEN_NO_DELIVERY')

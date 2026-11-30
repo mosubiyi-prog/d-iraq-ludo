@@ -789,6 +789,14 @@ jobs:
           signer="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
           "$signer" verify --verbose "$apk"
           echo "STAGE02_APK=$apk" >> "$GITHUB_ENV"
+      - name: Release build resources before starting Android
+        if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+        run: |
+          set -euo pipefail
+          cd "$DEDA_STAGE1_SOURCE/android"
+          ./gradlew --stop
+          free -m
+          df -h "$RUNNER_TEMP"
       - name: Enable KVM for the complete candidate
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         run: |
@@ -806,7 +814,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot -memory 2048 -cores 2
           script: python3 tools/app_stability/app_package/stage06_full_readonly_runtime_2026_11_30.py
       - name: No Firebase or app deployment, no signing, no final APK
         if: always()
