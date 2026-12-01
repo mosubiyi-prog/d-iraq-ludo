@@ -4,14 +4,16 @@
 // Source Google and alternate sign-in AND target password must all be
 // freshly proven. Never supply ID tokens in chat, command arguments or logs.
 // Requires existing authorized Firebase Admin ADC and functions dependencies.
+// DEDA_VERIFIED_SOURCE_UID must come from the exact Firebase record; never infer missing characters.
 // Default: read-only preflight. --apply: explicit operator consent plus proofs.
 // A successful transfer is NOT proof that Google can access Firestore or
 // that the signed APK is ready. Existing provider-specific rules remain intact.
 // Mock checks run before commit: no-write preflight, missing alternate,
 // exact transfer, rollback, wrong-UID proof. Live checks not executed.
 async function transfer(auth, opts={}) {
-  const SOURCE='b1pPwjiwr8Yg6auVejHEQz9iOPV2', TARGET='PLmG06Uhhheef1hDE2MLfX6DEpg2';
+  const SOURCE=opts.sourceUid, TARGET='PLmG06Uhhheef1hDE2MLfX6DEpg2';
   const fail=(code)=>{throw new Error(code);};
+  if (typeof SOURCE !== 'string' || !/^b1pPwji[A-Za-z0-9]{15,40}$/.test(SOURCE) || SOURCE === TARGET) fail('BLOCK_EXACT_SOURCE_UID_REQUIRED');
   const getGoogle=u=>u.providerData.filter(p=>p.providerId==='google.com');
   const read=async()=>{
     const [s,t]=await Promise.all([auth.getUser(SOURCE),auth.getUser(TARGET)]);
@@ -87,6 +89,7 @@ if (require.main === module) {
     const app = initializeApp({ projectId, credential: applicationDefault() });
     const result = await transfer(getAuth(app), {
       apply: process.argv.includes('--apply'),
+      sourceUid: process.env.DEDA_VERIFIED_SOURCE_UID,
       sourceGoogleToken: process.env.DEDA_SOURCE_GOOGLE_ID_TOKEN,
       sourceBackupToken: process.env.DEDA_SOURCE_BACKUP_ID_TOKEN,
       targetToken: process.env.DEDA_TARGET_PASSWORD_ID_TOKEN,
