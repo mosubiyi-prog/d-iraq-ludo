@@ -1,5 +1,10 @@
 name: DEDA Stage03 MANUAL trusted synthetic fixture lab WIF ONLY
 on:
+  push:
+    branches:
+      - deda-100451-owner-admin-session-safe-repair-2026-11-20
+    paths:
+      - '.github/workflows/deda-stage03-lab-trusted-fixture-manual-2026-11-25.yml'
   workflow_dispatch:
     inputs:
       confirmation:
@@ -14,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   fixture:
-    if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && inputs.confirmation == 'LAB_SYNTHETIC_ONLY'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && inputs.confirmation == 'LAB_SYNTHETIC_ONLY'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -49,3 +54,51 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/stage03-trusted-fixture"
           node uid-trusted-live-fixture.cjs
+
+  auth-transfer-capability:
+    # Instruction 01: use only the existing lab identity. No role changes,
+    # no new keys, no account changes and no fixture execution on push.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Existing lab-only keyless identity
+        id: lab-auth
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          create_credentials_file: false
+      - name: Verify existing Auth transfer permission without changing IAM or Auth
+        env:
+          LAB_ACCESS_TOKEN: ${{ steps.lab-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          wanted = {'firebaseauth.users.get', 'firebaseauth.users.update'}
+          token = os.environ.pop('LAB_ACCESS_TOKEN', '')
+          if not token:
+              raise SystemExit('BLOCK_EXISTING_LAB_ACCESS_TOKEN_UNAVAILABLE')
+          req = urllib.request.Request(
+              'https://cloudresourcemanager.googleapis.com/v1/projects/deda-qa-uid-lab-20261108:testIamPermissions',
+              data=json.dumps({'permissions': sorted(wanted)}).encode(),
+              headers={'Authorization': 'Bearer ' + token,
+                       'Content-Type': 'application/json'}, method='POST')
+          try:
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  granted = set(json.load(response).get('permissions', []))
+          except urllib.error.HTTPError as e:
+              print('BLOCK_LAB_PERMISSION_PROBE_HTTP', e.code)
+              raise SystemExit(2)
+          except Exception:
+              raise SystemExit('BLOCK_LAB_PERMISSION_PROBE_UNAVAILABLE')
+          print('LAB_AUTH_READ_PERMISSION', 'YES' if 'firebaseauth.users.get' in granted else 'NO')
+          print('LAB_AUTH_UPDATE_PERMISSION', 'YES' if 'firebaseauth.users.update' in granted else 'NO')
+          if not wanted.issubset(granted):
+              raise SystemExit('BLOCK_EXISTING_LAB_AUTH_TRANSFER_PERMISSION')
+          print('PASS_EXISTING_LAB_AUTH_TRANSFER_PERMISSION_NO_MUTATION')
+          PY
