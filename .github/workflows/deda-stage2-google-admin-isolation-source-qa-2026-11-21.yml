@@ -825,7 +825,6 @@ jobs:
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         env:
           LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
-          OWNER_TRANSFER_KEY: ${{ secrets.DEDA_OWNER_APK_TRANSFER_KEY }}
           DEDA_KEYSTORE_BASE64: ${{ secrets.DEDA_KEYSTORE_BASE64 }}
           DEDA_KEY_ALIAS: ${{ secrets.DEDA_KEY_ALIAS }}
           DEDA_STORE_PASSWORD: ${{ secrets.DEDA_STORE_PASSWORD }}
@@ -899,12 +898,40 @@ jobs:
           sha256sum "$apk" | cut -d ' ' -f 1 > "$RUNNER_TEMP/deda-owner-package-proof/apk.sha256"
           cp "$RUNNER_TEMP/deda-owner-cert.txt" "$RUNNER_TEMP/deda-owner-package-proof/cert.txt"
           echo 'PACKAGE_AND_SIGNATURE_ONLY; no real-phone update or live mutation proof; no distribution' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
-          # Public repository: no raw release artifact. Use only an explicit
-          # independent high-entropy transfer secret, if the owner provisioned it.
-          if [ -n "$OWNER_TRANSFER_KEY" ]; then
-            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass env:OWNER_TRANSFER_KEY -in "$apk" -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100455-CANDIDATE.apk.enc"
-          fi
-      - name: Upload candidate package verification only (encrypted APK if owner transfer configured)
+          # Owner-authorized private delivery, 2026-12-01. Only the public
+          # transfer certificate is checked in. The private decryption key
+          # stays outside GitHub. No raw APK is uploaded.
+          cat > "$RUNNER_TEMP/deda-owner-transfer-public.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEKzCCApOgAwIBAgIUJjVRXC5xrKvHAPdPV+x5fwhaaLMwDQYJKoZIhvcNAQEL
+          BQAwJTEjMCEGA1UEAwwaREVEQSAxMDA0NTUgb3duZXIgdHJhbnNmZXIwHhcNMjYx
+          MjAxMTIwMDQ0WhcNMjYxMjE1MTIwMDQ0WjAlMSMwIQYDVQQDDBpERURBIDEwMDQ1
+          NSBvd25lciB0cmFuc2ZlcjCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGB
+          AOQvNOQavHrit+puzvLnpQUNaYZ90mwndj6VgYUjYey4VIrUvSiwrfRSFhBAR+08
+          Vw5Fp6VvBtEjk8R1QSbpOXEx/pcs6q7zwU3uYaOvbR3p8+qcSWiZphEXytR9KFyi
+          dXpyBbnMn/wZ62WKP/8BK/N/2h9tMWGxzfdczJs+BlQ7elWzSm/7UVEyQhzGZDXi
+          tNYqTqUM9oL7VziNj9So22NsqqcTNg0AzBoMjtFeVEmayt+Uqf0rw+KFH0ZwsBik
+          S1WXki2HQLLdv+hHcLd/IL/lftxI9u+o2nA7EPV5RffiB4gn7K9q8Up9w7H0yPyo
+          Ti2aIoHD95uIXVnxItF33lP0O8od9cRD3QHkeRSfQUy3u43TI3bS4YqnXAckOesn
+          1oIVKMidrKr6EOcWOtKd30CGflT/1FqwopGKFDPK7Ej4uDFEa2Gj+Oag8kHzeqr6
+          2M0OtwXqYVPxRigBGm338toDIROuwmEX8B8YVpjll4dRSDeZS7vYntZrudxKwdY5
+          BQIDAQABo1MwUTAdBgNVHQ4EFgQUtpFSWN/RdUQc65m+jNimBNj03UEwHwYDVR0j
+          BBgwFoAUtpFSWN/RdUQc65m+jNimBNj03UEwDwYDVR0TAQH/BAUwAwEB/zANBgkq
+          hkiG9w0BAQsFAAOCAYEAxG5tuWdSLYf+FgH2oCwoCXX0yRJy/UdysS4fnyfpLjvI
+          XfeLgJ2j1NHY2AKX0lpoxl3iP8juiYeoIRZfReTMREQqRBxvtpAiSnC0vQvyKwvR
+          c0DpxhyMduqyPBNNZSgbnnGbmcwXjiqj4K0TzXI6zoPx7kxRiprAACx3AeTN1crI
+          FufL17TNKl6WIP812qDvWUhgLRPcvr6cjRFkd8m0xT/YpZr7fgHxpXxD9Sczfd3A
+          Ou4ghskxEcrHb2wYmQsM0PXfAIO8cpEp6KkcF1ZkOIEI6j7/MxFvORdqFts8y+eI
+          jPXeQ9qBYvO9Y71EvVEpVyKlWwDIZSP2iOdMybfmxu9jDYL4tSitnsJJfHrUlhWx
+          bP4lsNghQvzwrS0gQleKJJ1MGt4Xa5qD9M7/lQtqrzagI7Y4ISX2Pn94L2MMzRwD
+          2Wzt9xeJ2fqfT/Nr/QlsFufWvL/sjUaaseY8AffEPMFxofzmULIZjI6F2PGEVQOq
+          yZF1DEYby9fcNaiBkFp6
+          -----END CERTIFICATE-----
+          PEM
+          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100455-CANDIDATE.apk.cms" "$RUNNER_TEMP/deda-owner-transfer-public.pem"
+          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100455-CANDIDATE.apk.cms"
+          echo 'PASS_PRIVATE_ENCRYPTED_OWNER_TRANSFER_PREPARED'
+      - name: Upload encrypted owner candidate with verified package evidence
         uses: actions/upload-artifact@v4
         with:
           name: DEDA-100455-original-package-signature-candidate
