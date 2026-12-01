@@ -870,6 +870,8 @@ jobs:
           assert 'DedaStage03LabStorage.enabled' in main
           print('PASS_ORIGINAL_PACKAGE_SAME_ISOLATED_UID_NEW_REGISTERED_APP_ID')
           PY
+          # This legacy password-renderer candidate is not the approved Google/PIN
+          # delivery. Never claim it satisfies the final owner agreement.
           # Restore the original renderer and identity branding ONLY for the
           # signed owner candidate. Keep the original lab CI test unchanged.
           "$RUNNER_TEMP/deda-qa-icon-venv/bin/python" - <<'PY'
@@ -965,9 +967,40 @@ jobs:
           else:
               i,j=widget_span(body,'controller: phoneController,')
               body=body[:i]+'Column(children: ['+email+', const SizedBox(height: 10), '+password+'])'+body[j:]
-          body=once(body,'onPressed: login,','onPressed: _ownerBusy ? null : _ownerLogin,')
+          # Resolve callbacks within the login renderer by the actual method
+          # reference, not its literal spelling. Some assembled revisions
+          # wrap the same method in a busy guard or zero-argument closure.
+          # Unknown, missing or duplicate callbacks still fail closed.
+          def bind_owner_callback(s, method):
+              pattern = re.compile(
+                  r'\bonPressed\s*:\s*([^,\n]+),')
+              matches = [
+                  m for m in pattern.finditer(s)
+                  if re.fullmatch(
+                      r'(?:[A-Za-z_]\w*\s*\?\s*null\s*:\s*)?'
+                      r'(?:\(\)\s*(?:async\s*)?=>\s*)?'
+                      + re.escape(method) + r'(?:\(\))?',
+                      m.group(1).strip())
+              ]
+              assert len(matches) == 1, (
+                  'missing/duplicate owner UI callback for ' + method
+                  + ': ' + str(len(matches)))
+              m = matches[0]
+              return s[:m.start(1)] + '_ownerBusy ? null : _ownerLogin' + s[m.end(1):]
+          for example in ('login', '_busy ? null : login', '() => login()',
+                          '_busy ? null : () async => login()'):
+              assert bind_owner_callback('onPressed: '+example+',', 'login') == (
+                  'onPressed: _ownerBusy ? null : _ownerLogin,')
+          for bad in ('onPressed: other,', 'onPressed: login, onPressed: login,'):
+              try:
+                  bind_owner_callback(bad, 'login')
+              except AssertionError:
+                  pass
+              else:
+                  raise AssertionError('unsafe callback accepted')
+          body=bind_owner_callback(body,'login')
           # The original existing-account button must use the same guard.
-          body=once(body,'onPressed: _openExistingAccount,','onPressed: _ownerBusy ? null : _ownerLogin,')
+          body=bind_owner_callback(body,'_openExistingAccount')
           region=region[:build]+body
           region=once(region,'  Future<void> login() async {',"""  final _ownerEmail = TextEditingController();
             final _ownerPassword = TextEditingController();
