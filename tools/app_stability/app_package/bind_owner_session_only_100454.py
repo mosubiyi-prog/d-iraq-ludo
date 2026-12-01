@@ -26,7 +26,7 @@ def exactly_one(text: str, old: str, new: str, name: str) -> str:
         raise ValueError(f"SAFE_STOP_100454_{name}_{count}")
     return text.replace(old, new, 1)
 
-def bind(project: Path) -> None:
+def bind(project: Path, *, require_diagnostic: bool = True) -> None:
     project = project.resolve()
     root = ROOT.resolve()
     if project == root or root in project.parents or project in root.parents:
@@ -37,13 +37,17 @@ def bind(project: Path) -> None:
     source = file.read_text(encoding="utf-8")
     for expected in (
         "DEDA_100441_FRIENDS_RETRY_FIX",
-        "DedaCurrentUidProbe100453.open(context)",
         "DedaUnifiedRoomRuntimeReadOnly.preflightOnHome()",
         "DedaMissingOwnerEntryPolicy.canOffer",
         "DedaLinkedOwnerGuardianAssembly.prepare();",
     ):
         if expected not in source:
             raise ValueError("SAFE_STOP_100454_MISSING_PRIOR_GUARD_" + expected)
+    probe = "DedaCurrentUidProbe100453.open(context)"
+    if require_diagnostic and probe not in source:
+        raise ValueError("SAFE_STOP_100454_MISSING_PRIOR_GUARD_" + probe)
+    if not require_diagnostic and probe in source:
+        raise ValueError("SAFE_STOP_100454_UNEXPECTED_DIAGNOSTIC")
     if source.count(ENTRY) != 1 or source.count(NEXT) != 1:
         raise ValueError("SAFE_STOP_100454_LOGIN_FORM_NOT_UNIQUE")
     start = source.index(ENTRY)
@@ -65,6 +69,11 @@ def bind(project: Path) -> None:
     safe = """          // 100454: Original-account Firebase SESSION ONLY, not recovery.
           // No new anonymous UID, no restore journal, no server mutation.
           // All checks are on the original FirebaseAuth principal and server.
+          // Spark-only admission; never fall through to Functions or grants.
+          if (!dedaStep2SparkLinkedUidReadOnlyEnabled ||
+              !dedaLinkedFlutterHandoffEnabled) {
+            throw StateError('owner-session-readonly-handoff-required');
+          }
           final port = DedaLinkedOwnerFirebasePortCandidate(
             auth: FirebaseAuth.instance,
             db: FirebaseFirestore.instance,
@@ -121,4 +130,6 @@ def bind(project: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("project", type=Path)
-    bind(parser.parse_args().project)
+    parser.add_argument("--without-diagnostic", action="store_true")
+    args = parser.parse_args()
+    bind(args.project, require_diagnostic=not args.without_diagnostic)
