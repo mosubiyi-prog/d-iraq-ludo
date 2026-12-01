@@ -119,6 +119,55 @@ class DedaStage02LabSingleUid {
     return before;
   }
 
+  /// Provisioning only: link Google to the already authenticated approved UID.
+  /// The caller must obtain a Google OAuth credential from explicit account
+  /// selection. Never use signInWithCredential as a fallback on conflict.
+  /// Not an enrollment, not a UID migration, not a grant of Firestore access.
+  static Future<DedaAuthSnapshot> linkExistingGoogle({
+    required OAuthCredential credential,
+    required bool explicitOwnerConsent,
+  }) async {
+    final app = Firebase.app();
+    requireLab(app);
+    if (!explicitOwnerConsent || credential.providerId != 'google.com') {
+      throw StateError('stage02-google-explicit-link-required');
+    }
+    final auth = FirebaseAuth.instanceFor(app: app);
+    final verified = await verifyServer(expectedUid: approvedUid);
+    return DedaAuthRuntime.run<DedaAuthSnapshot>(
+      kind: DedaSessionTransitionKind.credentialChange,
+      origin: DedaSessionTransitionOrigin.userAction,
+      action: () async {
+        DedaAuthRuntime.checkSnapshot(verified);
+        requireLab(app);
+        final user = auth.currentUser;
+        if (user == null || user.uid != approvedUid ||
+            user.isAnonymous || user.email != approvedEmail) {
+          throw StateError('stage02-google-link-owner-not-verified');
+        }
+        if (user.providerData.any((p) => p.providerId == 'google.com')) {
+          throw StateError('stage02-google-provider-already-linked');
+        }
+        // Firebase rejects an OAuth credential already owned by another UID.
+        // Propagate that rejection unchanged. No deletion, unlink, new login,
+        // account transfer, automatic retry, or change of expected UID.
+        final result = await DedaAuthRuntime.controller.transition<UserCredential>(
+          kind: DedaSessionTransitionKind.credentialChange,
+          action: () => user.linkWithCredential(credential),
+          accepts: (result, live) =>
+              result.user?.uid == approvedUid &&
+              result.user?.providerData.any((p) => p.providerId == 'google.com') == true &&
+              matchesPrincipal(expectedUid: approvedUid, uid: live.uid, kind: live.kind),
+        );
+        if (result.user?.uid != approvedUid) {
+          throw StateError('stage02-google-link-uid-mismatch');
+        }
+        DedaAuthRuntime.check();
+        return verifyServer(expectedUid: approvedUid);
+      },
+    );
+  }
+
   /// One explicit existing-account login through the EXISTING shared lane.
   /// Only dedicated lab account credentials, never a production phone/PIN.
   /// No automatic retry, fallback, sign-up, linking or account replacement.
