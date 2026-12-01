@@ -70,17 +70,23 @@ def main():
                 raise ValueError('server account mismatch')
             if 'password' not in [p.get('providerId') for p in users[0].get('providerUserInfo', [])]:
                 raise ValueError('password provider missing')
-            return response['localId']
+            providers = {p.get('providerId') for p in users[0].get('providerUserInfo', [])}
+            return response['localId'], 'google.com' in providers
 
         stage = 'first_signin'
         first = login()
         print('PASS_LAB_FIRST_SIGNIN_PINNED_UID_AND_SERVER_LOOKUP')
         stage = 'second_independent_signin'
         second = login()
-        if first != second or second != UID:
+        if first != second or second[0] != UID:
             raise ValueError('UID drift')
         print('PASS_LAB_SECOND_SIGNIN_SAME_PINNED_UID_AND_SERVER_LOOKUP')
         print('AUTH_ONLY_NO_SIGNUP_NO_FIRESTORE_NO_DEVICE_NO_FULL_APP_RUNTIME')
+        # Never print provider emails, provider identifiers, or tokens.
+        if not second[1]:
+            print('BLOCK_GOOGLE_PROVIDER_NOT_LINKED_TO_APPROVED_UID')
+            raise SystemExit(2)
+        print('PASS_GOOGLE_PROVIDER_PRESENT_ON_APPROVED_UID_NOT_OAUTH_RUNTIME_PROOF')
     except Exception as exc:
         # Do not print credential, tokens, request URL, or response payload.
         code = exc.code if isinstance(exc, urllib.error.HTTPError) else ''
