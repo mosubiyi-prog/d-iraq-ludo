@@ -838,7 +838,7 @@ jobs:
           test -n "$DEDA_KEY_ALIAS"
           test -n "$DEDA_STORE_PASSWORD"
           test -n "$DEDA_KEY_PASSWORD"
-          trap 'rm -f android/app/deda-release.jks build/app/outputs/flutter-apk/app-release.apk' EXIT
+          trap 'rm -f android/app/deda-release.jks' EXIT
           python3 - <<'PY'
           import json, os, re
           from pathlib import Path
@@ -870,9 +870,204 @@ jobs:
           assert 'DedaStage03LabStorage.enabled' in main
           print('PASS_ORIGINAL_PACKAGE_SAME_ISOLATED_UID_NEW_REGISTERED_APP_ID')
           PY
+          # Restore the original renderer and identity branding ONLY for the
+          # signed owner candidate. Keep the original lab CI test unchanged.
+          "$RUNNER_TEMP/deda-qa-icon-venv/bin/python" - <<'PY'
+          from pathlib import Path
+          import re, xml.etree.ElementTree as ET
+          from PIL import Image
+          ns='{http://schemas.android.com/apk/res/android}'
+          ET.register_namespace('android',ns[1:-1])
+          ET.register_namespace('tools','http://schemas.android.com/tools')
+          manifest=Path('android/app/src/main/AndroidManifest.xml')
+          tree=ET.parse(manifest)
+          app=tree.getroot().find('application')
+          assert app.get(ns+'label')=='DEDA QA'
+          assert app.get(ns+'icon')=='@mipmap/deda_qa_launcher'
+          app.set(ns+'label','DEDA')
+          app.set(ns+'icon','@mipmap/ic_launcher')
+          if ns+'roundIcon' in app.attrib:
+              app.set(ns+'roundIcon','@mipmap/ic_launcher')
+          res=manifest.parent/'res'
+          with Image.open('deda_app_icon.png') as im:
+              assert im.width==im.height and im.width>=192
+              original=im.convert('RGBA')
+              for density, size in {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}.items():
+                  dest=res/('mipmap-'+density)/'ic_launcher.png'
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  original.resize((size,size),Image.Resampling.LANCZOS).save(dest)
+          for p in res.rglob('deda_qa_launcher.png'):
+              p.unlink()
+          tree.write(manifest,encoding='utf-8',xml_declaration=True)
+          def once(s,a,b):
+              assert s.count(a)==1, 'missing/duplicate owner UI anchor: '+a[:80]
+              return s.replace(a,b,1)
+          main=Path('lib/main.dart')
+          m=main.read_text()
+          a=m.index('class _LoginPageState ')
+          z=m.index('\nclass ',a+len('class _LoginPageState '))
+          region=m[a:z]
+          hold="    if (DedaStage03LabStorage.enabled) return const Scaffold(body: Center(\n      child: Text('DEDA_QA_SESSION_HELD_REOPEN_APP')));\n"
+          region=once(region,hold,'')
+          # Keep the actual original page layout, art, theme and buttons.
+          # Replace the legacy phone/name inputs with real existing-account
+          # credentials. Never treat the previous six-digit PIN as a password.
+          def widget_span(s,anchor):
+              i=s.index(anchor)
+              j=s.rfind('TextField(',0,i)
+              assert j>=0 and s[j:i].count('TextField(')==1
+              depth=0
+              quote=None
+              escape=False
+              for k in range(j+len('TextField'),len(s)):
+                  ch=s[k]
+                  if quote is not None:
+                      if escape: escape=False
+                      elif ch=='\\': escape=True
+                      elif ch==quote: quote=None
+                      continue
+                  if ch in ("'",'"'): quote=ch
+                  elif ch=='(': depth+=1
+                  elif ch==')':
+                      depth-=1
+                      if depth==0: return j,k+1
+              raise ValueError('original login field not balanced')
+          build=region.index('  Widget build(BuildContext context) {')
+          body=region[build:]
+          assert 'assets/deda_login_bg.jpg' in body
+          assert body.count('controller: phoneController,')==1
+          email="""Semantics(label: 'DEDA_OWNER_EMAIL', child: TextField(
+                                controller: _ownerEmail,
+                                keyboardType: TextInputType.emailAddress,
+                                textDirection: TextDirection.ltr,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                decoration: _fieldDecoration(
+                                  hint: dedaText('البريد الإلكتروني','Email'),
+                                  icon: Icons.email_outlined),
+                              ))"""
+          password="""Semantics(label: 'DEDA_OWNER_PASSWORD', child: TextField(
+                                controller: _ownerPassword,
+                                obscureText: true,
+                                textDirection: TextDirection.ltr,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                decoration: _fieldDecoration(
+                                  hint: dedaText('كلمة المرور','Password'),
+                                  icon: Icons.lock_outline),
+                              ))"""
+          if 'controller: nameController,' in body:
+              assert body.count('controller: nameController,')==1
+              i,j=widget_span(body,'controller: nameController,')
+              body=body[:i]+email+body[j:]
+              i,j=widget_span(body,'controller: phoneController,')
+              body=body[:i]+password+body[j:]
+          else:
+              i,j=widget_span(body,'controller: phoneController,')
+              body=body[:i]+'Column(children: ['+email+', const SizedBox(height: 10), '+password+'])'+body[j:]
+          body=once(body,'onPressed: login,','onPressed: _ownerBusy ? null : _ownerLogin,')
+          # The original existing-account button must use the same guard.
+          body=once(body,'onPressed: _openExistingAccount,','onPressed: _ownerBusy ? null : _ownerLogin,')
+          region=region[:build]+body
+          region=once(region,'  Future<void> login() async {',"""  final _ownerEmail = TextEditingController();
+            final _ownerPassword = TextEditingController();
+            bool _ownerBusy = false;
+
+            Future<void> _ownerLogin() async {
+              if (_ownerBusy || !mounted) return;
+              final email = _ownerEmail.text.trim();
+              final password = _ownerPassword.text;
+              if (email.isEmpty || password.isEmpty) {
+                _showLoginMessage('أدخل البريد الإلكتروني وكلمة المرور للحساب الموحد.',
+                    'Enter the email and password of the unified account.');
+                return;
+              }
+              setState(() => _ownerBusy = true);
+              try {
+                await stage02Lab.openOwnerSession(email: email, password: password);
+              } catch (_) {
+                if (mounted) _showLoginMessage(
+                    'تعذر تأكيد الحساب الموحد. تحقق من البيانات والاتصال.',
+                    'Could not verify the unified account. Check credentials and connection.');
+              } finally {
+                _ownerPassword.clear();
+                if (mounted) setState(() => _ownerBusy = false);
+              }
+            }
+
+            Future<void> login() async {
+              if (DedaStage03LabStorage.enabled) {
+                await _ownerLogin();
+                return;
+              }""")
+          region=once(region,'  void _openExistingAccount() {',"""  void _openExistingAccount() {
+              if (DedaStage03LabStorage.enabled) {
+                unawaited(_ownerLogin());
+                return;
+              }""")
+          region=once(region,'    nameController.dispose();','    _ownerEmail.dispose();\n    _ownerPassword.dispose();\n    nameController.dispose();')
+          # The old account-creation route must not be reachable in this
+          # single-existing-UID candidate, including from a deferred callback.
+          old_init='    if (widget.openExistingOriginalAfterExplicitConsent) {'
+          region=once(region,old_init,'    if (!DedaStage03LabStorage.enabled && widget.openExistingOriginalAfterExplicitConsent) {')
+          m=m[:a]+region+m[z:]
+          main.write_text(m)
+          entry=Path('lib/deda_stage02_lab_entry_2026_11_25.dart')
+          e=entry.read_text()
+          e=once(e,"import 'main.dart' show dedaOpenVerifiedLabHome;","import 'main.dart' show DedaApp, LoginPage, dedaOpenVerifiedLabHome;")
+          e=once(e,'    runApp(const MaterialApp(home: _LabPage()));',"""    if (FirebaseAuth.instance.currentUser != null) {
+                try {
+                  await openOwnerSession();
+                  return;
+                } catch (_) {
+                  // Keep the existing UID untouched; never create a fallback.
+                }
+              }
+              runApp(const DedaApp(labHome: LoginPage()));""")
+          e=once(e,"child: Text('BLOCKED_STAGE02_CONFIG_OR_AUTH_INIT')","child: Text('تعذر بدء تطبيق DEDA. تحقق من الاتصال وأعد فتح التطبيق.')")
+          e=once(e,'class _LabPage extends StatefulWidget {',"""// Real owner-facing entry reuses the existing authenticated UID guard.
+          Future<void> openOwnerSession({String? email, String? password}) async {
+            final current = FirebaseAuth.instance.currentUser;
+            if (current == null) {
+              if (email == null || password == null) throw StateError('credentials-required');
+              await DedaStage02LabSingleUid.loginExisting(expectedUid: _uid,
+                  email: email, password: password, explicitUserAction: true);
+            } else if (email != null &&
+                email.trim() != DedaStage02LabSingleUid.approvedEmail) {
+              throw StateError('different-principal-not-allowed');
+            }
+            final snapshot = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+            final profile = await DedaStage03LabStorage.readProfile();
+            final p = profile.requireCurrent();
+            await DedaStage03LabStorage.readWalletCandidate(profile);
+            final friends = await DedaStage03LabStorage.readFriends();
+            final league = await DedaStage03LabStorage.readLeague();
+            final verified = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+            DedaAuthRuntime.checkSnapshot(snapshot);
+            DedaAuthRuntime.checkSnapshot(verified);
+            if (p.uid != _uid || friends.requireCurrent().uid != _uid ||
+                league.requireCurrent().uid != _uid || p.displayName.trim().isEmpty) {
+              throw StateError('unified-owner-data-not-verified');
+            }
+            profile.requireCurrent();
+            dedaOpenVerifiedLabHome(snapshot, p.displayName);
+          }
+
+          class _LabPage extends StatefulWidget {""")
+          # Drop the unreachable diagnostic renderer entirely from the
+          # owner candidate, including the CI-only password-file route.
+          i=e.index('class _LabPage extends StatefulWidget {')
+          e=e[:i]
+          e=e.replace("import 'dart:io';\n",'').replace("const _runner = bool.fromEnvironment('DEDA_STAGE02_DISPOSABLE_RUNNER');\n",'')
+          assert '_LabPage' not in e and 'OPEN_DEDA' not in e and 'LOGIN_EXISTING' not in e
+          assert 'runApp(const DedaApp(labHome: LoginPage()));' in e
+          assert 'DedaStage02LabSingleUid.verifyServer' in e
+          entry.write_text(e)
+          print('PASS_ORIGINAL_DEDA_BRANDING_AND_ORIGINAL_LOGIN_RENDERER_SINGLE_UID')
+          PY
           python3 "$GITHUB_WORKSPACE/tools/restore_signing_key_2026_10_02.py"
           unset DEDA_KEYSTORE_BASE64
-          flutter build apk --release --no-pub --build-number=100455 --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
+          flutter build apk --release --no-pub --build-number=100456 --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
           apk="$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk"
           test -s "$apk"
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
@@ -887,17 +1082,19 @@ jobs:
           root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'deda-owner-manifest.xml').getroot()
           ns='{http://schemas.android.com/apk/res/android}'
           assert root.get('package')=='com.diraq.ludo.d_iraq_ludo'
-          assert root.get(ns+'versionCode')=='100455'
+          assert root.get(ns+'versionCode')=='100456'
           app=root.find('application')
           assert app.get(ns+'allowBackup')=='false'
           assert app.get(ns+'debuggable','false')=='false'
+          assert app.get(ns+'label')=='DEDA'
+          assert app.get(ns+'icon')=='@mipmap/ic_launcher'
           assert all(n.get(ns+'name')!='com.google.firebase.provider.FirebaseInitProvider' for n in root.iter('provider'))
           print('PASS_RELEASE_PACKAGE_VERSION_SIGNER_NO_NATIVE_FIREBASE_AUTOINIT')
           PY
           mkdir -p "$RUNNER_TEMP/deda-owner-package-proof"
           sha256sum "$apk" | cut -d ' ' -f 1 > "$RUNNER_TEMP/deda-owner-package-proof/apk.sha256"
           cp "$RUNNER_TEMP/deda-owner-cert.txt" "$RUNNER_TEMP/deda-owner-package-proof/cert.txt"
-          echo 'PACKAGE_AND_SIGNATURE_ONLY; no real-phone update or live mutation proof; no distribution' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
+          echo 'ORIGINAL_UI_AND_EXISTING_UID_CANDIDATE_ONLY; full mutation and admin authority not proven; do not distribute as complete' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
           # Owner-authorized private delivery, 2026-12-01. Only the public
           # transfer certificate is checked in. The private decryption key
           # stays outside GitHub. No raw APK is uploaded.
@@ -928,13 +1125,76 @@ jobs:
           yZF1DEYby9fcNaiBkFp6
           -----END CERTIFICATE-----
           PEM
-          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100455-CANDIDATE.apk.cms" "$RUNNER_TEMP/deda-owner-transfer-public.pem"
-          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100455-CANDIDATE.apk.cms"
+          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100456-CANDIDATE.apk.cms" "$RUNNER_TEMP/deda-owner-transfer-public.pem"
+          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100456-CANDIDATE.apk.cms"
           echo 'PASS_PRIVATE_ENCRYPTED_OWNER_TRANSFER_PREPARED'
+      - name: Enable KVM for exact owner release APK
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify original login and same UID on exact signed release APK
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LAB_PASSWORD: ${{ secrets.DEDA_STAGE02_LAB_PASSWORD }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: |
+            python3 - <<'PY'
+            import os,sys,shlex,time
+            from pathlib import Path
+            sys.path.insert(0,'tools/app_stability/app_package')
+            import stage02_lab_android_runtime_2026_11_25 as runtime
+            runtime.PACKAGE='com.diraq.ludo.d_iraq_ludo'
+            password=os.environ.pop('LAB_PASSWORD','')
+            assert len(password)>=16
+            apk=Path(os.environ['DEDA_STAGE1_SOURCE'])/'build/app/outputs/flutter-apk/app-release.apk'
+            def enter(label,value):
+                runtime.tap(label)
+                # Secret only through private subprocess stdin, never arguments,
+                # logs, clipboard, APK, or persistent test files.
+                script='input text '+shlex.quote(value.replace(' ','%s'))+'\n'
+                runtime.adb('shell','-T',data=script.encode())
+            def start():
+                component=runtime.adb('shell','cmd','package','resolve-activity','--brief',runtime.PACKAGE).decode().strip().splitlines()[-1]
+                assert component.startswith(runtime.PACKAGE+'/')
+                runtime.adb('shell','am','start','-n',component)
+            runtime.adb('install','-r',str(apk))
+            try:
+                start()
+                runtime.wait_node('DEDA_OWNER_EMAIL',timeout=90)
+                runtime.wait_node('DEDA_OWNER_PASSWORD',timeout=90)
+                for n in runtime.ui().iter('node'):
+                    t=n.get('text','')+' '+n.get('content-desc','')
+                    assert 'DEDA LAB' not in t and 'ALL_SECTIONS_HELD' not in t
+                print('PASS_SIGNED_RELEASE_ORIGINAL_LOGIN_RENDERED_NO_LAB')
+                enter('DEDA_OWNER_EMAIL','deda-qa-test@example.com')
+                enter('DEDA_OWNER_PASSWORD',password)
+                password=None
+                runtime.adb('shell','input','keyevent','4')
+                runtime.tap('تسجيل الدخول')
+                runtime.wait_node('حسابي',timeout=120)
+                runtime.wait_node('هداياي',timeout=90)
+                print('PASS_SIGNED_RELEASE_VERIFIED_UID_ORIGINAL_HOME')
+                runtime.stop()
+                start()
+                runtime.wait_node('حسابي',timeout=120)
+                print('PASS_SIGNED_RELEASE_RESTART_WITHOUT_SECOND_LOGIN')
+                print('FULL_MUTATION_AND_ADMIN_AUTHORITY_NOT_PROVEN_NO_FINAL_DELIVERY')
+            finally:
+                runtime.adb('uninstall',runtime.PACKAGE)
+            PY
       - name: Upload encrypted owner candidate with verified package evidence
         uses: actions/upload-artifact@v4
         with:
-          name: DEDA-100455-original-package-signature-candidate
+          name: DEDA-100456-original-package-signature-candidate
           path: ${{ runner.temp }}/deda-owner-package-proof/*
           if-no-files-found: error
           retention-days: 3
@@ -943,6 +1203,7 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-debug.apk"
           rm -rf "$RUNNER_TEMP/deda-runtime-envelope"
+          rm -f "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deda-stage1-complete-source/android/app/deda-release.jks"
           test ! -e "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk"
   android-runtime-proof:
     needs: assembled-full-app-source
