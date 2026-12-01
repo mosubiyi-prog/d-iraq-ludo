@@ -818,6 +818,99 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           overwrite: true
+      # 2026-12-01 owner-authorized original-package candidate.
+      # Reuse the exact assembled full-home source and same lab UID. This is
+      # a packaging candidate, not proof of write permissions or owner delivery.
+      - name: Build original-package signed isolated candidate (NO PLAY)
+        if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+          OWNER_TRANSFER_KEY: ${{ secrets.DEDA_OWNER_APK_TRANSFER_KEY }}
+          DEDA_KEYSTORE_BASE64: ${{ secrets.DEDA_KEYSTORE_BASE64 }}
+          DEDA_KEY_ALIAS: ${{ secrets.DEDA_KEY_ALIAS }}
+          DEDA_STORE_PASSWORD: ${{ secrets.DEDA_STORE_PASSWORD }}
+          DEDA_KEY_PASSWORD: ${{ secrets.DEDA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$DEDA_STAGE1_SOURCE"
+          test -n "$LAB_CONFIG"
+          test -n "$DEDA_KEYSTORE_BASE64"
+          test -n "$DEDA_KEY_ALIAS"
+          test -n "$DEDA_STORE_PASSWORD"
+          test -n "$DEDA_KEY_PASSWORD"
+          trap 'rm -f android/app/deda-release.jks build/app/outputs/flutter-apk/app-release.apk' EXIT
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          cfg=json.loads(os.environ['LAB_CONFIG'])
+          assert cfg['project_info']['project_id']=='deda-qa-uid-lab-20261108'
+          assert cfg['project_info']['project_number']=='180856267046'
+          assert not list(Path('.').rglob('google-services.json'))
+          old='1:180856267046:android:4c5670efc62169738121e7'
+          new='1:180856267046:android:058b127011467cd48121e7'
+          def once(p, a, b):
+              p=Path(p); s=p.read_text()
+              assert s.count(a)==1, str(p)+' expected one release anchor'
+              p.write_text(s.replace(a,b,1))
+          gradle=Path('android/app/build.gradle.kts')
+          s=gradle.read_text()
+          assert re.findall(r'applicationId\s*=\s*"([^"]+)"',s)==['com.deda.qa.uiddevice']
+          assert 'signingConfig = signingConfigs.getByName("release")' in s
+          once(gradle,'applicationId = "com.deda.qa.uiddevice"','applicationId = "com.diraq.ludo.d_iraq_ludo"')
+          opts=Path('lib/deda_stage02_lab_options_2026_11_25.dart')
+          guard=Path('lib/deda_stage02_lab_single_uid_2026_11_25.dart')
+          assert 'deda-qa-uid-lab-20261108' in opts.read_text()
+          assert 'deda-25b88' not in opts.read_text()
+          assert 'PLmG06Uhhheef1hDE2MLfX6DEpg2' in guard.read_text()
+          once(opts,old,new)
+          once(guard,old,new)
+          main=Path('lib/main.dart').read_text()
+          assert main.count('stage02Lab.main()')==1
+          assert main.count('_dedaStage01HeldOriginalMain(')==1
+          assert 'DedaStage03LabStorage.enabled' in main
+          print('PASS_ORIGINAL_PACKAGE_SAME_ISOLATED_UID_NEW_REGISTERED_APP_ID')
+          PY
+          python3 "$GITHUB_WORKSPACE/tools/restore_signing_key_2026_10_02.py"
+          unset DEDA_KEYSTORE_BASE64
+          flutter build apk --release --no-pub --build-number=100455 --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
+          apk="$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$apk"
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          signer="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
+          analyzer="$(find "$sdk/cmdline-tools" -type f -name apkanalyzer | head -n 1)"
+          "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/deda-owner-cert.txt"
+          grep -Fi 'certificate SHA-256 digest: a53d855b82d1280f324037428421838139ecf2e30174f9fcd0bd1878698b5f4a' "$RUNNER_TEMP/deda-owner-cert.txt"
+          "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/deda-owner-manifest.xml"
+          python3 - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'deda-owner-manifest.xml').getroot()
+          ns='{http://schemas.android.com/apk/res/android}'
+          assert root.get('package')=='com.diraq.ludo.d_iraq_ludo'
+          assert root.get(ns+'versionCode')=='100455'
+          app=root.find('application')
+          assert app.get(ns+'allowBackup')=='false'
+          assert app.get(ns+'debuggable','false')=='false'
+          assert all(n.get(ns+'name')!='com.google.firebase.provider.FirebaseInitProvider' for n in root.iter('provider'))
+          print('PASS_RELEASE_PACKAGE_VERSION_SIGNER_NO_NATIVE_FIREBASE_AUTOINIT')
+          PY
+          mkdir -p "$RUNNER_TEMP/deda-owner-package-proof"
+          sha256sum "$apk" | cut -d ' ' -f 1 > "$RUNNER_TEMP/deda-owner-package-proof/apk.sha256"
+          cp "$RUNNER_TEMP/deda-owner-cert.txt" "$RUNNER_TEMP/deda-owner-package-proof/cert.txt"
+          echo 'PACKAGE_AND_SIGNATURE_ONLY; no real-phone update or live mutation proof; no distribution' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
+          # Public repository: no raw release artifact. Use only an explicit
+          # independent high-entropy transfer secret, if the owner provisioned it.
+          if [ -n "$OWNER_TRANSFER_KEY" ]; then
+            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass env:OWNER_TRANSFER_KEY -in "$apk" -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100455-CANDIDATE.apk.enc"
+          fi
+      - name: Upload candidate package verification only (encrypted APK if owner transfer configured)
+        uses: actions/upload-artifact@v4
+        with:
+          name: DEDA-100455-original-package-signature-candidate
+          path: ${{ runner.temp }}/deda-owner-package-proof/*
+          if-no-files-found: error
+          retention-days: 3
       - name: Remove local candidate, no production or distribution
         if: always()
         run: |
