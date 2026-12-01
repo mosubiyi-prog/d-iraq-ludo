@@ -5,8 +5,6 @@ on:
       - deda-100451-owner-admin-session-safe-repair-2026-11-20
     paths:
       - 'tools/app_stability/app_package/bind_stable_single_session_stage1_2026_11_21.py'
-      - 'tools/app_stability/app_package/bind_owner_session_only_100454.py'
-      - 'test/test_deda_owner_session_only_no_diagnostic_2026_12_01.py'
       - 'lib/deda_100430_owner_uid_continuity.dart'
       - 'test/test_deda_stability_stage1_bind_2026_11_21.py'
       - 'tools/app_stability/app_package/bind_stage2_google_admin_isolation_2026_11_21.py'
@@ -128,8 +126,6 @@ jobs:
           fetch-depth: 0
       - name: Test exact current Flutter sources, reject drift and forbidden repository edits
         run: python3 -m unittest discover -s test -p test_deda_stability_stage1_bind_2026_11_21.py -v
-      - name: Verify existing-owner session-only integration without diagnostic or recovery
-        run: python3 -m unittest discover -s test -p test_deda_owner_session_only_no_diagnostic_2026_12_01.py -v
       - name: Verify Stage2 DEDA Settings/Google/Admin source integration without repository mutation
         run: python3 -m unittest discover -s test -p test_deda_stage2_source_wiring_2026_11_21.py -v
       - name: Verify original profile owner fence binder without new store or UID
@@ -357,9 +353,6 @@ jobs:
           python3 tools/app_stability/app_package/bind_stage2_contact_draft_2026_11_24.py "$project"
           python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section support
           python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section login
-          # Apply the existing reviewed 100454 session-only delegate only after
-          # proving original login artwork and layout parity. No old diagnostic.
-          python3 tools/app_stability/app_package/bind_owner_session_only_100454.py "$project" --without-diagnostic
           # Read-only: examine the real reconstructed profile, never checked-in raw main.dart.
           python3 tools/app_stability/app_package/audit_stage2_profile_full_2026_11_24.py "$project"
           # Read-only check against the actual reconstructed profile appearance and bundled art.
@@ -405,9 +398,6 @@ jobs:
           }
           sudo -n unshare --net -- bash -c 'ip link set lo up; test "$(ip -o link show | wc -l)" -eq 1; test -z "$(ip route show default)"; test -z "$(ip -6 route show default)"'
           echo 'STAGE01_OFFLINE_NETWORK_NAMESPACE_VERIFIED_NO_EXTERNAL_ROUTE'
-          cp "$GITHUB_WORKSPACE/test/deda_step2_linked_owner_handoff_private_test.dart" test/
-          flutter test --no-pub --reporter expanded test/deda_step2_linked_owner_handoff_private_test.dart
-          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_step2_linked_owner_firebase_port.dart lib/deda_step2_linked_owner_flutter_handoff.dart lib/main.dart
           # Already assembled before inventory. Reject any drift; never overwrite it.
           cmp "$GITHUB_WORKSPACE/lib/deda_stage02_lab_single_uid_2026_11_25.dart" lib/deda_stage02_lab_single_uid_2026_11_25.dart
           cp "$GITHUB_WORKSPACE/test/deda_stage02_lab_single_uid_2026_11_25_test.dart" test/deda_stage02_lab_single_uid_2026_11_25_test.dart

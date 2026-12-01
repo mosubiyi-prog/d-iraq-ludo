@@ -1,16 +1,7 @@
 name: DEDA 100454 Verified Existing-UID Session Repair QA NO PLAY
 on:
-  push:
-    branches:
-      - deda-100451-owner-admin-session-safe-repair-2026-11-20
-    paths:
-      - '.github/workflows/deda-100454-existing-owner-session-activation-qa-no-play.yml'
-      - 'lib/deda_current_uid_probe_100453.dart'
-      - 'test/deda_current_uid_probe_100453_test.dart'
-      - 'tools/app_stability/app_package/bind_current_uid_probe_100453.py'
-      - 'test/test_deda_current_uid_probe_100453_bind.py'
-      - 'tools/app_stability/app_package/bind_owner_session_only_100454.py'
-      - 'lib/deda_step2_existing_account_signin_page.dart'
+  # Historical 100454 is a documented device NO-GO. Keep the explicit
+  # manual safe-stop intact; do not launch it on unrelated binder edits.
   workflow_dispatch:
 permissions:
   contents: read
