@@ -1230,7 +1230,7 @@ jobs:
       - name: Prepare signed release runtime test script
         run: |
           cat > "$RUNNER_TEMP/deda-owner-runtime.py" <<'PY'
-          import os,sys,shlex,time
+          import os,re,sys,shlex,time
           from pathlib import Path
           sys.path.insert(0,'tools/app_stability/app_package')
           import stage02_lab_android_runtime_2026_11_25 as runtime
@@ -1238,8 +1238,15 @@ jobs:
           password=os.environ.pop('LAB_PASSWORD','')
           assert len(password)>=16
           apk=Path(os.environ['DEDA_STAGE1_SOURCE'])/'build/app/outputs/flutter-apk/app-release.apk'
-          def enter(label,value):
-              runtime.tap(label)
+          def enter(is_password,value):
+              fields=[n for n in runtime.ui().iter('node')
+                  if n.get('package')==runtime.PACKAGE
+                  and n.get('class')=='android.widget.EditText']
+              matching=[n for n in fields if n.get('password')==
+                  ('true' if is_password else 'false')]
+              assert len(fields)==2 and len(matching)==1, 'unexpected owner login fields'
+              x1,y1,x2,y2=map(int,re.findall(r'\d+',matching[0].get('bounds','')))
+              runtime.adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
               # Secret only through private subprocess stdin, never arguments,
               # logs, clipboard, APK, or persistent test files.
               script='input text '+shlex.quote(value.replace(' ','%s'))+'\n'
@@ -1251,33 +1258,13 @@ jobs:
           runtime.adb('install','-r',str(apk))
           try:
               start()
-              try:
-                  runtime.wait_node('DEDA_OWNER_EMAIL',timeout=90)
-                  runtime.wait_node('DEDA_OWNER_PASSWORD',timeout=90)
-              except RuntimeError:
-                  # Restrict diagnostics to known screen markers and counts.
-                  # Do not print the UI tree, logcat, or user-entered text.
-                  try:
-                      nodes=list(runtime.ui().iter('node'))
-                  except Exception as exc:
-                      print('OWNER_UI_DUMP_UNAVAILABLE',type(exc).__name__,flush=True)
-                  else:
-                      markers=('DEDA_OWNER_EMAIL','DEDA_OWNER_PASSWORD',
-                          'DEDA_QA_SESSION_HELD_REOPEN_APP','تعذر بدء تطبيق DEDA',
-                          'تسجيل الدخول','ربط حساب Google بالحساب الحالي','حسابي')
-                      labels=' '.join(n.get('text','')+' '+n.get('content-desc','')
-                          for n in nodes)
-                      print('OWNER_UI_STATE',[(m,m in labels) for m in markers],
-                          'app_nodes',sum(n.get('package')==runtime.PACKAGE for n in nodes),
-                          'editable_nodes',sum(n.get('class')=='android.widget.EditText'
-                              for n in nodes),flush=True)
-                  raise
+              runtime.wait_node('ربط حساب Google بالحساب الحالي',timeout=90)
               for n in runtime.ui().iter('node'):
                   t=n.get('text','')+' '+n.get('content-desc','')
                   assert 'DEDA LAB' not in t and 'ALL_SECTIONS_HELD' not in t
               print('PASS_SIGNED_RELEASE_ORIGINAL_LOGIN_RENDERED_NO_LAB')
-              enter('DEDA_OWNER_EMAIL','deda-qa-test@example.com')
-              enter('DEDA_OWNER_PASSWORD',password)
+              enter(False,'deda-qa-test@example.com')
+              enter(True,password)
               password=None
               runtime.adb('shell','input','keyevent','4')
               runtime.tap('تسجيل الدخول')
