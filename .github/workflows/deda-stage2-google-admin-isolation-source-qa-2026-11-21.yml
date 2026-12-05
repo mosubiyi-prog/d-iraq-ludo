@@ -999,8 +999,8 @@ jobs:
               else:
                   raise AssertionError('unsafe callback accepted')
           body=bind_owner_callback(body,'login')
-          # The original existing-account button must use the same guard.
-          body=bind_owner_callback(body,'_openExistingAccount')
+          # The optional existing-account route is guarded at its method below.
+          # Some original renderers expose only the primary login button.
           region=region[:build]+body
           region=once(region,'  Future<void> login() async {',"""  final _ownerEmail = TextEditingController();
             final _ownerPassword = TextEditingController();
