@@ -1161,8 +1161,10 @@ jobs:
           "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/deda-owner-cert.txt"
           grep -Fi 'certificate SHA-256 digest: a53d855b82d1280f324037428421838139ecf2e30174f9fcd0bd1878698b5f4a' "$RUNNER_TEMP/deda-owner-cert.txt"
           "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/deda-owner-manifest.xml"
+          aapt="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
+          "$aapt" dump resources "$apk" > "$RUNNER_TEMP/deda-owner-resources.txt"
           python3 - <<'PY'
-          import os, xml.etree.ElementTree as ET
+          import os, re, xml.etree.ElementTree as ET
           from pathlib import Path
           root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'deda-owner-manifest.xml').getroot()
           ns='{http://schemas.android.com/apk/res/android}'
@@ -1172,7 +1174,13 @@ jobs:
           assert app.get(ns+'allowBackup')=='false'
           assert app.get(ns+'debuggable','false')=='false'
           assert app.get(ns+'label')=='DEDA'
-          assert app.get(ns+'icon')=='@mipmap/ic_launcher'
+          icon=app.get(ns+'icon','')
+          if icon!='@mipmap/ic_launcher':
+              resources=(Path(os.environ['RUNNER_TEMP'])/'deda-owner-resources.txt').read_text()
+              ids=re.findall(r'\b(?:spec )?resource (0x[0-9a-fA-F]{8}) com\.diraq\.ludo\.d_iraq_ludo:mipmap/ic_launcher:',resources)
+              assert icon.lower().removeprefix('@').removeprefix('0x') in {
+                  item.lower().removeprefix('0x') for item in ids
+              }, 'compiled app icon does not resolve to mipmap/ic_launcher: '+repr(icon)
           assert all(n.get(ns+'name')!='com.google.firebase.provider.FirebaseInitProvider' for n in root.iter('provider'))
           print('PASS_RELEASE_PACKAGE_VERSION_SIGNER_NO_NATIVE_FIREBASE_AUTOINIT')
           PY
