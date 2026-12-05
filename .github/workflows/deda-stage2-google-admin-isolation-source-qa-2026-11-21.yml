@@ -1300,7 +1300,18 @@ jobs:
           path: ${{ runner.temp }}/deda-owner-package-proof/*
           if-no-files-found: error
           retention-days: 3
-      - name: Remove local candidate, no production or distribution
+      - name: Stage verified signed APK for owner phone testing
+        run: |
+          mkdir -p "$RUNNER_TEMP/deda-phone-test"
+          cp "$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deda-phone-test/DEDA-100456-phone-test.apk"
+      - name: Upload signed APK for phone testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: DEDA-100456-phone-test
+          path: ${{ runner.temp }}/deda-phone-test/DEDA-100456-phone-test.apk
+          if-no-files-found: error
+          retention-days: 3
+      - name: Remove local build files
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-debug.apk"
