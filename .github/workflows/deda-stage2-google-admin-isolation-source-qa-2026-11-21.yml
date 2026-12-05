@@ -958,6 +958,16 @@ jobs:
                                   hint: dedaText('كلمة المرور','Password'),
                                   icon: Icons.lock_outline),
                               ))"""
+          password=f"""Column(children: [
+                                {password},
+                                TextButton(
+                                  onPressed: _ownerBusy ? null :
+                                      () => _ownerLogin(linkGoogle: true),
+                                  child: Text(dedaText(
+                                      'ربط حساب Google بالحساب الحالي',
+                                      'Link Google to this account')),
+                                ),
+                              ])"""
           if 'controller: nameController,' in body:
               assert body.count('controller: nameController,')==1
               i,j=widget_span(body,'controller: nameController,')
@@ -1006,7 +1016,7 @@ jobs:
             final _ownerPassword = TextEditingController();
             bool _ownerBusy = false;
 
-            Future<void> _ownerLogin() async {
+            Future<void> _ownerLogin({bool linkGoogle = false}) async {
               if (_ownerBusy || !mounted) return;
               final email = _ownerEmail.text.trim();
               final password = _ownerPassword.text;
@@ -1017,7 +1027,8 @@ jobs:
               }
               setState(() => _ownerBusy = true);
               try {
-                await stage02Lab.openOwnerSession(email: email, password: password);
+                await stage02Lab.openOwnerSession(
+                    email: email, password: password, linkGoogle: linkGoogle);
               } catch (_) {
                 if (mounted) _showLoginMessage(
                     'تعذر تأكيد الحساب الموحد. تحقق من البيانات والاتصال.',
@@ -1046,7 +1057,7 @@ jobs:
           m=m[:a]+region+m[z:]
           main.write_text(m)
           entry=Path('lib/deda_stage02_lab_entry_2026_11_25.dart')
-          e=entry.read_text()
+          e="import 'deda_stable_google_login_2026_11_21.dart' show DedaAndroidGoogleCredentialProvider;\n"+entry.read_text()
           e=once(e,"import 'main.dart' show dedaOpenVerifiedLabHome;","import 'main.dart' show DedaApp, LoginPage, dedaOpenVerifiedLabHome;")
           e=once(e,'    runApp(const MaterialApp(home: _LabPage()));',"""    if (FirebaseAuth.instance.currentUser != null) {
                 try {
@@ -1059,7 +1070,8 @@ jobs:
               runApp(const DedaApp(labHome: LoginPage()));""")
           e=once(e,"child: Text('BLOCKED_STAGE02_CONFIG_OR_AUTH_INIT')","child: Text('تعذر بدء تطبيق DEDA. تحقق من الاتصال وأعد فتح التطبيق.')")
           e=once(e,'class _LabPage extends StatefulWidget {',"""// Real owner-facing entry reuses the existing authenticated UID guard.
-          Future<void> openOwnerSession({String? email, String? password}) async {
+          Future<void> openOwnerSession({String? email, String? password,
+              bool linkGoogle = false}) async {
             final current = FirebaseAuth.instance.currentUser;
             if (current == null) {
               if (email == null || password == null) throw StateError('credentials-required');
@@ -1068,6 +1080,15 @@ jobs:
             } else if (email != null &&
                 email.trim() != DedaStage02LabSingleUid.approvedEmail) {
               throw StateError('different-principal-not-allowed');
+            }
+            if (linkGoogle) {
+              final session = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+              final credential = await DedaAndroidGoogleCredentialProvider().chooseCredential();
+              if (credential == null) return;
+              DedaAuthRuntime.checkSnapshot(session);
+              await DedaStage02LabSingleUid.linkExistingGoogle(
+                credential: credential, explicitOwnerConsent: true,
+              );
             }
             final snapshot = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
             final profile = await DedaStage03LabStorage.readProfile();
