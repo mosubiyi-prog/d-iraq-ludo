@@ -1251,8 +1251,27 @@ jobs:
           runtime.adb('install','-r',str(apk))
           try:
               start()
-              runtime.wait_node('DEDA_OWNER_EMAIL',timeout=90)
-              runtime.wait_node('DEDA_OWNER_PASSWORD',timeout=90)
+              try:
+                  runtime.wait_node('DEDA_OWNER_EMAIL',timeout=90)
+                  runtime.wait_node('DEDA_OWNER_PASSWORD',timeout=90)
+              except RuntimeError:
+                  # Restrict diagnostics to known screen markers and counts.
+                  # Do not print the UI tree, logcat, or user-entered text.
+                  try:
+                      nodes=list(runtime.ui().iter('node'))
+                  except Exception as exc:
+                      print('OWNER_UI_DUMP_UNAVAILABLE',type(exc).__name__,flush=True)
+                  else:
+                      markers=('DEDA_OWNER_EMAIL','DEDA_OWNER_PASSWORD',
+                          'DEDA_QA_SESSION_HELD_REOPEN_APP','تعذر بدء تطبيق DEDA',
+                          'تسجيل الدخول','ربط حساب Google بالحساب الحالي','حسابي')
+                      labels=' '.join(n.get('text','')+' '+n.get('content-desc','')
+                          for n in nodes)
+                      print('OWNER_UI_STATE',[(m,m in labels) for m in markers],
+                          'app_nodes',sum(n.get('package')==runtime.PACKAGE for n in nodes),
+                          'editable_nodes',sum(n.get('class')=='android.widget.EditText'
+                              for n in nodes),flush=True)
+                  raise
               for n in runtime.ui().iter('node'):
                   t=n.get('text','')+' '+n.get('content-desc','')
                   assert 'DEDA LAB' not in t and 'ALL_SECTIONS_HELD' not in t
