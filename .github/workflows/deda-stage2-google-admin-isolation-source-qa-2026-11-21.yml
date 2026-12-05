@@ -1057,7 +1057,22 @@ jobs:
           m=m[:a]+region+m[z:]
           main.write_text(m)
           entry=Path('lib/deda_stage02_lab_entry_2026_11_25.dart')
-          e="import 'deda_stable_google_login_2026_11_21.dart' show DedaAndroidGoogleCredentialProvider;\n"+entry.read_text()
+          import json, os
+          cfg=json.loads(os.environ['LAB_CONFIG'])
+          client_ids={
+              oauth['client_id']
+              for client in cfg.get('client', [])
+              if client.get('client_info', {}).get('android_client_info', {}).get('package_name')
+                  == 'com.diraq.ludo.d_iraq_ludo'
+              for oauth in client.get('oauth_client', [])
+              if oauth.get('client_type') == 3
+              and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com',
+                               oauth.get('client_id', ''))
+          }
+          web_client_id=next(iter(client_ids)) if len(client_ids)==1 else ''
+          e=("import 'package:google_sign_in/google_sign_in.dart' show GoogleSignIn;\n"
+             "import 'deda_stable_google_login_2026_11_21.dart' show DedaAndroidGoogleCredentialProvider;\n"
+             +entry.read_text())
           e=once(e,"import 'main.dart' show dedaOpenVerifiedLabHome;","import 'main.dart' show DedaApp, LoginPage, dedaOpenVerifiedLabHome;")
           e=once(e,'    runApp(const MaterialApp(home: _LabPage()));',"""    if (FirebaseAuth.instance.currentUser != null) {
                 try {
@@ -1083,7 +1098,11 @@ jobs:
             }
             if (linkGoogle) {
               final session = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
-              final credential = await DedaAndroidGoogleCredentialProvider().chooseCredential();
+              const clientId = GOOGLE_WEB_CLIENT_PLACEHOLDER;
+              if (clientId.isEmpty) throw StateError('google-web-client-not-configured');
+              final credential = await DedaAndroidGoogleCredentialProvider(
+                googleSignIn: GoogleSignIn(scopes: <String>['email'], serverClientId: clientId),
+              ).chooseCredential();
               if (credential == null) return;
               DedaAuthRuntime.checkSnapshot(session);
               await DedaStage02LabSingleUid.linkExistingGoogle(
@@ -1116,7 +1135,7 @@ jobs:
           assert '_LabPage' not in e and 'OPEN_DEDA' not in e and 'LOGIN_EXISTING' not in e
           assert 'runApp(const DedaApp(labHome: LoginPage()));' in e
           assert 'DedaStage02LabSingleUid.verifyServer' in e
-          entry.write_text(e)
+          entry.write_text(once(e,'GOOGLE_WEB_CLIENT_PLACEHOLDER',json.dumps(web_client_id)))
           print('PASS_ORIGINAL_DEDA_BRANDING_AND_ORIGINAL_LOGIN_RENDERER_SINGLE_UID')
           PY
           python3 "$GITHUB_WORKSPACE/tools/restore_signing_key_2026_10_02.py"
