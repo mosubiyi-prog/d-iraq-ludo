@@ -1178,7 +1178,8 @@ jobs:
           if icon!='@mipmap/ic_launcher':
               resources=(Path(os.environ['RUNNER_TEMP'])/'deda-owner-resources.txt').read_text()
               ids=re.findall(r'\b(?:spec )?resource (0x[0-9a-fA-F]{8}) com\.diraq\.ludo\.d_iraq_ludo:mipmap/ic_launcher:',resources)
-              assert icon.lower().removeprefix('@').removeprefix('0x') in {
+              icon_ref=re.fullmatch(r'@(?:ref/)?0x([0-9a-fA-F]{8})',icon)
+              assert icon_ref and icon_ref.group(1).lower() in {
                   item.lower().removeprefix('0x') for item in ids
               }, 'compiled app icon does not resolve to mipmap/ic_launcher: '+repr(icon)
           assert all(n.get(ns+'name')!='com.google.firebase.provider.FirebaseInitProvider' for n in root.iter('provider'))
