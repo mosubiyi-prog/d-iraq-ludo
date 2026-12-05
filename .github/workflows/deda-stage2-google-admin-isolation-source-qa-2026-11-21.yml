@@ -1049,7 +1049,19 @@ jobs:
                 unawaited(_ownerLogin());
                 return;
               }""")
-          region=once(region,'    nameController.dispose();','    _ownerEmail.dispose();\n    _ownerPassword.dispose();\n    nameController.dispose();')
+          owner_disposal='    _ownerEmail.dispose();\n    _ownerPassword.dispose();\n'
+          dispose_pattern=r'(?m)^  void dispose\(\)\s*\{[ \t]*\n'
+          dispose_matches=list(re.finditer(dispose_pattern,region))
+          assert len(dispose_matches)<=1, 'duplicate owner renderer dispose()'
+          if dispose_matches:
+              i=dispose_matches[0].end()
+              region=region[:i]+owner_disposal+region[i:]
+          else:
+              assert not re.search(r'\bvoid\s+dispose\s*\(',region), 'unsupported owner dispose()'
+              build_decl='  @override\n  Widget build(BuildContext context) {'
+              region=once(region,build_decl,
+                  '  @override\n  void dispose() {\n'+owner_disposal+
+                  '    super.dispose();\n  }\n\n'+build_decl)
           # The old account-creation route must not be reachable in this
           # single-existing-UID candidate, including from a deferred callback.
           old_init='    if (widget.openExistingOriginalAfterExplicitConsent) {'
