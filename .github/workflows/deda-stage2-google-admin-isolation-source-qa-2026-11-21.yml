@@ -961,6 +961,10 @@ jobs:
           password=f"""Column(children: [
                                 {password},
                                 TextButton(
+                                  onPressed: _ownerBusy ? null : _ownerGoogleLogin,
+                                  child: Text(dedaText('متابعة بحساب Google', 'Continue with Google')),
+                                ),
+                                TextButton(
                                   onPressed: _ownerBusy ? null :
                                       () => _ownerLogin(linkGoogle: true),
                                   child: Text(dedaText(
@@ -1015,6 +1019,20 @@ jobs:
           region=once(region,'  Future<void> login() async {',"""  final _ownerEmail = TextEditingController();
             final _ownerPassword = TextEditingController();
             bool _ownerBusy = false;
+
+            Future<void> _ownerGoogleLogin() async {
+              if (_ownerBusy || !mounted) return;
+              setState(() => _ownerBusy = true);
+              try {
+                await stage02Lab.openOwnerSession(googleLogin: true);
+              } catch (_) {
+                if (mounted) _showLoginMessage(
+                    'تعذر الدخول. اختر حساب Google المرتبط بحساب ديدا.',
+                    'Sign-in failed. Choose the Google account linked to DEDA.');
+              } finally {
+                if (mounted) setState(() => _ownerBusy = false);
+              }
+            }
 
             Future<void> _ownerLogin({bool linkGoogle = false}) async {
               if (_ownerBusy || !mounted) return;
@@ -1098,9 +1116,39 @@ jobs:
           e=once(e,"child: Text('BLOCKED_STAGE02_CONFIG_OR_AUTH_INIT')","child: Text('تعذر بدء تطبيق DEDA. تحقق من الاتصال وأعد فتح التطبيق.')")
           e=once(e,'class _LabPage extends StatefulWidget {',"""// Real owner-facing entry reuses the existing authenticated UID guard.
           Future<void> openOwnerSession({String? email, String? password,
-              bool linkGoogle = false}) async {
-            final current = FirebaseAuth.instance.currentUser;
-            if (current == null) {
+              bool linkGoogle = false, bool googleLogin = false}) async {
+            final auth = FirebaseAuth.instance;
+            DedaStage02LabSingleUid.requireLab(auth.app);
+            final current = auth.currentUser;
+            if (googleLogin) {
+              if (current != null) throw StateError('google-login-requires-signed-out-session');
+              final snapshot = DedaAuthRuntime.capture();
+              final credential = await chooseOwnerGoogleCredential();
+              if (credential == null) return;
+              await DedaAuthRuntime.run<void>(
+                kind: DedaSessionTransitionKind.ownerLogin,
+                origin: DedaSessionTransitionOrigin.userAction,
+                action: () async {
+                  DedaAuthRuntime.checkSnapshot(snapshot);
+                  DedaAuthRuntime.check();
+                  if (auth.currentUser != null) throw StateError('google-login-session-changed');
+                  await DedaAuthRuntime.controller.transition<UserCredential>(
+                    kind: DedaSessionTransitionKind.ownerLogin,
+                    action: () async {
+                      final result = await auth.signInWithCredential(credential);
+                      if (result.user?.uid != _uid || auth.currentUser?.uid != _uid ||
+                          result.additionalUserInfo?.isNewUser != false ||
+                          result.user?.providerData.any((p) => p.providerId == 'google.com') != true) {
+                        await auth.signOut();
+                        throw StateError('google-login-owner-mismatch');
+                      }
+                      return result;
+                    },
+                    accepts: (result, live) => result.user?.uid == _uid && live.uid == _uid,
+                  );
+                },
+              );
+            } else if (current == null) {
               if (email == null || password == null) throw StateError('credentials-required');
               await DedaStage02LabSingleUid.loginExisting(expectedUid: _uid,
                   email: email, password: password, explicitUserAction: true);
@@ -1110,11 +1158,7 @@ jobs:
             }
             if (linkGoogle) {
               final session = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
-              const clientId = GOOGLE_WEB_CLIENT_PLACEHOLDER;
-              if (clientId.isEmpty) throw StateError('google-web-client-not-configured');
-              final credential = await DedaAndroidGoogleCredentialProvider(
-                googleSignIn: GoogleSignIn(scopes: <String>['email'], serverClientId: clientId),
-              ).chooseCredential();
+              final credential = await chooseOwnerGoogleCredential();
               if (credential == null) return;
               DedaAuthRuntime.checkSnapshot(session);
               await DedaStage02LabSingleUid.linkExistingGoogle(
@@ -1138,6 +1182,14 @@ jobs:
             dedaOpenVerifiedLabHome(snapshot, p.displayName);
           }
 
+          Future<OAuthCredential?> chooseOwnerGoogleCredential() async {
+              const clientId = GOOGLE_WEB_CLIENT_PLACEHOLDER;
+              if (clientId.isEmpty) throw StateError('google-web-client-not-configured');
+              return DedaAndroidGoogleCredentialProvider(
+                googleSignIn: GoogleSignIn(scopes: <String>['email'], serverClientId: clientId),
+              ).chooseCredential();
+          }
+
           class _LabPage extends StatefulWidget {""")
           # Drop the unreachable diagnostic renderer entirely from the
           # owner candidate, including the CI-only password-file route.
@@ -1152,7 +1204,7 @@ jobs:
           PY
           python3 "$GITHUB_WORKSPACE/tools/restore_signing_key_2026_10_02.py"
           unset DEDA_KEYSTORE_BASE64
-          flutter build apk --release --no-pub --build-number=100456 --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
+          flutter build apk --release --no-pub --build-number=100457 --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
           apk="$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk"
           test -s "$apk"
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
@@ -1169,7 +1221,7 @@ jobs:
           root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'deda-owner-manifest.xml').getroot()
           ns='{http://schemas.android.com/apk/res/android}'
           assert root.get('package')=='com.diraq.ludo.d_iraq_ludo'
-          assert root.get(ns+'versionCode')=='100456'
+          assert root.get(ns+'versionCode')=='100457'
           app=root.find('application')
           assert app.get(ns+'allowBackup')=='false'
           assert app.get(ns+'debuggable','false')=='false'
@@ -1219,8 +1271,8 @@ jobs:
           yZF1DEYby9fcNaiBkFp6
           -----END CERTIFICATE-----
           PEM
-          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100456-CANDIDATE.apk.cms" "$RUNNER_TEMP/deda-owner-transfer-public.pem"
-          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100456-CANDIDATE.apk.cms"
+          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100457-CANDIDATE.apk.cms" "$RUNNER_TEMP/deda-owner-transfer-public.pem"
+          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100457-CANDIDATE.apk.cms"
           echo 'PASS_PRIVATE_ENCRYPTED_OWNER_TRANSFER_PREPARED'
       - name: Enable KVM for exact owner release APK
         run: |
@@ -1296,19 +1348,19 @@ jobs:
       - name: Upload encrypted owner candidate with verified package evidence
         uses: actions/upload-artifact@v4
         with:
-          name: DEDA-100456-original-package-signature-candidate
+          name: DEDA-100457-original-package-signature-candidate
           path: ${{ runner.temp }}/deda-owner-package-proof/*
           if-no-files-found: error
           retention-days: 3
       - name: Stage verified signed APK for owner phone testing
         run: |
           mkdir -p "$RUNNER_TEMP/deda-phone-test"
-          cp "$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deda-phone-test/DEDA-100456-phone-test.apk"
+          cp "$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deda-phone-test/DEDA-100457-phone-test.apk"
       - name: Upload signed APK for phone testing
         uses: actions/upload-artifact@v4
         with:
-          name: DEDA-100456-phone-test
-          path: ${{ runner.temp }}/deda-phone-test/DEDA-100456-phone-test.apk
+          name: DEDA-100457-phone-test
+          path: ${{ runner.temp }}/deda-phone-test/DEDA-100457-phone-test.apk
           if-no-files-found: error
           retention-days: 3
       - name: Remove local build files
