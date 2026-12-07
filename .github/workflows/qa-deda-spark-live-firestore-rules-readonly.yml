@@ -116,6 +116,8 @@ jobs:
                   print('LIVE_DAILY_CONFIG_ROUTE_ALREADY_PRESENT')
               out=Path(os.environ['RUNNER_TEMP'])/'deda-handoff'
               out.mkdir(mode=0o700,exist_ok=True)
+              google_session=Path('qa/stage03/google-first-session.rules.inc').read_text()
+              candidate=candidate.replace(root,root+'\n'+google_session,1)
               (out/'candidate.rules').write_text(candidate,encoding='utf-8')
               (out/'firebase.json').write_text(json.dumps({'firestore':{'rules':'candidate.rules'},'emulators':{'firestore':{'host':'127.0.0.1','port':8080},'ui':{'enabled':False}}}))
               print('CANDIDATE_SHA256',hashlib.sha256(candidate.encode()).hexdigest())
@@ -136,7 +138,7 @@ jobs:
           set -euo pipefail
           npm --prefix tests/firestore-rules install --no-audit --no-fund
           export DEDA_HANDOFF_RULES="$RUNNER_TEMP/deda-handoff/candidate.rules"
-          npx --yes firebase-tools@14 emulators:exec --config "$RUNNER_TEMP/deda-handoff/firebase.json" --only firestore --project demo-deda-live-handoff "node --test tests/firestore-rules/live-handoff-daily-config.test.mjs"
+          npx --yes firebase-tools@14 emulators:exec --config "$RUNNER_TEMP/deda-handoff/firebase.json" --only firestore --project demo-deda-live-handoff "node --test --test-concurrency=1 tests/firestore-rules/live-handoff-daily-config.test.mjs tests/firestore-rules/google-first-session.test.mjs"
           echo 'PASS_DAILY_CONFIG_CANDIDATE_EMULATOR_ONLY_NO_DEPLOY'
       - name: Remove confidential temporary rules
         if: always()
