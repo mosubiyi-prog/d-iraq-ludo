@@ -27,6 +27,29 @@ test('first Google entry commits once and both installations restore the same se
   try {
     const first = installation(), second = installation();
     assert.deepEqual(await Promise.all([enter(first), enter(second)]), Array(2).fill('google:' + uid));
+    async function allocate(db, candidate) {
+      return runTransaction(db, async tx => {
+        const original = doc(db, 'deda_google_original_ids', uid);
+        const profile = doc(db, 'users', uid);
+        const route = doc(db, 'deda_share_ids', candidate);
+        const existing = await tx.get(original);
+        if (existing.exists()) return existing.data().publicId;
+        assert.equal((await tx.get(profile)).exists(), false);
+        if ((await tx.get(route)).exists()) return null;
+        const now = serverTimestamp();
+        tx.set(original, {publicId: candidate});
+        tx.set(profile, {accountKey: 'google:'+uid, accountType: 'user', name: 'Test',
+          sharePersonalId: candidate, authMethod: 'google.com', createdAt: now, updatedAt: now});
+        tx.set(route, {publicId: candidate, kind: 'personal', displayName: 'Test',
+          ownerUid: uid, active: true, createdAt: now, updatedAt: now});
+        return candidate;
+      });
+    }
+    const ids = await Promise.all([allocate(first,'@DEDA-K7M4Q9'), allocate(second,'@DEDA-R4B6H2')]);
+    assert.equal(ids[0], ids[1]);
+    assert.equal(await allocate(installation(),'@DEDA-W8Z3N5'), ids[0]);
+    assert.equal((await getDocFromServer(doc(first,'users',uid))).data().sharePersonalId, ids[0]);
+    assert.equal((await getDocFromServer(doc(first,'deda_share_ids',ids[0]))).data().ownerUid, uid);
     const ref = doc(first, 'deda_sessions', uid);
     const before = (await getDocFromServer(ref)).data();
     await enter(installation());

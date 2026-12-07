@@ -2,7 +2,10 @@ name: DEDA Spark Read Live Firestore Rules Baseline NO DEPLOY
 on:
   push:
     branches: [deda-100374-ids-qa32-frames-deferred-2026-10-21, deda-100451-owner-admin-session-safe-repair-2026-11-20]
-    paths: ['.github/workflows/qa-deda-spark-live-firestore-rules-readonly.yml']
+    paths:
+      - '.github/workflows/qa-deda-spark-live-firestore-rules-readonly.yml'
+      - 'qa/stage03/google-first-session.rules.inc'
+      - 'tests/firestore-rules/google-first-session.test.mjs'
   workflow_dispatch:
 permissions:
   contents: read
