@@ -1120,8 +1120,21 @@ jobs:
             final auth = FirebaseAuth.instance;
             DedaStage02LabSingleUid.requireLab(auth.app);
             final current = auth.currentUser;
-            if (googleLogin) {
-              if (current != null) throw StateError('google-login-requires-signed-out-session');
+            // Retry home admission with the existing verified Google session.
+            if (googleLogin && current != null) {
+              final resume = DedaAuthRuntime.capture();
+              if (current.uid != _uid || current.isAnonymous ||
+                  !current.providerData.any((p) => p.providerId == 'google.com')) {
+                throw StateError('google-login-active-session-mismatch');
+              }
+              final token = await current.getIdTokenResult(true)
+                  .timeout(const Duration(seconds: 15));
+              DedaAuthRuntime.checkSnapshot(resume);
+              if (token.signInProvider != 'google.com' ||
+                  auth.currentUser?.uid != _uid) {
+                throw StateError('google-login-active-session-mismatch');
+              }
+            } else if (googleLogin) {
               final snapshot = DedaAuthRuntime.capture();
               final credential = await chooseOwnerGoogleCredential();
               if (credential == null) return;
