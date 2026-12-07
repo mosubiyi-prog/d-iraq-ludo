@@ -911,114 +911,30 @@ jobs:
           region=m[a:z]
           hold="    if (DedaStage03LabStorage.enabled) return const Scaffold(body: Center(\n      child: Text('DEDA_QA_SESSION_HELD_REOPEN_APP')));\n"
           region=once(region,hold,'')
-          # Keep the actual original page layout, art, theme and buttons.
-          # Replace the legacy phone/name inputs with real existing-account
-          # credentials. Never treat the previous six-digit PIN as a password.
-          def widget_span(s,anchor):
-              i=s.index(anchor)
-              j=s.rfind('TextField(',0,i)
-              assert j>=0 and s[j:i].count('TextField(')==1
-              depth=0
-              quote=None
-              escape=False
-              for k in range(j+len('TextField'),len(s)):
-                  ch=s[k]
-                  if quote is not None:
-                      if escape: escape=False
-                      elif ch=='\\': escape=True
-                      elif ch==quote: quote=None
-                      continue
-                  if ch in ("'",'"'): quote=ch
-                  elif ch=='(': depth+=1
-                  elif ch==')':
-                      depth-=1
-                      if depth==0: return j,k+1
-              raise ValueError('original login field not balanced')
           build=region.index('  Widget build(BuildContext context) {')
           body=region[build:]
-          assert 'assets/deda_login_bg.jpg' in body
-          assert body.count('controller: phoneController,')==1
-          email="""Semantics(label: 'DEDA_OWNER_EMAIL', child: TextField(
-                                controller: _ownerEmail,
-                                keyboardType: TextInputType.emailAddress,
-                                textDirection: TextDirection.ltr,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                decoration: _fieldDecoration(
-                                  hint: dedaText('البريد الإلكتروني','Email'),
-                                  icon: Icons.email_outlined),
-                              ))"""
-          password="""Semantics(label: 'DEDA_OWNER_PASSWORD', child: TextField(
-                                controller: _ownerPassword,
-                                obscureText: true,
-                                textDirection: TextDirection.ltr,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                decoration: _fieldDecoration(
-                                  hint: dedaText('كلمة المرور','Password'),
-                                  icon: Icons.lock_outline),
-                              ))"""
-          password=f"""Column(children: [
-                                {password},
-                                TextButton(
+          phone=body.index('controller: phoneController,')
+          # Replace only the contents of the credential card. Keep its original
+          # container, background, header, language switch and category strip.
+          card=body.rindex('child: Column(',0,phone)
+          children=body.index('children: [',card)+len('children: [')
+          indent=re.search(r'(?m)^([ ]*)children: \[',body[card:phone]).group(1)
+          end=body.index('\n'+indent+'],',phone)
+          assert 'onPressed:' in body[children:end] and 'login' in body[children:end]
+          body=body[:children]+"""
+                              SizedBox(
+                                width: double.infinity,
+                                height: 56,
+                                child: FilledButton(
                                   onPressed: _ownerBusy ? null : _ownerGoogleLogin,
+                                  style: FilledButton.styleFrom(backgroundColor: _dedaGreen,
+                                      foregroundColor: Colors.white),
                                   child: Text(dedaText('متابعة بحساب Google', 'Continue with Google')),
                                 ),
-                                TextButton(
-                                  onPressed: _ownerBusy ? null :
-                                      () => _ownerLogin(linkGoogle: true),
-                                  child: Text(dedaText(
-                                      'ربط حساب Google بالحساب الحالي',
-                                      'Link Google to this account')),
-                                ),
-                              ])"""
-          if 'controller: nameController,' in body:
-              assert body.count('controller: nameController,')==1
-              i,j=widget_span(body,'controller: nameController,')
-              body=body[:i]+email+body[j:]
-              i,j=widget_span(body,'controller: phoneController,')
-              body=body[:i]+password+body[j:]
-          else:
-              i,j=widget_span(body,'controller: phoneController,')
-              body=body[:i]+'Column(children: ['+email+', const SizedBox(height: 10), '+password+'])'+body[j:]
-          # Resolve callbacks within the login renderer by the actual method
-          # reference, not its literal spelling. Some assembled revisions
-          # wrap the same method in a busy guard or zero-argument closure.
-          # Unknown, missing or duplicate callbacks still fail closed.
-          def bind_owner_callback(s, method):
-              pattern = re.compile(
-                  r'\bonPressed\s*:\s*([^,\n]+),')
-              matches = [
-                  m for m in pattern.finditer(s)
-                  if re.fullmatch(
-                      r'(?:[A-Za-z_]\w*\s*\?\s*null\s*:\s*)?'
-                      r'(?:\(\)\s*(?:async\s*)?=>\s*)?'
-                      + re.escape(method) + r'(?:\(\))?',
-                      m.group(1).strip())
-              ]
-              assert len(matches) == 1, (
-                  'missing/duplicate owner UI callback for ' + method
-                  + ': ' + str(len(matches)))
-              m = matches[0]
-              return s[:m.start(1)] + '_ownerBusy ? null : _ownerLogin' + s[m.end(1):]
-          for example in ('login', '_busy ? null : login', '() => login()',
-                          '_busy ? null : () async => login()'):
-              assert bind_owner_callback('onPressed: '+example+',', 'login') == (
-                  'onPressed: _ownerBusy ? null : _ownerLogin,')
-          for bad in ('onPressed: other,', 'onPressed: login, onPressed: login,'):
-              try:
-                  bind_owner_callback(bad, 'login')
-              except AssertionError:
-                  pass
-              else:
-                  raise AssertionError('unsafe callback accepted')
-          body=bind_owner_callback(body,'login')
-          # The optional existing-account route is guarded at its method below.
-          # Some original renderers expose only the primary login button.
+                              ),"""+body[end:]
+          assert 'TextField(' not in body and body.count('Continue with Google') == 1
           region=region[:build]+body
-          region=once(region,'  Future<void> login() async {',"""  final _ownerEmail = TextEditingController();
-            final _ownerPassword = TextEditingController();
-            bool _ownerBusy = false;
+          region=once(region,'  Future<void> login() async {',"""  bool _ownerBusy = false;
 
             Future<void> _ownerGoogleLogin() async {
               if (_ownerBusy || !mounted) return;
@@ -1026,60 +942,23 @@ jobs:
               try {
                 await stage02Lab.openOwnerSession(googleLogin: true);
               } catch (_) {
-                if (mounted) _showLoginMessage(
-                    'تعذر الدخول. اختر حساب Google المرتبط بحساب ديدا.',
-                    'Sign-in failed. Choose the Google account linked to DEDA.');
+                if (mounted) _showLoginMessage('تعذر فتح الحساب. حاول مرة أخرى.',
+                    'Could not open your account. Please try again.');
               } finally {
-                if (mounted) setState(() => _ownerBusy = false);
-              }
-            }
-
-            Future<void> _ownerLogin({bool linkGoogle = false}) async {
-              if (_ownerBusy || !mounted) return;
-              final email = _ownerEmail.text.trim();
-              final password = _ownerPassword.text;
-              if (email.isEmpty || password.isEmpty) {
-                _showLoginMessage('أدخل البريد الإلكتروني وكلمة المرور للحساب الموحد.',
-                    'Enter the email and password of the unified account.');
-                return;
-              }
-              setState(() => _ownerBusy = true);
-              try {
-                await stage02Lab.openOwnerSession(
-                    email: email, password: password, linkGoogle: linkGoogle);
-              } catch (_) {
-                if (mounted) _showLoginMessage(
-                    'تعذر تأكيد الحساب الموحد. تحقق من البيانات والاتصال.',
-                    'Could not verify the unified account. Check credentials and connection.');
-              } finally {
-                _ownerPassword.clear();
                 if (mounted) setState(() => _ownerBusy = false);
               }
             }
 
             Future<void> login() async {
               if (DedaStage03LabStorage.enabled) {
-                await _ownerLogin();
+                await _ownerGoogleLogin();
                 return;
               }""")
           region=once(region,'  void _openExistingAccount() {',"""  void _openExistingAccount() {
               if (DedaStage03LabStorage.enabled) {
-                unawaited(_ownerLogin());
+                unawaited(_ownerGoogleLogin());
                 return;
               }""")
-          owner_disposal='    _ownerEmail.dispose();\n    _ownerPassword.dispose();\n'
-          dispose_pattern=r'(?m)^  void dispose\(\)\s*\{[ \t]*\n'
-          dispose_matches=list(re.finditer(dispose_pattern,region))
-          assert len(dispose_matches)<=1, 'duplicate owner renderer dispose()'
-          if dispose_matches:
-              i=dispose_matches[0].end()
-              region=region[:i]+owner_disposal+region[i:]
-          else:
-              assert not re.search(r'\bvoid\s+dispose\s*\(',region), 'unsupported owner dispose()'
-              build_decl='  @override\n  Widget build(BuildContext context) {'
-              region=once(region,build_decl,
-                  '  @override\n  void dispose() {\n'+owner_disposal+
-                  '    super.dispose();\n  }\n\n'+build_decl)
           # The old account-creation route must not be reachable in this
           # single-existing-UID candidate, including from a deferred callback.
           old_init='    if (widget.openExistingOriginalAfterExplicitConsent) {'
@@ -1099,7 +978,8 @@ jobs:
               and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com',
                                oauth.get('client_id', ''))
           }
-          web_client_id=next(iter(client_ids)) if len(client_ids)==1 else ''
+          assert len(client_ids)==1, 'signed package requires exactly one Google web client'
+          web_client_id=next(iter(client_ids))
           e=("import 'package:google_sign_in/google_sign_in.dart' show GoogleSignIn;\n"
              "import 'deda_stable_google_login_2026_11_21.dart' show DedaAndroidGoogleCredentialProvider;\n"
              +entry.read_text())
@@ -1295,59 +1175,36 @@ jobs:
       - name: Prepare signed release runtime test script
         run: |
           cat > "$RUNNER_TEMP/deda-owner-runtime.py" <<'PY'
-          import os,re,sys,shlex,time
+          import os,sys,time
           from pathlib import Path
           sys.path.insert(0,'tools/app_stability/app_package')
           import stage02_lab_android_runtime_2026_11_25 as runtime
           runtime.PACKAGE='com.diraq.ludo.d_iraq_ludo'
-          password=os.environ.pop('LAB_PASSWORD','')
-          assert len(password)>=16
           apk=Path(os.environ['DEDA_STAGE1_SOURCE'])/'build/app/outputs/flutter-apk/app-release.apk'
-          def enter(is_password,value):
-              fields=[n for n in runtime.ui().iter('node')
-                  if n.get('package')==runtime.PACKAGE
-                  and n.get('class')=='android.widget.EditText']
-              matching=[n for n in fields if n.get('password')==
-                  ('true' if is_password else 'false')]
-              assert len(fields)==2 and len(matching)==1, 'unexpected owner login fields'
-              x1,y1,x2,y2=map(int,re.findall(r'\d+',matching[0].get('bounds','')))
-              runtime.adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
-              # Secret only through private subprocess stdin, never arguments,
-              # logs, clipboard, APK, or persistent test files.
-              script='input text '+shlex.quote(value.replace(' ','%s'))+'\n'
-              runtime.adb('shell','-T',data=script.encode())
-          def start():
-              component=runtime.adb('shell','cmd','package','resolve-activity','--brief',runtime.PACKAGE).decode().strip().splitlines()[-1]
-              assert component.startswith(runtime.PACKAGE+'/')
-              runtime.adb('shell','am','start','-n',component)
+          component=runtime.PACKAGE+'/.MainActivity'
           runtime.adb('install','-r',str(apk))
           try:
-              start()
-              runtime.wait_node('ربط حساب Google بالحساب الحالي',timeout=90)
-              for n in runtime.ui().iter('node'):
-                  t=n.get('text','')+' '+n.get('content-desc','')
-                  assert 'DEDA LAB' not in t and 'ALL_SECTIONS_HELD' not in t
-              print('PASS_SIGNED_RELEASE_ORIGINAL_LOGIN_RENDERED_NO_LAB')
-              enter(False,'deda-qa-test@example.com')
-              enter(True,password)
-              password=None
+              runtime.adb('shell','am','start','-n',component)
+              label='متابعة بحساب Google'
+              runtime.wait_node(label,timeout=90)
+              nodes=list(runtime.ui().iter('node'))
+              assert not any(n.get('class')=='android.widget.EditText' for n in nodes)
+              runtime.tap(label)
+              end=time.monotonic()+45
+              while time.monotonic()<end:
+                  if any(n.get('package')=='com.google.android.gms' for n in runtime.ui().iter('node')):
+                      break
+                  time.sleep(1)
+              else:
+                  raise RuntimeError('native Google selection did not open')
               runtime.adb('shell','input','keyevent','4')
-              runtime.tap('تسجيل الدخول')
-              runtime.wait_node('حسابي',timeout=120)
-              runtime.wait_node('هداياي',timeout=90)
-              print('PASS_SIGNED_RELEASE_VERIFIED_UID_ORIGINAL_HOME')
-              runtime.stop()
-              start()
-              runtime.wait_node('حسابي',timeout=120)
-              print('PASS_SIGNED_RELEASE_RESTART_WITHOUT_SECOND_LOGIN')
-              print('FULL_MUTATION_AND_ADMIN_AUTHORITY_NOT_PROVEN_NO_FINAL_DELIVERY')
+              runtime.wait_node(label)
+              print('PASS_SIGNED_RELEASE_GOOGLE_ENTRY_AND_CANCEL')
           finally:
               runtime.adb('uninstall',runtime.PACKAGE)
           PY
-      - name: Verify original login and same UID on exact signed release APK
+      - name: Verify Google entry and cancellation on exact signed release APK
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          LAB_PASSWORD: ${{ secrets.DEDA_STAGE02_LAB_PASSWORD }}
         with:
           api-level: 34
           target: google_apis
