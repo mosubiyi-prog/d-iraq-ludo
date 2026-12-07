@@ -64,7 +64,8 @@ jobs:
           sha=hashlib.sha256(rules.encode()).hexdigest()
           print("SPARK_LIVE_RULESET_SHA256",sha)
           print("SPARK_LIVE_RULESET_LINES",len(rules.splitlines()))
-          for item in ('deda_share_ids','deda_stage71_active_identifier',
+          for item in ('match /users/', 'match /deda_sessions/', 'google.com',
+                       'deda_lab_uid_authority', 'deda_lab_uid_private', 'deda_share_ids','deda_stage71_active_identifier',
                        'deda_stage71_granted_registry',
                        'deda_stage74_id_gift_receipts',
                        'deda_public_alias_routes','deda_public_active_aliases'):
