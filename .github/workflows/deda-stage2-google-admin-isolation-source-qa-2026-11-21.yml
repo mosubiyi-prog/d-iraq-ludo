@@ -1104,6 +1104,21 @@ jobs:
           signer="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
           analyzer="$(find "$sdk/cmdline-tools" -type f -name apkanalyzer | head -n 1)"
           "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/deda-owner-cert.txt"
+          python3 - "$GITHUB_WORKSPACE/google-services.json" "$RUNNER_TEMP/deda-owner-cert.txt" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          config = json.loads(Path(sys.argv[1]).read_text())
+          assert config['project_info']['project_id'] == 'deda-25b88'
+          package = 'com.diraq.ludo.d_iraq_ludo'
+          registered = {oauth['android_info']['certificate_hash'].lower()
+                        for client in config['client']
+                        if client['client_info']['android_client_info']['package_name'] == package
+                        for oauth in client['oauth_client']
+                        if oauth['client_type'] == 1 and oauth['android_info']['package_name'] == package}
+          actual = re.findall(r'(?im)^Signer #\d+ certificate SHA-1 digest: ([0-9a-f]{40})$',
+                              Path(sys.argv[2]).read_text())
+          assert len(actual) == 1 and actual[0].lower() in registered, 'Google Android signer mismatch'
+          PY
           grep -Fi 'certificate SHA-256 digest: a53d855b82d1280f324037428421838139ecf2e30174f9fcd0bd1878698b5f4a' "$RUNNER_TEMP/deda-owner-cert.txt"
           "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/deda-owner-manifest.xml"
           aapt="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
