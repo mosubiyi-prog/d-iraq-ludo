@@ -4,6 +4,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'deda_auth_session_runtime.dart';
+import 'deda_google_account_session.dart';
 import 'deda_session_transition_gate.dart' show DedaSessionAuthKind;
 
 /// Phase 2 is opt-in. The legacy published account and administrative login
@@ -205,7 +206,8 @@ class DedaStableGoogleLogin {
         hasRememberedDedaLogin: rememberedDedaLogin,
       );
       if (admission == DedaGoogleLoginAdmission.reuseExistingGoogle) {
-        return DedaGoogleIdentityResult.verified(beforeUid!, reused: true);
+        await ensureDedaGoogleSession(_auth, beforeUid!);
+        return DedaGoogleIdentityResult.verified(beforeUid, reused: true);
       }
       if (admission == DedaGoogleLoginAdmission.explicitAnonymousReplacementRequired) {
         throw StateError('deda-google-explicit-anonymous-replacement-required');
@@ -271,6 +273,7 @@ class DedaStableGoogleLogin {
             throw StateError('deda-google-local-owner-fence-not-persisted');
           }
           DedaAuthRuntime.check();
+          await ensureDedaGoogleSession(_auth, uid);
           return DedaGoogleIdentityResult.verified(uid);
         },
       );
