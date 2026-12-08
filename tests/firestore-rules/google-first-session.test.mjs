@@ -10,7 +10,7 @@ test('first Google entry commits once and both installations restore the same se
     projectId: 'demo-deda-live-handoff',
     firestore: {rules: readFileSync(process.env.DEDA_HANDOFF_RULES, 'utf8')},
   });
-  const uid = 'google-first-entry-member';
+  let uid = 'google-first-entry-single-member';
   function installation() {
     return env.authenticatedContext(uid, {firebase: {sign_in_provider: 'google.com'}}).firestore();
   }
@@ -25,8 +25,6 @@ test('first Google entry commits once and both installations restore the same se
     });
   }
   try {
-    const first = installation(), second = installation();
-    assert.deepEqual(await Promise.all([enter(first), enter(second)]), Array(2).fill('google:' + uid));
     async function allocate(db, candidate) {
       return runTransaction(db, async tx => {
         const original = doc(db, 'deda_google_original_ids', uid);
@@ -45,6 +43,18 @@ test('first Google entry commits once and both installations restore the same se
         return candidate;
       });
     }
+    const single = installation();
+    assert.equal(await enter(single), 'google:' + uid);
+    assert.equal(
+      await allocate(single, '@DEDA-J3T5P8').catch(error => {
+        throw new Error('Single-installation Google ID allocation failed: ' + error.message, {cause: error});
+      }),
+      '@DEDA-J3T5P8',
+    );
+
+    uid = 'google-first-entry-member';
+    const first = installation(), second = installation();
+    assert.deepEqual(await Promise.all([enter(first), enter(second)]), Array(2).fill('google:' + uid));
     const ids = await Promise.all([allocate(first,'@DEDA-K7M4Q9'), allocate(second,'@DEDA-R4B6H2')]);
     assert.equal(ids[0], ids[1]);
     assert.equal(await allocate(installation(),'@DEDA-W8Z3N5'), ids[0]);
