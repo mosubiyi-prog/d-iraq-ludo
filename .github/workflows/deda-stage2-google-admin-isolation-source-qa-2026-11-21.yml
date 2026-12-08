@@ -1342,34 +1342,65 @@ jobs:
       - name: Prepare signed release runtime test script
         run: |
           cat > "$RUNNER_TEMP/deda-owner-runtime.py" <<'PY'
-          import os,sys,time
+          import os,re,sys,time
           from pathlib import Path
           sys.path.insert(0,'tools/app_stability/app_package')
           import stage02_lab_android_runtime_2026_11_25 as runtime
-          runtime.PACKAGE=('com.deda.qa.uiddevice' if os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
-                           else 'com.diraq.ludo.d_iraq_ludo')
-          apk=Path(os.environ['DEDA_STAGE1_SOURCE'])/'build/app/outputs/flutter-apk/app-release.apk'
-          component=runtime.PACKAGE+'/.MainActivity'
-          runtime.adb('install','-r',str(apk))
-          try:
-              runtime.adb('shell','am','start','-n',component)
-              label='متابعة بحساب Google'
-              runtime.wait_node(label,timeout=90)
-              nodes=list(runtime.ui().iter('node'))
-              assert not any(n.get('class')=='android.widget.EditText' for n in nodes)
-              runtime.tap(label)
-              end=time.monotonic()+45
-              while time.monotonic()<end:
-                  if any(n.get('package')=='com.google.android.gms' for n in runtime.ui().iter('node')):
-                      break
-                  time.sleep(1)
-              else:
-                  raise RuntimeError('native Google selection did not open')
-              runtime.adb('shell','input','keyevent','4')
-              runtime.wait_node(label)
-              print('PASS_SIGNED_RELEASE_GOOGLE_ENTRY_AND_CANCEL')
-          finally:
-              runtime.adb('uninstall',runtime.PACKAGE)
+
+          def resolve_launcher(adb, package):
+              result = adb('shell','cmd','package','resolve-activity','--brief',
+                           '-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER',
+                           '-p',package).decode('utf-8', 'replace')
+              components = [line.strip() for line in result.splitlines()
+                            if re.fullmatch(re.escape(package) + r'/[a-zA-Z0-9_.$]+', line.strip())]
+              if len(components) != 1:
+                  raise RuntimeError('Unable to resolve one MAIN/LAUNCHER activity for '+package)
+              return components[0]
+
+          def run():
+              runtime.PACKAGE=('com.deda.qa.uiddevice' if os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+                               else 'com.diraq.ludo.d_iraq_ludo')
+              apk=Path(os.environ['DEDA_STAGE1_SOURCE'])/'build/app/outputs/flutter-apk/app-release.apk'
+              installed=runtime.adb('install','-r',str(apk)).decode().strip()
+              if installed.splitlines()[-1:] != ['Success']:
+                  raise RuntimeError('APK install did not report success')
+              try:
+                  component=resolve_launcher(runtime.adb, runtime.PACKAGE)
+                  print('PASS_SIGNED_APK_LAUNCHER_RESOLVED '+component, flush=True)
+                  result=runtime.adb('shell','am','start','-W','-n',component).decode('utf-8','replace')
+                  if not re.search(r'(?m)^Status:\s+ok\s*$',result):
+                      raise RuntimeError('Android did not report a successful launcher start')
+                  print('PASS_SIGNED_APK_ACTIVITY_STARTED', flush=True)
+                  label='متابعة بحساب Google'
+                  try:
+                      runtime.wait_node(label,timeout=90)
+                  except RuntimeError:
+                      state=runtime.ui()
+                      nodes=list(state.iter('node'))
+                      if any('تعذر بدء تطبيق DEDA' in (n.get('text','')+' '+n.get('content-desc',''))
+                             for n in nodes):
+                          raise RuntimeError('DEDA started but reported isolated Firebase/Auth initialization failure') from None
+                      packages=sorted({n.get('package','') for n in nodes
+                                       if re.fullmatch(r'[a-zA-Z0-9_.]+', n.get('package',''))})
+                      raise RuntimeError('DEDA launcher started but Google button absent; visible packages: '+','.join(packages)) from None
+                  nodes=list(runtime.ui().iter('node'))
+                  assert not any(n.get('class')=='android.widget.EditText' for n in nodes)
+                  runtime.tap(label)
+                  end=time.monotonic()+45
+                  while time.monotonic()<end:
+                      if any(n.get('package')=='com.google.android.gms' for n in runtime.ui().iter('node')):
+                          break
+                      time.sleep(1)
+                  else:
+                      raise RuntimeError('native Google selection did not open')
+                  runtime.adb('shell','input','keyevent','4')
+                  runtime.wait_node(label)
+                  print('PASS_SIGNED_RELEASE_GOOGLE_ENTRY_AND_CANCEL')
+              finally:
+                  runtime.adb('uninstall',runtime.PACKAGE)
+
+          if __name__=='__main__':
+              run()
           PY
       - name: Verify Google entry and cancellation on exact signed release APK
         uses: reactivecircus/android-emulator-runner@v2
