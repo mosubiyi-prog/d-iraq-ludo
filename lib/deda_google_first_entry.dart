@@ -28,6 +28,7 @@ Future<void> enterDedaWithGoogle(
   required DedaStableGoogleLogin login,
   required bool isArabic,
   required DedaVerifiedGoogleHome openHome,
+  void Function(String)? onQaStep,
 }) async {
   requireDedaOrdinaryGoogleHomeLab(auth);
   DedaStage02LabSingleUid.requireLab(auth.app);
@@ -35,6 +36,7 @@ Future<void> enterDedaWithGoogle(
     explicitAnonymousReplacement: false,
     deferProfileUntilNamed: true,
     ordinaryHomeLab: true,
+    onQaStep: onQaStep,
   );
   if (result.cancelled || !context.mounted) return;
   final proof = DedaAuthRuntime.capture();
@@ -42,6 +44,7 @@ Future<void> enterDedaWithGoogle(
     throw StateError('google-session-identity-changed');
   }
   Future<void> handoff(DedaGoogleHomeIdentity identity) async {
+    onQaStep?.call('home');
     final projection = await DedaStage03LabStorage.readGoogleHome(proof);
     DedaAuthRuntime.checkSnapshot(proof);
     if (projection.uid != identity.uid) {
@@ -50,6 +53,7 @@ Future<void> enterDedaWithGoogle(
     if (context.mounted) await openHome(proof, identity, projection);
   }
 
+  onQaStep?.call('profile');
   final saved = await readDedaGoogleHomeIdentity(auth, proof, ordinaryHomeLab: true);
   if (!context.mounted) return;
   if (saved != null) {

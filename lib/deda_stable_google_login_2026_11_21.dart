@@ -185,6 +185,7 @@ class DedaStableGoogleLogin {
     required bool explicitAnonymousReplacement,
     bool deferProfileUntilNamed = false,
     bool ordinaryHomeLab = false,
+    void Function(String)? onQaStep,
   }) async {
     if (!_enabled) throw StateError('deda-stable-google-feature-disabled');
     if (ordinaryHomeLab) requireDedaOrdinaryGoogleHomeLab(_auth);
@@ -209,6 +210,7 @@ class DedaStableGoogleLogin {
         hasRememberedDedaLogin: rememberedDedaLogin,
       );
       if (admission == DedaGoogleLoginAdmission.reuseExistingGoogle) {
+        onQaStep?.call('session');
         await ensureDedaGoogleSession(
           _auth, beforeUid!, deferProfileUntilNamed: deferProfileUntilNamed,
           ordinaryHomeLab: ordinaryHomeLab,
@@ -225,6 +227,7 @@ class DedaStableGoogleLogin {
         throw StateError('deda-google-preserve-existing-credential-session');
       }
 
+      onQaStep?.call('google');
       final oauth = await _credentialProvider.chooseCredential();
       if (oauth == null) return DedaGoogleIdentityResult.cancelled();
       // If another action changed the SDK principal during account selection,
@@ -235,6 +238,7 @@ class DedaStableGoogleLogin {
       if ((prefs.getBool('deda_logged_in_v1') == true) != rememberedDedaLogin) {
         throw StateError('deda-google-local-login-changed-during-selection');
       }
+      onQaStep?.call('guard');
       // Google selection remains outside the lane: no network Auth mutation
       // occurs there. Recheck the epoch inside the existing shared lane.
       return await DedaAuthRuntime.run<DedaGoogleIdentityResult>(
@@ -250,6 +254,7 @@ class DedaStableGoogleLogin {
               (prefs.getBool('deda_logged_in_v1') == true) != rememberedDedaLogin) {
             throw StateError('deda-google-owner-intent-changed');
           }
+          onQaStep?.call('auth');
           final credential = await DedaAuthRuntime.controller.transition<UserCredential>(
             kind: DedaSessionTransitionKind.ownerLogin,
             action: () => _auth.signInWithCredential(oauth),
@@ -269,6 +274,7 @@ class DedaStableGoogleLogin {
               )) {
             throw StateError('deda-google-verified-principal-mismatch');
           }
+          onQaStep?.call('local');
           // Fence old local DEDA data; Google alone never grants ownership.
           DedaAuthRuntime.check();
           if (!await prefs.setBool('deda_logged_in_v1', false)) {
@@ -279,6 +285,7 @@ class DedaStableGoogleLogin {
             throw StateError('deda-google-local-owner-fence-not-persisted');
           }
           DedaAuthRuntime.check();
+          onQaStep?.call('session');
           await ensureDedaGoogleSession(
             _auth, uid, deferProfileUntilNamed: deferProfileUntilNamed,
             ordinaryHomeLab: ordinaryHomeLab,

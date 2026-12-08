@@ -201,6 +201,13 @@ jobs:
             if [[ "$QA_TRIGGER_COMMIT" == 'Deliver isolated DEDA 100458 privately' ]]; then
               echo 'DEDA_PHONE_PRIVATE_DELIVERY=true' >> "$GITHUB_ENV"
             fi
+          elif [[ "$QA_TRIGGER_COMMIT" == 'Diagnose isolated DEDA 100459 phone sign-in' ]]; then
+            test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
+            test "$GITHUB_EVENT_NAME" = push
+            echo 'DEDA_PHONE_VERSION=100459' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SEPARATE=true' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_PRIVATE_DELIVERY=true' >> "$GITHUB_ENV"
           elif [[ "$ORDINARY_PHONE_QA" == 'true' || "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ]]; then
             test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
             [[ ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ORDINARY_PHONE_QA" == 'true' ) ||
@@ -1033,6 +1040,7 @@ jobs:
             Future<void> _ownerGoogleLogin() async {
               if (_ownerBusy || !mounted) return;
               setState(() => _ownerBusy = true);
+              var qaStep = 'entry';
               try {
                 final receiver = widget.verifiedGoogleHome;
                 if (dedaOrdinaryGoogleHomeLabEnabled) {
@@ -1049,13 +1057,17 @@ jobs:
                     ),
                     isArabic: DedaLanguageState.isArabic,
                     openHome: receiver,
+                    onQaStep: (step) => qaStep = step,
                   );
                 } else {
                   await stage02Lab.openOwnerSession(googleLogin: true);
                 }
               } catch (_) {
-                if (mounted) _showLoginMessage('تعذر فتح الحساب. حاول مرة أخرى.',
-                    'Could not open your account. Please try again.');
+                const qa = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_DIAGNOSTICS');
+                final marker = qa && dedaOrdinaryGoogleHomeLabEnabled
+                    ? ' [DEDA-$qaStep]' : '';
+                if (mounted) _showLoginMessage('تعذر فتح الحساب. حاول مرة أخرى.$marker',
+                    'Could not open your account. Please try again.$marker');
               } finally {
                 if (mounted) setState(() => _ownerBusy = false);
               }
@@ -1226,6 +1238,9 @@ jobs:
               --dart-define=DEDA_LAB_GOOGLE_SETTINGS_CONTROLS_QA=true
             )
           fi
+          if [[ "$DEDA_PHONE_VERSION" == '100459' && "${DEDA_PHONE_SEPARATE:-}" == 'true' ]]; then
+            extra_defines+=(--dart-define=DEDA_SIGNED_GOOGLE_DIAGNOSTICS=true)
+          fi
           flutter build apk --release --no-pub --build-number="$DEDA_PHONE_VERSION" "${extra_defines[@]}" --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
           apk="$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk"
           test -s "$apk"
@@ -1339,7 +1354,37 @@ jobs:
           PEM
           recipients=("$RUNNER_TEMP/deda-owner-transfer-public.pem")
           if [[ "${DEDA_PHONE_PRIVATE_DELIVERY:-}" == 'true' ]]; then
-            [[ "${DEDA_PHONE_SEPARATE:-}" == 'true' && "$DEDA_PHONE_VERSION" == '100458' ]]
+            [[ "${DEDA_PHONE_SEPARATE:-}" == 'true' ]]
+            if [[ "$DEDA_PHONE_VERSION" == '100459' ]]; then
+              cat > "$RUNNER_TEMP/deda-private-chat-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIENTCCAp2gAwIBAgIUY14WVczTppEY0E1KqQ7YaC6m8TowDQYJKoZIhvcNAQEL
+          BQAwKjEoMCYGA1UEAwwfREVEQSAxMDA0NTkgcHJpdmF0ZSBRQSBkZWxpdmVyeTAe
+          Fw0yNjEyMDgxNzE4MzVaFw0yNjEyMTExNzE4MzVaMCoxKDAmBgNVBAMMH0RFREEg
+          MTAwNDU5IHByaXZhdGUgUUEgZGVsaXZlcnkwggGiMA0GCSqGSIb3DQEBAQUAA4IB
+          jwAwggGKAoIBgQC+dobNUo1MBQpu3J1QuL+a9mRt56Ie78/6aWpMIKCkSgwyDka+
+          Yos+aTk3fa5dh2Hc4w+tO6taYJou2E6vsIQwBSfaTWAfuq5IAIRxgXrjNefpfaE5
+          eVtjqiPBdTPprIcJT3v7Q/1Xh1OxAxXTll0MFCc6ImvsTATF/OdR5QyRy6x6/bZM
+          lgJzgyl0KtpLmdvuU3b8BeGHmtxxD4rKclxaiHNeqbQF7HH60xGZ67GGbQPrtc3n
+          BMMO9g97LvY1CU/EfihPkMWsR8Qwji/J8L+T9IzQNy8Cd3ukw/xJcLJTEZ4Hix9Y
+          rMmN+UJjAv3iGCfCXz0/caHBbCyxSCGXhWY8EZfg2hKhnAQzPsAAgsdg0HkIZFfB
+          zgvB6QCASTsS8LYyI36v5T5cWx06nyL26gQF6UAp0OC8aKu+HE9EMH2epJ02vfB0
+          lkWViUFXMjg69AddzBwLUPY1SNgHGjw56/QAE21L0RP2uczr/mtgPedYxxXEC+7Q
+          heF/S2lMfBlCsmUCAwEAAaNTMFEwHQYDVR0OBBYEFIoyaOtL+PqwaQ0aiAxkR8jW
+          Sfz0MB8GA1UdIwQYMBaAFIoyaOtL+PqwaQ0aiAxkR8jWSfz0MA8GA1UdEwEB/wQF
+          MAMBAf8wDQYJKoZIhvcNAQELBQADggGBAEU8BMdaO5xdOeSBA6gx8fGIo+bXWIJz
+          NdY21q1VdCxzvhbcSBMLSHwZ4vwGzcrD/vvc7d55aLo2CD+0M1ymlXowL7haOlc4
+          3dpDe5D27A+5oLxDnD6ypYix/7VO11SHFTyMeAIf3/xXMv/CS3XbC+4c2C+wkQka
+          ms9h99SGJSGbT+12rX5kY9bipoqzSFVWooqHhyWLddr0UPdTzKHYStJ7++rnRzZM
+          iXEIOtL2U3l2NCCwDlWZIL7ohQQzgjKfwsYlrTqYs4zXdxBaS832tpsW1gg6orpi
+          ikxj7TLNhg2SoIysXGhqTgbbo+zF+V9mj3YDxVSAdZaKNPmcKbIWPZ0Fbelw0see
+          Y2K9qSRx94swm2fBp/IhKAgwKzPETTMLSsnR1btDhnT3/nbH2cdfRXwUyKCcdFey
+          Q2Nl6HnqXfc8ipABGzP3UGrhUeYowTt/o9lr7qwrdPf444/+/fWZcIVK9ALhwLGH
+          6DlNZyJu8Jlv9bywfEfGFAmeAjpaHkqtVg==
+          -----END CERTIFICATE-----
+          PEM
+            else
+              [[ "$DEDA_PHONE_VERSION" == '100458' ]]
             cat > "$RUNNER_TEMP/deda-private-chat-recipient.pem" <<'PEM'
           -----BEGIN CERTIFICATE-----
           MIIESzCCArOgAwIBAgIULrNjhtt93imMEmi7a6iAzB/t/cswDQYJKoZIhvcNAQEL
@@ -1367,6 +1412,7 @@ jobs:
           USiaKh1hegmIBgbHJ4/mb4o3u6nVurfv8xPpZvIaGVkzKRavZ1hXwHTG43kxpDg=
           -----END CERTIFICATE-----
           PEM
+            fi
             recipients+=("$RUNNER_TEMP/deda-private-chat-recipient.pem")
           fi
           openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_VERSION}-CANDIDATE.apk.cms" "${recipients[@]}"
