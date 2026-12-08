@@ -191,12 +191,16 @@ jobs:
           QA_TRIGGER_COMMIT: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          if [[ "$QA_TRIGGER_COMMIT" == 'Build isolated DEDA 100458 phone QA' ]]; then
+          if [[ "$QA_TRIGGER_COMMIT" == 'Build isolated DEDA 100458 phone QA' ||
+                "$QA_TRIGGER_COMMIT" == 'Deliver isolated DEDA 100458 privately' ]]; then
             test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
             test "$GITHUB_EVENT_NAME" = push
             echo 'DEDA_PHONE_VERSION=100458' >> "$GITHUB_ENV"
             echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings' >> "$GITHUB_ENV"
             echo 'DEDA_PHONE_SEPARATE=true' >> "$GITHUB_ENV"
+            if [[ "$QA_TRIGGER_COMMIT" == 'Deliver isolated DEDA 100458 privately' ]]; then
+              echo 'DEDA_PHONE_PRIVATE_DELIVERY=true' >> "$GITHUB_ENV"
+            fi
           elif [[ "$ORDINARY_PHONE_QA" == 'true' || "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ]]; then
             test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
             [[ ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ORDINARY_PHONE_QA" == 'true' ) ||
@@ -1333,7 +1337,39 @@ jobs:
           yZF1DEYby9fcNaiBkFp6
           -----END CERTIFICATE-----
           PEM
-          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_VERSION}-CANDIDATE.apk.cms" "$RUNNER_TEMP/deda-owner-transfer-public.pem"
+          recipients=("$RUNNER_TEMP/deda-owner-transfer-public.pem")
+          if [[ "${DEDA_PHONE_PRIVATE_DELIVERY:-}" == 'true' ]]; then
+            [[ "${DEDA_PHONE_SEPARATE:-}" == 'true' && "$DEDA_PHONE_VERSION" == '100458' ]]
+            cat > "$RUNNER_TEMP/deda-private-chat-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIESzCCArOgAwIBAgIULrNjhtt93imMEmi7a6iAzB/t/cswDQYJKoZIhvcNAQEL
+          BQAwNTEzMDEGA1UEAwwqREVEQSAxMDA0NTggb25lLXRpbWUgcHJpdmF0ZSBjaGF0
+          IGRlbGl2ZXJ5MB4XDTI2MTIwODE1NTIxMloXDTI2MTIxMjE1NTIxMlowNTEzMDEG
+          A1UEAwwqREVEQSAxMDA0NTggb25lLXRpbWUgcHJpdmF0ZSBjaGF0IGRlbGl2ZXJ5
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA6OwMr07QbkKc+FRnQpxP
+          5Fu0lpspPcWqC+DG3orr+dH6npJbGH7rRDx8aAIAUolI9jDO8xd/jgv0eenqyYWO
+          /5Rc+X6SUbuWeK+bcq1kNT+0uoWFKxM3XDPe+g/yfHRNYCgRdC6pL6PiHoNAXXvn
+          rn9PRzeHQCePjcXULfnTlE58xiPh1U/stkXm6tVUcl43hhJQsHG74YubwAo9EuX2
+          fTJehTB0MDhHvgOTHWjz/oB1isexveddr6gTkfoTeIH+2gyiFu5FwnkuJopmtsFM
+          VydKqS1w86/2ZH5K7ncymGzXZg0CzQLpMU+aSrDNv2E8EjY0bIbEfNBKR9ecRMml
+          To67d5qi3+GiElwuVpX/6Pb03lOhnF35nMLlz26AWdElZRs+6vhLscyPZrVfODRK
+          UEOU2u+DQo0/k8NOqd5h0ocoxfe/tS1oaVUoK8H5uUvPUTXqZ5dVmZkJqjLKqZp1
+          +XROGqjNgp8/G5hJ300W3tPu2tZhRSOwJbLoLXvh2pOBAgMBAAGjUzBRMB0GA1Ud
+          DgQWBBTe8a8TovCKWaShoJ22ZuPf0UFOLzAfBgNVHSMEGDAWgBTe8a8TovCKWaSh
+          oJ22ZuPf0UFOLzAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAF
+          l8EQJnK5W4dPFWXQzj+1eJG/ypGvJr/a1B7/igC7BZDTTKGlVSPWfLVhduvFk6BL
+          YGYZY2YJ513WYP9MLe5D2u4BKZ1TF2DVqsIL4V+ewl21PXdnqUa/xcQs4PwwoXcJ
+          1HuZ4nZU317jhu4dsByWcj1Oys/bYGOu+K1ABuauTaxl3iAdIei8MEza5YBQCI19
+          Uml4BP+5JOz1sibTx+6x4NxAoZUpocrT7LiQbpYPQ7RVV0t9F8DAiLmQ8PXU+G4o
+          ZgCzmv7udDL8RBR8QmaJY2s/MZmToEx8g38Ih2eT9SCubbbYKdTj/ep+irUy5fH1
+          uvDS3gxvtQE5MB4QVKUpPmCWuYiDmJtCChtbb7ONiI3Ap9Xv6iwf2WXY6kj4w7Si
+          fZFJXjAXw7LNOy+CzIG26eBNEgKuGYRGdLvEeKNkfQtMI5AlUAVP6A5vvQOg2pP+
+          USiaKh1hegmIBgbHJ4/mb4o3u6nVurfv8xPpZvIaGVkzKRavZ1hXwHTG43kxpDg=
+          -----END CERTIFICATE-----
+          PEM
+            recipients+=("$RUNNER_TEMP/deda-private-chat-recipient.pem")
+          fi
+          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_VERSION}-CANDIDATE.apk.cms" "${recipients[@]}"
           test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_VERSION}-CANDIDATE.apk.cms"
           echo 'PASS_PRIVATE_ENCRYPTED_OWNER_TRANSFER_PREPARED'
       - name: Enable KVM for exact owner release APK
