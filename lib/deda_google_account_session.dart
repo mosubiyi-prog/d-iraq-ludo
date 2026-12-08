@@ -52,28 +52,41 @@ Future<String?> ensureDedaGoogleSession(FirebaseAuth auth, String uid) async {
   for (var attempt = 0; attempt < 8; attempt++) {
     final suffix = List.generate(6, (_) => alphabet[random.nextInt(alphabet.length)]).join();
     final candidate = '@DEDA-$suffix';
-    final result = await db.runTransaction<String?>((tx) async {
-      DedaAuthRuntime.checkSnapshot(snapshot);
-      final saved = await tx.get(original);
-      if (saved.exists) {
-        final id = saved.data()?['publicId'];
-        if (id is! String || !RegExp(r'^@DEDA-[A-HJ-NP-Z2-9]{6}$').hasMatch(id)) {
-          throw StateError('invalid-google-original-id');
+    String? result;
+    try {
+      result = await db.runTransaction<String?>((tx) async {
+        DedaAuthRuntime.checkSnapshot(snapshot);
+        final saved = await tx.get(original);
+        if (saved.exists) {
+          final id = saved.data()?['publicId'];
+          if (id is! String || !RegExp(r'^@DEDA-[A-HJ-NP-Z2-9]{6}$').hasMatch(id)) {
+            throw StateError('invalid-google-original-id');
+          }
+          return id;
         }
-        return id;
-      }
-      if ((await tx.get(profile)).exists) throw StateError('existing-profile-needs-review');
-      final route = db.collection('deda_share_ids').doc(candidate);
-      if ((await tx.get(route)).exists) return null;
+        if ((await tx.get(profile)).exists) throw StateError('existing-profile-needs-review');
+        final route = db.collection('deda_share_ids').doc(candidate);
+        if ((await tx.get(route)).exists) return null;
+        DedaAuthRuntime.checkSnapshot(snapshot);
+        final now = FieldValue.serverTimestamp();
+        tx.set(original, {'publicId': candidate});
+        tx.set(profile, {'accountKey': accountKey, 'accountType': 'user', 'name': displayName,
+          'sharePersonalId': candidate, 'authMethod': 'google.com', 'createdAt': now, 'updatedAt': now});
+        tx.set(route, {'publicId': candidate, 'kind': 'personal', 'displayName': displayName,
+          'ownerUid': uid, 'active': true, 'createdAt': now, 'updatedAt': now});
+        return candidate;
+      });
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') rethrow;
       DedaAuthRuntime.checkSnapshot(snapshot);
-      final now = FieldValue.serverTimestamp();
-      tx.set(original, {'publicId': candidate});
-      tx.set(profile, {'accountKey': accountKey, 'accountType': 'user', 'name': displayName,
-        'sharePersonalId': candidate, 'authMethod': 'google.com', 'createdAt': now, 'updatedAt': now});
-      tx.set(route, {'publicId': candidate, 'kind': 'personal', 'displayName': displayName,
-        'ownerUid': uid, 'active': true, 'createdAt': now, 'updatedAt': now});
-      return candidate;
-    });
+      final saved = await original.get(const GetOptions(source: Source.server));
+      DedaAuthRuntime.checkSnapshot(snapshot);
+      final id = saved.data()?['publicId'];
+      if (id is! String || !RegExp(r'^@DEDA-[A-HJ-NP-Z2-9]{6}$').hasMatch(id)) {
+        rethrow;
+      }
+      return id;
+    }
     DedaAuthRuntime.checkSnapshot(snapshot);
     if (result != null) return result;
   }
