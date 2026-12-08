@@ -78,7 +78,7 @@ class DedaStableGoogleLoginPolicy {
 }
 
 /// QA-only bounded diagnostics: never expose exception messages or credentials.
-String dedaGoogleQaMarker(String stage, Object error, {required bool detailed}) {
+String dedaGoogleQaMarker(String stage, Object error, {required bool detailed, bool sdkCode = false}) {
   if (!detailed || stage != 'auth') return 'DEDA-$stage';
   if (error is DedaStaleSessionTransition) return 'DEDA-auth-session';
   if (error is DedaSessionTransitionDenied) return 'DEDA-auth-guard';
@@ -87,6 +87,13 @@ String dedaGoogleQaMarker(String stage, Object error, {required bool detailed}) 
     return 'DEDA-auth-principal';
   }
   if (error is FirebaseAuthException) {
+    if (sdkCode) {
+      final code = error.code;
+      // Render only the SDK's code field, never its message or payload.
+      final safe = RegExp(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}').matchAsPrefix(code);
+      return safe?.end == code.length ? 'DEDA-firebase-$code'
+          : 'DEDA-firebase-code-unavailable';
+    }
     // Firebase sometimes exposes only "unknown" or "invalid-credential".
     // Match fixed service labels; never return any substring of the message.
     const reasons = <String, String>{

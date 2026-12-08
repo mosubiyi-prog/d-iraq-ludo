@@ -5,6 +5,17 @@ import '../lib/deda_session_transition_gate.dart';
 import '../lib/deda_stable_google_login_2026_11_21.dart';
 
 void main() {
+  test('preserves a valid unlisted SDK code, not the error message', () {
+    String marker(FirebaseAuthException e) =>
+        dedaGoogleQaMarker('auth', e, detailed: true, sdkCode: true);
+    expect(marker(FirebaseAuthException(code: 'app-verification-failed',
+        message: 'name@example.com token=private')), 'DEDA-firebase-app-verification-failed');
+    expect(marker(FirebaseAuthException(code: 'ERROR_CONFIG_NOT_FOUND')),
+        'DEDA-firebase-ERROR_CONFIG_NOT_FOUND');
+    for (final code in ['token@example.com', 'code with payload', 'foo\n', '']) {
+      expect(marker(FirebaseAuthException(code: code)), 'DEDA-firebase-code-unavailable');
+    }
+  });
   test('distinguishes rejection, stale session, guard and provider mismatch', () {
     String marker(Object e) => dedaGoogleQaMarker('auth', e, detailed: true);
     expect(marker(FirebaseAuthException(code: 'network-request-failed')),

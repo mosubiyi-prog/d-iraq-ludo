@@ -201,6 +201,13 @@ jobs:
             if [[ "$QA_TRIGGER_COMMIT" == 'Deliver isolated DEDA 100458 privately' ]]; then
               echo 'DEDA_PHONE_PRIVATE_DELIVERY=true' >> "$GITHUB_ENV"
             fi
+          elif [[ "$QA_TRIGGER_COMMIT" == 'Show exact Firebase Auth code on isolated DEDA 100461' ]]; then
+            test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
+            test "$GITHUB_EVENT_NAME" = push
+            echo 'DEDA_PHONE_VERSION=100461' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SEPARATE=true' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_PRIVATE_DELIVERY=true' >> "$GITHUB_ENV"
           elif [[ "$QA_TRIGGER_COMMIT" == 'Diagnose isolated DEDA 100460 Firebase sign-in rejection' ]]; then
             test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
             test "$GITHUB_EVENT_NAME" = push
@@ -1073,8 +1080,9 @@ jobs:
               } catch (error) {
                 const qa = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_DIAGNOSTICS');
                 const detailed = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_ERROR_CODE');
+                const sdkCode = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_SDK_CODE');
                 final marker = qa && dedaOrdinaryGoogleHomeLabEnabled
-                    ? ' ⁦[${signedGoogle.dedaGoogleQaMarker(qaStep, error, detailed: detailed)}]⁩' : '';
+                    ? ' ⁦[${signedGoogle.dedaGoogleQaMarker(qaStep, error, detailed: detailed, sdkCode: sdkCode)}]⁩' : '';
                 if (mounted) _showLoginMessage('تعذر فتح الحساب. حاول مرة أخرى.$marker',
                     'Could not open your account. Please try again.$marker');
               } finally {
@@ -1251,6 +1259,7 @@ jobs:
             case "$DEDA_PHONE_VERSION" in
               100459) extra_defines+=(--dart-define=DEDA_SIGNED_GOOGLE_DIAGNOSTICS=true) ;;
               100460) extra_defines+=(--dart-define=DEDA_SIGNED_GOOGLE_DIAGNOSTICS=true --dart-define=DEDA_SIGNED_GOOGLE_ERROR_CODE=true) ;;
+              100461) extra_defines+=(--dart-define=DEDA_SIGNED_GOOGLE_DIAGNOSTICS=true --dart-define=DEDA_SIGNED_GOOGLE_ERROR_CODE=true --dart-define=DEDA_SIGNED_GOOGLE_SDK_CODE=true) ;;
             esac
           fi
           flutter build apk --release --no-pub --build-number="$DEDA_PHONE_VERSION" "${extra_defines[@]}" --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
@@ -1367,7 +1376,35 @@ jobs:
           recipients=("$RUNNER_TEMP/deda-owner-transfer-public.pem")
           if [[ "${DEDA_PHONE_PRIVATE_DELIVERY:-}" == 'true' ]]; then
             [[ "${DEDA_PHONE_SEPARATE:-}" == 'true' ]]
-            if [[ "$DEDA_PHONE_VERSION" == '100460' ]]; then
+            if [[ "$DEDA_PHONE_VERSION" == '100461' ]]; then
+              cat > "$RUNNER_TEMP/deda-private-chat-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIENTCCAp2gAwIBAgIUZstqavx+3rsJNFb9f+Sh9q8ioUcwDQYJKoZIhvcNAQEL
+          BQAwKjEoMCYGA1UEAwwfREVEQSAxMDA0NjEgcHJpdmF0ZSBRQSBkZWxpdmVyeTAe
+          Fw0yNjEyMDgxOTMwNDNaFw0yNjEyMTExOTMwNDNaMCoxKDAmBgNVBAMMH0RFREEg
+          MTAwNDYxIHByaXZhdGUgUUEgZGVsaXZlcnkwggGiMA0GCSqGSIb3DQEBAQUAA4IB
+          jwAwggGKAoIBgQCaAhl/mZ2H4Yh+OQ2FR1q+5z6UpGYilIRZLTHx+/JESyDpvxU4
+          pWiVXZCv7E02KFg8OAkwJCGY2p4qnN8JxZRfEtSPOwER87ptVQs9JdMtQ08KN6x7
+          pHYOGSxRAok/eXdKY8vKpqQWbc0iReXbgdYLDalv3t9ZSGMMAEY3K1WEqa2Ofkuy
+          i2gqx1Y93E9jzZc31Kn3Nic9NXf08izaCIafI8hspjCugwshCY0Gpo6p1IKpJA1k
+          q0HkSasqJm6Ppr0MeTrpIPo2GaqacMg3+FjCwszuFKzr3YhY9fVM9pyDYOBbuQlE
+          zCYcxRRG3XNbalOCCuQtkEGUjUocH78fv35JHjSQZqE3ykDWU5GC4iifhG6Igrh9
+          iWaBkKNfQzJRI0CJThfuc/IBQUtnx7eyW/uGHnaCi5K17wujF2tHl0kAMVEEj6r4
+          eSO4nXzDyDZL6SgTPAgZWh+dnfnkLB70D/u9SG1bNuuJ3s5lCOuWZEZRgJIJTJ+/
+          oeoL6DiVQNhfwo8CAwEAAaNTMFEwHQYDVR0OBBYEFGXIQFW7hd9dWsCfloRWqZoB
+          h3TcMB8GA1UdIwQYMBaAFGXIQFW7hd9dWsCfloRWqZoBh3TcMA8GA1UdEwEB/wQF
+          MAMBAf8wDQYJKoZIhvcNAQELBQADggGBAEWGHnCycUrAGQYeRzNMrw7sihpJ4I6q
+          RQAlANPVqiURRZS+MQMsZDbLDtp1Ny0ETp/K1MwZ+TIENRW/+kh03bgPAwte8LoZ
+          fUT1aPP0fWd5dfL6qPgp2abX60XczrvIDEGHEs3O6uVBpEUbZAIOXwUcZoin0Uw1
+          9tE/rQVBOyaroBy2qtonzYp7CxNRRgnrD3uAclCEXIXwihpQHBjdEF5RcBrg3FVx
+          SVii12MeOe5kwESaj9fWSj4GNa7RCCAIJvJm5GXm3FUctjgzHfRyxuBYz/R8N7hh
+          J1MC4CvRATgsxWODj7MGGR9blwo43w9v4gNhVeRI6ZdEK6g7no/XlotJR7zpyj9g
+          wmdyAdhudmElOfvt9EjrsO9RcauYKCBpNEYe+13BmX5yPZS4+sfsOv+xyBJT9iHJ
+          oOZS3w3YTR0BjgQijz9pyPQKJYtY2rMMiRUj6A4Uoi3MGw02tUkMSGQpSMUZfMV9
+          2YJ04Z54b/FLWBc5GiRyyAT3Odcl2k4Vvw==
+          -----END CERTIFICATE-----
+          PEM
+            elif [[ "$DEDA_PHONE_VERSION" == '100460' ]]; then
               cat > "$RUNNER_TEMP/deda-private-chat-recipient.pem" <<'PEM'
           -----BEGIN CERTIFICATE-----
           MIIENTCCAp2gAwIBAgIUQd3/M4zpyooCB/d0nrb8soByj2owDQYJKoZIhvcNAQEL
