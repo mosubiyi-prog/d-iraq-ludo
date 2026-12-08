@@ -1,0 +1,39 @@
+name: DEDA public signer fingerprint check NO APK
+on:
+  push:
+    branches:
+      - deda-100451-owner-admin-session-safe-repair-2026-11-20
+    paths:
+      - '.github/workflows/deda-phone-signer-certificate-check.yml'
+permissions:
+  contents: read
+jobs:
+  public-certificate-fingerprints:
+    if: github.event.head_commit.message == 'Check DEDA phone signer public certificate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Export fingerprint of existing public Android certificate only
+        shell: bash
+        env:
+          DEDA_KEYSTORE_BASE64: ${{ secrets.DEDA_KEYSTORE_BASE64 }}
+          DEDA_KEY_ALIAS: ${{ secrets.DEDA_KEY_ALIAS }}
+          DEDA_STORE_PASSWORD: ${{ secrets.DEDA_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          cd "$temp"
+          mkdir -p android/app
+          python3 "$GITHUB_WORKSPACE/tools/restore_signing_key_2026_10_02.py"
+          unset DEDA_KEYSTORE_BASE64
+          keytool -exportcert -alias "$DEDA_KEY_ALIAS" -keystore android/app/deda-release.jks -storepass:env DEDA_STORE_PASSWORD -file signer.der
+          rm -f android/app/deda-release.jks
+          unset DEDA_KEY_ALIAS DEDA_STORE_PASSWORD
+          openssl x509 -inform DER -in signer.der -noout -fingerprint -sha1
+          openssl x509 -inform DER -in signer.der -noout -fingerprint -sha256
+          echo 'DEDA_SIGNER_PUBLIC_FINGERPRINTS_ONLY'
