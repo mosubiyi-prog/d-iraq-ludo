@@ -185,6 +185,60 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Select private phone QA build scope
+        env:
+          ORDINARY_PHONE_QA: ${{ inputs.ordinary_phone_qa }}
+          QA_TRIGGER_COMMIT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          if [[ "$ORDINARY_PHONE_QA" == 'true' || "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ]]; then
+            test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
+            [[ ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ORDINARY_PHONE_QA" == 'true' ) ||
+               ( "$GITHUB_EVENT_NAME" == push && "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ) ]]
+            echo 'DEDA_PHONE_VERSION=100458' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings' >> "$GITHUB_ENV"
+          else
+            echo 'DEDA_PHONE_VERSION=100457' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SCOPE=legacy-fixture' >> "$GITHUB_ENV"
+          fi
+      - name: Verify Google registration before compiling phone QA
+        if: env.DEDA_PHONE_SCOPE == 'ordinary-google-home-settings'
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import json, os, re
+          cfg = json.loads(os.environ['LAB_CONFIG'])
+          project = cfg.get('project_info', {})
+          assert project.get('project_id') == 'deda-qa-uid-lab-20261108'
+          assert str(project.get('project_number')) == '180856267046'
+          package = 'com.diraq.ludo.d_iraq_ludo'
+          app_id = '1:180856267046:android:058b127011467cd48121e7'
+          apps = [c for c in cfg.get('client', [])
+                  if c.get('client_info', {}).get('android_client_info', {}).get('package_name') == package
+                  and c.get('client_info', {}).get('mobilesdk_app_id') == app_id]
+          assert len(apps) == 1, f'isolated Firebase Android registration count: {len(apps)} (expected 1)'
+          clients = apps[0].get('oauth_client', [])
+          web = {c['client_id'] for c in clients if c.get('client_type') == 3
+                 and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', c.get('client_id', ''))}
+          # Some SDK exports retain the same Android app's Web client in appinvite metadata.
+          if not web:
+              appinvite = apps[0].get('services', {}).get('appinvite_service', {})
+              web = {c['client_id'] for c in appinvite.get('other_platform_oauth_client', [])
+                     if c.get('client_type') == 3
+                     and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', c.get('client_id', ''))}
+          android = {c['android_info']['certificate_hash'].lower()
+                     for c in clients if c.get('client_type') == 1
+                     and c.get('android_info', {}).get('package_name') == package
+                     and re.fullmatch(r'[0-9a-fA-F]{40}', c.get('android_info', {}).get('certificate_hash', ''))}
+          print(f'Phone QA registration: Google web clients={len(web)}; Android fingerprints={len(android)}')
+          assert len(web) == 1, 'isolated Android app config must contain one Google Web OAuth client'
+          assert android, 'isolated Android app config has no registered Android signing fingerprint'
+          from pathlib import Path
+          Path(os.environ['RUNNER_TEMP'], 'deda-google-web-client.txt').write_text(next(iter(web)))
+          PY
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.7'
@@ -831,22 +885,6 @@ jobs:
       # 2026-12-01 owner-authorized original-package candidate.
       # Reuse the exact assembled full-home source and same lab UID. This is
       # a packaging candidate, not proof of write permissions or owner delivery.
-      - name: Select private phone QA build scope
-        env:
-          ORDINARY_PHONE_QA: ${{ inputs.ordinary_phone_qa }}
-          QA_TRIGGER_COMMIT: ${{ github.event.head_commit.message }}
-        run: |
-          set -euo pipefail
-          if [[ "$ORDINARY_PHONE_QA" == 'true' || "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ]]; then
-            test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
-            [[ ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ORDINARY_PHONE_QA" == 'true' ) ||
-               ( "$GITHUB_EVENT_NAME" == push && "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ) ]]
-            echo 'DEDA_PHONE_VERSION=100458' >> "$GITHUB_ENV"
-            echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings' >> "$GITHUB_ENV"
-          else
-            echo 'DEDA_PHONE_VERSION=100457' >> "$GITHUB_ENV"
-            echo 'DEDA_PHONE_SCOPE=legacy-fixture' >> "$GITHUB_ENV"
-          fi
       - name: Build original-package signed isolated candidate (NO PLAY)
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         env:
@@ -1033,8 +1071,12 @@ jobs:
               and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com',
                                oauth.get('client_id', ''))
           }
-          assert len(client_ids)==1, 'signed package requires exactly one Google web client'
-          web_client_id=next(iter(client_ids))
+          if os.environ['DEDA_PHONE_SCOPE'] == 'ordinary-google-home-settings':
+              web_client_id = Path(os.environ['RUNNER_TEMP'], 'deda-google-web-client.txt').read_text()
+              assert re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', web_client_id)
+          else:
+              assert len(client_ids)==1, 'signed package requires exactly one Google web client'
+              web_client_id=next(iter(client_ids))
           e=("import 'package:google_sign_in/google_sign_in.dart' show GoogleSignIn;\n"
              "import 'deda_stable_google_login_2026_11_21.dart' show DedaAndroidGoogleCredentialProvider;\n"
              +entry.read_text())
