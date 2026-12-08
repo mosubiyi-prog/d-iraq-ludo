@@ -170,6 +170,183 @@ def promote_full_readonly(root, config):
     print('PASS_FULL_ASSEMBLY_LAB_READONLY_NETWORK_CANDIDATE_ORIGINAL_ENTRY_HELD')
 
 
+def bind_ordinary_settings_controls(source):
+    """Keep the original Home and settings widgets; open only settings in QA."""
+    from bind_stage2_home_2026_11_24 import tokens, pairs
+    def once(s, before, after):
+        gate.require(s.count(before) == 1, 'ORDINARY_SETTINGS_SOURCE_ANCHOR_REQUIRED')
+        return s.replace(before, after, 1)
+
+    source = once(source, '  const DedaSettingsPage({super.key});', '''
+  const DedaSettingsPage({super.key, this.ordinaryGoogleSession});
+  final DedaAuthSnapshot? ordinaryGoogleSession;'''.lstrip('\n'))
+    a=source.index('class _DedaSettingsPageState ')
+    z=source.index('\nclass ', a+25)
+    page=source[a:z]
+    page=once(page, '  bool _adminEntryVisible = false;', '''
+  DedaStage03GoogleJournal? _ordinarySettingsJournal;
+
+  Future<void> _readOrdinaryGoogleSettings() async {
+    final session=widget.ordinaryGoogleSession;
+    if(session==null || _settingsUidBusy) return;
+    _settingsUidBusy=true;
+    try {
+      DedaAuthRuntime.checkSnapshot(session);
+      final journal=await DedaStage03LabStorage.openGoogleJournal(session);
+      final result=await journal.restore();
+      if(!mounted || !journal.isCurrent) return;
+      if(result.status!=DedaPrivateDataStatus.saved &&
+          result.status!=DedaPrivateDataStatus.absent) {
+        throw StateError('ordinary-settings-unconfirmed');
+      }
+      DedaPreferences._applyUidSettings(result.revision);
+      setState(() {
+        _ordinarySettingsJournal=journal;
+        _ordinarySettingsRevision=result.revision;
+        _settingsUidReady=true;
+        _settingsUidError=false;
+      });
+    } catch (_) {
+      if(mounted) setState(() { _settingsUidReady=false; _settingsUidError=true; });
+    } finally { _settingsUidBusy=false; }
+  }
+
+  DedaPrivateDataRevision? _ordinarySettingsRevision;
+  Future<void> _saveOrdinarySettings(String key, Object value) async {
+    final journal=_ordinarySettingsJournal, opening=_ordinarySettingsRevision;
+    if(journal==null || opening==null || !journal.isCurrent || !mounted ||
+        !_settingsUidReady || _settingsUidError || _settingsUidBusy) return;
+    _settingsUidBusy=true;
+    try {
+      final payload=DedaStage04SettingsData.change(opening,key,value);
+      final result=await journal.backup(payload,opening, routeCurrent:()=>mounted);
+      if(!mounted || !journal.isCurrent) return;
+      if(result.status!=DedaPrivateDataStatus.saved) {
+        throw StateError('ordinary-settings-not-saved');
+      }
+      DedaPreferences._applyUidSettings(result.revision);
+      setState(() { _ordinarySettingsRevision=result.revision; });
+    } catch (_) {
+      if(mounted) setState(() { _settingsUidReady=false; _settingsUidError=true; });
+    } finally { _settingsUidBusy=false; }
+  }
+
+  bool _adminEntryVisible = false;''')
+    page=once(page,'    super.initState();','''    super.initState();
+    if(widget.ordinaryGoogleSession!=null) {
+      _settingsUidLease=() {
+        try { DedaAuthRuntime.checkSnapshot(widget.ordinaryGoogleSession!); return mounted; }
+        catch (_) { return false; }
+      };
+      unawaited(_readOrdinaryGoogleSettings());
+      return; // No old phone or administration lookup for Google settings.
+    }''')
+    page=once(page,'    if(_settingsUidBusy) return;','''    if(widget.ordinaryGoogleSession!=null) return _readOrdinaryGoogleSettings();
+    if(_settingsUidBusy) return;''')
+    for call,key,value in [
+        ('setVoiceEnabled(value)','deda_voice_enabled_v1','value'),
+        ('setDefaultTravelMode(mode)','deda_default_travel_mode_v1','mode.name'),
+        ('setDefaultMapStyle(style)','deda_default_map_style_v1','style.name'),
+        ('setSpeechRate(value)','deda_speech_rate_v1','value'),
+    ]:
+        old='_saveSettingsChoice(() => DedaPreferences.'+call+')'
+        new=('(widget.ordinaryGoogleSession==null ? '+old+
+             " : _saveOrdinarySettings('"+key+"',"+value+'))')
+        page=once(page,old,new)
+    page=once(page,'  Future<void> _logoutPersonalAccount() async {','''  Future<void> _logoutPersonalAccount() async {
+    if(widget.ordinaryGoogleSession!=null) return; // Never enter the phone logout path.
+''')
+    page=once(page,'if (dedaStableGoogleLoginEnabled) ...[',
+      'if (widget.ordinaryGoogleSession == null && dedaStableGoogleLoginEnabled) ...[')
+    page=once(page,'onTap: _logoutPersonalAccount,',
+      'onTap: widget.ordinaryGoogleSession == null ? _logoutPersonalAccount : null,')
+    source=source[:a]+page+source[z:]
+
+    a=source.index('class _HomePageState ')
+    z=source.index('\nclass ',a+23)
+    home=source[a:z]
+    home=once(home,'    Future<void> openSettings() async {','''    Future<void> openSettings() async {
+      final ordinary=widget.verifiedGoogleReadOnlySession;
+      if(ordinary!=null) {
+        if(!dedaOrdinaryGoogleSettingsControlsQa || !dedaSectionCurrent ||
+            !DedaPreferences.isLoggedIn || _bottomRouteOpening) return;
+        try { DedaAuthRuntime.checkSnapshot(ordinary); } catch (_) { return; }
+        _bottomRouteOpening=true;
+        try {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) {
+            try { DedaAuthRuntime.checkSnapshot(ordinary); }
+            catch (_) { return dedaSectionExpiredView(); }
+            return DedaSettingsPage(ordinaryGoogleSession:ordinary);
+          }));
+        } finally { _bottomRouteOpening=false; }
+        return;
+      }''')
+    home=once(home,'    Widget topAction(','''    Future<void> openSparkStoreAccount() async {
+      final session=widget.verifiedGoogleReadOnlySession;
+      if(session==null || !DedaStage03LabStorage.ordinarySparkStoreControls ||
+          !dedaSectionCurrent || !DedaPreferences.isLoggedIn || _bottomRouteOpening) return;
+      try { DedaAuthRuntime.checkSnapshot(session); } catch (_) { return; }
+      _bottomRouteOpening=true;
+      try {
+        await Navigator.push<void>(context,MaterialPageRoute<void>(builder:(_) {
+          try { DedaAuthRuntime.checkSnapshot(session); }
+          catch (_) { return dedaSectionExpiredView(); }
+          return const DedaSocialHubPage();
+        }));
+      } finally { _bottomRouteOpening=false; }
+    }
+
+    Widget topAction(''')
+    bottom=home[home.index('    Widget premiumBottomItem('):]
+    gate.require(bottom[bottom.index('      bottomNavigationBar: SafeArea('):].count('onTap:')==1 and
+                 bottom[:bottom.index('    final map = category(')].count('onTap:')==1,
+                 'ORDINARY_HOME_BOTTOM_ACTIONS_REQUIRE_REVIEW')
+    home=once(home,'onTap: _homeAction(() => openBottomDestination(index)),','''onTap: widget.verifiedGoogleReadOnlySession == null
+              ? _homeAction(() => openBottomDestination(index))
+              : (index == 1 ? () => unawaited(openSettings()) :
+                index == 0 && DedaStage03LabStorage.ordinarySparkStoreControls
+                  ? () => unawaited(openSparkStoreAccount()) : null),''')
+    home=once(home,'onTap: _homeAction(() => openBottomDestination(3)),','''onTap: widget.verifiedGoogleReadOnlySession == null
+              ? _homeAction(() => openBottomDestination(3)) : null,''')
+    # Block deeply nested callbacks as well as the Home's own callbacks.
+    # Reuse the original app bar dimensions and bottom menu.
+    home=once(home,'    final map = category(','''    Widget holdOrdinary(Widget child) => widget.verifiedGoogleReadOnlySession==null
+        ? child : ExcludeSemantics(child:ExcludeFocus(child:IgnorePointer(child:child)));
+    PreferredSizeWidget holdOrdinaryBar(PreferredSizeWidget bar) =>
+        widget.verifiedGoogleReadOnlySession==null ? bar :
+        PreferredSize(preferredSize:bar.preferredSize,child:holdOrdinary(bar));
+
+    final map = category(''')
+    start=home.index('    final map = category(')
+    ts=tokens(home)
+    ends=pairs(ts)
+    scaffold=next(i+2 for i in range(len(ts)-2) if ts[i][1]>start and
+        [v[0] for v in ts[i:i+3]]==['return','Scaffold','('])
+    fields={}
+    i=scaffold+1
+    while i<ends[scaffold]:
+        if ts[i][0] in ('{','[','('):
+            i=ends[i]
+        elif ts[i+1][0]==':':
+            fields[ts[i][0]]=i
+        i+=1
+    gate.require(set(fields) <= {'backgroundColor','appBar','body','bottomNavigationBar'},
+                 'ORDINARY_HOME_NEW_SCAFFOLD_ACTION_REQUIRES_REVIEW')
+    edits=[]
+    for name,ctor,guard in [('appBar','AppBar','holdOrdinaryBar'),('body','Container','holdOrdinary')]:
+        i=fields.get(name,-1)
+        gate.require(i>=0 and [v[0] for v in ts[i:i+4]]==[name,':',ctor,'('],
+                     'ORDINARY_HOME_GUARDED_WIDGET_REQUIRED')
+        edits.extend([(ts[i+2][1],guard+'('),(ts[ends[i+3]][2],')')])
+    for at,insert in sorted(edits,reverse=True):
+        home=home[:at]+insert+home[at:]
+    source=source[:a]+home+source[z:]
+    a=source.index('class DedaGiftNavBadge ')
+    z=source.index('\nclass ',a+24)
+    badge=once(source[a:z],'  final VoidCallback onTap;','  final VoidCallback? onTap;')
+    return source[:a]+badge+source[z:]
+
+
 def bind_original_home(root):
     """Bind existing renderer only after the exact live read proof.
     No original startup, invented phone, persisted login, or mutation grants.
@@ -196,6 +373,35 @@ def bind_original_home(root):
     # Bind UI lifetime to the existing verified SDK snapshot, not a phone
     # or a new persistent login. The original login path remains held.
     s=once(s,'class DedaApp extends StatelessWidget {', '''
+const dedaOrdinaryGoogleSettingsControlsQa =
+    bool.fromEnvironment('DEDA_LAB_GOOGLE_SETTINGS_CONTROLS_QA');
+
+Future<void> dedaOpenVerifiedGoogleHome(
+    DedaAuthSnapshot verified, DedaGoogleHomeIdentity identity,
+    DedaStage03ProtectedSnapshot projection) async {
+  DedaAuthRuntime.checkSnapshot(verified);
+  if (!dedaOrdinaryGoogleHomeLabEnabled || !DedaStage03LabStorage.enabled ||
+      identity.uid != verified.uid || projection.uid != identity.uid) {
+    throw StateError('ordinary-google-home-admission-rejected');
+  }
+  final profile = DedaStage04ProfileView.fromProtected(projection);
+  if (profile.originalId != identity.publicId ||
+      profile.displayName.trim() != identity.name.trim()) {
+    throw StateError('ordinary-google-home-profile-mismatch');
+  }
+  final preferences = await DedaStage03LabStorage.readGoogleHomeSettings(verified);
+  DedaAuthRuntime.checkSnapshot(verified);
+  BuiltInMapCachingProvider.getOrCreateInstance(maxCacheSize: 128 * 1024 * 1024);
+  DedaPreferences.suspendLegacyLiveSessionForGoogle();
+  DedaPreferences._applyUidSettings(preferences);
+  DedaPreferences.userName = profile.displayName;
+  DedaPreferences.accountType = DedaAccountType.user;
+  DedaPreferences.isLoggedIn = true;
+  runApp(_DedaVerifiedLabRoot(
+    verified: verified, displayName: profile.displayName, ordinary: identity,
+  ));
+}
+
 void dedaOpenVerifiedLabHome(DedaAuthSnapshot verified, String displayName) {
   DedaAuthRuntime.checkSnapshot(verified);
   if (!DedaStage03LabStorage.enabled ||
@@ -214,9 +420,12 @@ void dedaOpenVerifiedLabHome(DedaAuthSnapshot verified, String displayName) {
 }
 
 class _DedaVerifiedLabRoot extends StatefulWidget {
-  const _DedaVerifiedLabRoot({required this.verified, required this.displayName});
+  const _DedaVerifiedLabRoot({
+    required this.verified, required this.displayName, this.ordinary,
+  });
   final DedaAuthSnapshot verified;
   final String displayName;
+  final DedaGoogleHomeIdentity? ordinary;
   @override
   State<_DedaVerifiedLabRoot> createState() => _DedaVerifiedLabRootState();
 }
@@ -229,6 +438,14 @@ class _DedaVerifiedLabRootState extends State<_DedaVerifiedLabRoot>
   bool _current() {
     try {
       DedaAuthRuntime.checkSnapshot(widget.verified);
+      final ordinary = widget.ordinary;
+      if (ordinary != null) {
+        final user = FirebaseAuth.instance.currentUser;
+        return !_revoked && DedaPreferences.isLoggedIn &&
+            DedaPreferences.phone.isEmpty && user != null &&
+            !user.isAnonymous && user.uid == ordinary.uid &&
+            user.providerData.any((provider) => provider.providerId == 'google.com');
+      }
       return !_revoked && DedaPreferences.isLoggedIn &&
           DedaPreferences.phone.isEmpty &&
           DedaStage02LabSingleUid.inspect(
@@ -259,9 +476,23 @@ class _DedaVerifiedLabRootState extends State<_DedaVerifiedLabRoot>
   }
   Future<void> _verifyAgain() async {
     try {
-      final fresh = await DedaStage02LabSingleUid.verifyServer(
-          expectedUid: DedaStage02LabSingleUid.approvedUid);
-      DedaAuthRuntime.checkSnapshot(fresh);
+      final ordinary = widget.ordinary;
+      if (ordinary != null) {
+        final fresh = await DedaStage03LabStorage.readGoogleHome(widget.verified);
+        final profile = DedaStage04ProfileView.fromProtected(fresh);
+        if (fresh.uid != ordinary.uid || profile.originalId != ordinary.publicId ||
+            profile.displayName.trim() != ordinary.name.trim()) {
+          _revoke();
+          return;
+        }
+        final preferences = await DedaStage03LabStorage.readGoogleHomeSettings(widget.verified);
+        if (!_current()) { _revoke(); return; }
+        DedaPreferences._applyUidSettings(preferences);
+      } else {
+        final fresh = await DedaStage02LabSingleUid.verifyServer(
+            expectedUid: DedaStage02LabSingleUid.approvedUid);
+        DedaAuthRuntime.checkSnapshot(fresh);
+      }
       if (!_current()) { _revoke(); return; }
       if (mounted) setState(() => _checking = false);
     } catch (_) { _revoke(); }
@@ -277,6 +508,21 @@ class _DedaVerifiedLabRootState extends State<_DedaVerifiedLabRoot>
     if (!_current() || _checking) {
       return const MaterialApp(home: Scaffold(body: Center(
         child: Text('DEDA_QA_SESSION_HELD_REOPEN_APP'))));
+    }
+    if (widget.ordinary != null) {
+      if(dedaOrdinaryGoogleSettingsControlsQa || DedaStage03LabStorage.ordinarySparkStoreControls) {
+        return DedaApp(labHome: HomePage(userName:widget.displayName,
+            verifiedGoogleReadOnlySession:widget.verified));
+      }
+      // First-frame QA only. Section operations still use fixture authority.
+      // Never enable interaction or claim full app acceptance for this path.
+      return DedaApp(labHome: Semantics(
+        label: 'DEDA_QA_ORDINARY_HOME_FIRST_FRAME_READ_ONLY', container: true,
+        child: ExcludeSemantics(child: ExcludeFocus(child: IgnorePointer(
+          child: HomePage(userName: widget.displayName,
+              verifiedGoogleReadOnlySession: widget.verified),
+        ))),
+      ));
     }
     return DedaApp(labHome: Semantics(label: 'DEDA_QA_ORIGINAL_HOME_ADMITTED',
         container: true, child: HomePage(userName: widget.displayName)));
@@ -296,6 +542,19 @@ class DedaApp extends StatelessWidget {''')
     s=s[:a]+region+s[z:]
     if "import 'deda_stage02_lab_single_uid_2026_11_25.dart';" not in s:
         s="import 'deda_stage02_lab_single_uid_2026_11_25.dart';\n"+s
+    s=once(s,'class HomePage extends StatefulWidget {',
+      'class HomePage extends StatefulWidget {\n'
+      '  final DedaAuthSnapshot? verifiedGoogleReadOnlySession;')
+    start=s.index('class HomePage extends StatefulWidget {')
+    stop=s.index('class _HomePageState ',start)
+    home=once(s[start:stop],'    required this.userName,',
+      '    required this.userName,\n    this.verifiedGoogleReadOnlySession,')
+    s=s[:start]+home+s[stop:]
+    if 'DEDA_STAGE04_SETTINGS_CENTRAL_UID' in s:
+        s=bind_ordinary_settings_controls(s)
+    else:
+        s=once(s,"bool.fromEnvironment('DEDA_LAB_GOOGLE_SETTINGS_CONTROLS_QA');","false;")
+    s="import 'deda_google_account_session.dart' show DedaGoogleHomeIdentity, dedaOrdinaryGoogleHomeLabEnabled;\n"+s
     e=entry.read_text()
     e=once(e,"import 'deda_auth_session_runtime.dart';",
        "import 'deda_auth_session_runtime.dart';\nimport 'main.dart' show dedaOpenVerifiedLabHome;")
@@ -329,6 +588,20 @@ class DedaApp extends StatelessWidget {''')
     a=s.index('class _HomePageState ')
     z=s.index('\nclass ',a+len('class _HomePageState '))
     region=s[a:z]
+    region=once(region,'  Future<void> _loadSettingsBeforeSections({bool reload=false}) async {',
+      '''  Future<void> _loadSettingsBeforeSections({bool reload=false}) async {
+    final ordinary = widget.verifiedGoogleReadOnlySession;
+    if (ordinary != null) {
+      bool current() {
+        try { DedaAuthRuntime.checkSnapshot(ordinary); return true; }
+        catch (_) { return false; }
+      }
+      if (mounted && current()) {
+        _settingsHomeLease = current;
+        setState(() { _settingsHomeReady = true; _settingsHomeError = false; });
+      }
+      return;
+    }''')
     region=once(region,'      final lease=DedaStage03LabStorage.captureSettingsIntent();',
       "      debugPrint('DEDA_HOME_TRACE_SETTINGS_BEGIN');\n      final lease=DedaStage03LabStorage.captureSettingsIntent();")
     region=once(region,'      await DedaPreferences.loadUidSettings(reload:reload);',

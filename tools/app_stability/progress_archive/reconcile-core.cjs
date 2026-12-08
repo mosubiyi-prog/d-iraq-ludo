@@ -13,6 +13,10 @@ function exact(value,keys,code){
 }
 const LAB_UID='PLmG06Uhhheef1hDE2MLfX6DEpg2';
 function account(value,scope='legacy'){
+  if(scope==='ordinary-google-demo'){
+    if(typeof value!=='string'||value===LAB_UID||!/^[A-Za-z0-9_-]{6,128}$/.test(value))fail('invalid-account');
+    return value;
+  }
   if(scope==='lab-uid'){if(value!==LAB_UID)fail('invalid-account');return value;}
   if(scope!=='legacy'||typeof value!=='string'||!/^[0-9]+$/.test(value))fail('invalid-account');return value;
 }
@@ -26,7 +30,7 @@ function parseReceipt(value,expectedAccount,scope='legacy'){
   exact(value,['format','accountKey','source','sourceId','kind','delta'],'invalid-receipt');
   if(value.format!==1||value.accountKey!==expectedAccount)fail('receipt-account-or-format');
   if(!Object.hasOwn(sources,value.source)||sources[value.source]!==value.kind)fail('unsupported-event-source');
-  if(scope==='lab-uid'&&value.source==='legacy-baseline-v1')fail('lab-legacy-baseline-forbidden');
+  if(scope!=='legacy'&&value.source==='legacy-baseline-v1')fail('lab-legacy-baseline-forbidden');
   if(typeof value.sourceId!=='string'||value.sourceId.length<1||value.sourceId.length>256)fail('invalid-source-id');
   const delta=vector(value.delta,{signed:true});
   const values=units.map(unit=>delta[unit]);

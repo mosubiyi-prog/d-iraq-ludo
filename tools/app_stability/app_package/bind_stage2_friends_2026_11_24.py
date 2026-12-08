@@ -345,7 +345,8 @@ def bind(project, verify_only=False):
 LAB_MARK = 'DEDA_STAGE04_FRIENDS_UID_SOURCE'
 LAB_HELPERS = r'''
   static const stage04LabMode = bool.fromEnvironment('DEDA_STAGE04_FRIENDS_LAB');
-  static const stage04Actions = DedaStage03LabStorage.friendActionsCandidateEnabled;
+  static bool get stage04Actions => DedaStage03LabStorage.ordinarySparkFriendControls ||
+      DedaStage03LabStorage.friendActionsCandidateEnabled;
 
   static Future<String> _performLabFriendAction(String action,String relationId,
       {String? renderedEvent}) async {
@@ -391,6 +392,18 @@ LAB_HELPERS = r'''
     final p=opening.requireProfile();
     if(key!=p.originalId)throw StateError('friends-lab-key-mismatch');
     yield labPresentationRows(opening);
+    if(DedaStage03LabStorage.ordinarySparkFriendControls){
+      await for(final event in _db.collection('deda_friendships')
+          .where('members',arrayContains:p.uid).snapshots(includeMetadataChanges:true)){
+        opening.requireCurrent();
+        if(event.metadata.isFromCache || event.metadata.hasPendingWrites)continue;
+        final fresh=await DedaStage03LabStorage.readFriends();
+        opening.requireCurrent();
+        if(fresh.requireProfile().uid!=p.uid)throw StateError('friends-lab-stale-revision');
+        yield labPresentationRows(fresh);
+      }
+      return;
+    }
     var revision=p.accountRevision;
     // Observe only the existing owner projection. Revalidate through the
     // same central transaction before publishing any changed revision.

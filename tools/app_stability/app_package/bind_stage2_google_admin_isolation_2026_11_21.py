@@ -21,6 +21,7 @@ MODULES = (
     'deda_stage2_isolated_tasks_admin_2026_11_23.dart',
     'deda_stage2_isolated_support_trash_2026_11_23.dart',
     'deda_google_account_session.dart',
+    'deda_google_first_entry.dart',
 )
 GOOGLE_TEST = 'deda_stage2_google_and_admin_isolation_policy_test.dart'
 GOOGLE_DEPENDENCY = '  google_sign_in: ^6.2.2'
@@ -437,6 +438,11 @@ Future<void> main() async {"""
                 'DedaBackend.' in text or
                 'bool.fromEnvironment(' in text):
                 raise ValueError('STAGE2_SUPPORT_TRASH_MUST_BE_SECONDARY_ONLY')
+        elif name == 'deda_google_first_entry.dart':
+            guard = text.find('requireDedaOrdinaryGoogleHomeLab(auth);')
+            chooser = text.find('await login.signIn(')
+            if not 0 <= guard < chooser:
+                raise ValueError('STAGE2_GOOGLE_HOME_MUST_START_GUARDED')
         elif name != 'deda_stage2_google_access_card_2026_11_21.dart':
             if 'defaultValue: false' not in text:
                 raise ValueError('STAGE2_FEATURE_MUST_DEFAULT_OFF:'+name)

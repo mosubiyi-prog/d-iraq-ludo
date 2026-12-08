@@ -183,8 +183,11 @@ class DedaStableGoogleLogin {
 
   Future<DedaGoogleIdentityResult> signIn({
     required bool explicitAnonymousReplacement,
+    bool deferProfileUntilNamed = false,
+    bool ordinaryHomeLab = false,
   }) async {
     if (!_enabled) throw StateError('deda-stable-google-feature-disabled');
+    if (ordinaryHomeLab) requireDedaOrdinaryGoogleHomeLab(_auth);
     if (!DedaAuthRuntime.enabled ||
         _auth.app.name != FirebaseAuth.instance.app.name) {
       throw StateError('deda-google-requires-default-auth-guardian');
@@ -206,7 +209,10 @@ class DedaStableGoogleLogin {
         hasRememberedDedaLogin: rememberedDedaLogin,
       );
       if (admission == DedaGoogleLoginAdmission.reuseExistingGoogle) {
-        await ensureDedaGoogleSession(_auth, beforeUid!);
+        await ensureDedaGoogleSession(
+          _auth, beforeUid!, deferProfileUntilNamed: deferProfileUntilNamed,
+          ordinaryHomeLab: ordinaryHomeLab,
+        );
         return DedaGoogleIdentityResult.verified(beforeUid, reused: true);
       }
       if (admission == DedaGoogleLoginAdmission.explicitAnonymousReplacementRequired) {
@@ -273,7 +279,10 @@ class DedaStableGoogleLogin {
             throw StateError('deda-google-local-owner-fence-not-persisted');
           }
           DedaAuthRuntime.check();
-          await ensureDedaGoogleSession(_auth, uid);
+          await ensureDedaGoogleSession(
+            _auth, uid, deferProfileUntilNamed: deferProfileUntilNamed,
+            ordinaryHomeLab: ordinaryHomeLab,
+          );
           return DedaGoogleIdentityResult.verified(uid);
         },
       );

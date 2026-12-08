@@ -19,10 +19,12 @@ class DedaSectionOperationContext {
   static bool get hasCurrent => _current != null;
 
   static void checkCurrent() {
-    final context = _current;
-    if (context != null && (!context.isCurrent() ||
-        context._expectedPrincipal != context.principal())) {
-      throw const DedaSectionOperationExpired();
+    // Child routes never outlive their originating Home/account lease.
+    for (var context = _current; context != null; context = context.parent) {
+      if (!context.isCurrent() ||
+          context._expectedPrincipal != context.principal()) {
+        throw const DedaSectionOperationExpired();
+      }
     }
   }
 
@@ -31,15 +33,27 @@ class DedaSectionOperationContext {
   static void adoptVerifiedPrincipal() {
     final context = _current;
     if (context == null) return;
-    if (!context.isCurrent()) throw const DedaSectionOperationExpired();
     final previous = context._expectedPrincipal;
     final adopted = context.principal();
-    context._expectedPrincipal = adopted;
-    var ancestor = context.parent;
-    while (ancestor != null && ancestor.isCurrent() &&
-        ancestor._expectedPrincipal == previous) {
-      ancestor._expectedPrincipal = adopted;
-      ancestor = ancestor.parent;
+    final affected = [context];
+    var samePrincipalChain = true;
+    for (var ancestor = context.parent;
+         ancestor != null; ancestor = ancestor.parent) {
+      if (!ancestor.isCurrent()) throw const DedaSectionOperationExpired();
+      samePrincipalChain = samePrincipalChain &&
+          ancestor._expectedPrincipal == previous;
+      if (samePrincipalChain && ancestor.principal() == adopted) {
+        affected.add(ancestor);
+      } else {
+        samePrincipalChain = false;
+        if (ancestor.principal() != ancestor._expectedPrincipal) {
+          throw const DedaSectionOperationExpired();
+        }
+      }
+    }
+    if (!context.isCurrent()) throw const DedaSectionOperationExpired();
+    for (final scope in affected) {
+      scope._expectedPrincipal = adopted;
     }
   }
 
@@ -49,12 +63,6 @@ class DedaSectionOperationContext {
     required Future<T> Function() action}) async {
     final inherited = _current;
     checkCurrent();
-    if (inherited != null && identical(inherited.owner, owner)) {
-      checkCurrent();
-      final result = await action();
-      checkCurrent();
-      return result;
-    }
     final context = DedaSectionOperationContext._(owner, isCurrent, principal, inherited);
     return runZoned(() async {
       checkCurrent();

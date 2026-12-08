@@ -108,7 +108,7 @@ def patch_cards(source):
 
 def patch_native_checkout(source):
     s = IMPORT + source
-    s = once(s,'  static const live = true;', '  static const live = !'+MODE+' || DedaStage03LabStorage.storeCheckoutCandidateEnabled;')
+    s = once(s,'  static const live = true;', '  static const live = !'+MODE+' || DedaStage03LabStorage.storeCheckoutCandidateEnabled || DedaStage03LabStorage.ordinarySparkStoreRequested;')
     s = inject(s, 'isOwned',
         '''    if (DedaStage03LabStorage.storeLabMode) {
       _item(frameId);
@@ -131,7 +131,7 @@ def patch_native_checkout(source):
     }''')
     s = once(s,"    _item(frameId);\n    final key = '$originalId/$frameId';",
         """    _item(frameId);
-    if (DedaStage03LabStorage.storeLabMode && !DedaStage03LabStorage.storeCheckoutCandidateEnabled) {
+    if (DedaStage03LabStorage.storeLabMode && !DedaStage03LabStorage.storeCheckoutCandidateEnabled && !DedaStage03LabStorage.ordinarySparkStoreControls) {
       return Future<void>.error(StateError('store-central-spend-authority-held'));
     }
     final key = '$originalId/$frameId';""")
@@ -141,7 +141,7 @@ def patch_native_checkout(source):
 def patch_receipt_checkout(source):
     s = IMPORT + source
     s = once(s, "static const bool live = bool.fromEnvironment(",
-        "static const bool live = DedaStage03LabStorage.storeCheckoutCandidateEnabled || !"+MODE+" && bool.fromEnvironment(")
+        "static const bool live = DedaStage03LabStorage.storeCheckoutCandidateEnabled || DedaStage03LabStorage.ordinarySparkStoreRequested || !"+MODE+" && bool.fromEnvironment(")
     s = inject(s, 'verifiedPurchaseBalance',
         '''    if (DedaStage03LabStorage.storeLabMode) {
       return DedaStage03LabStorage.readStorePurchaseBalance(originalId);

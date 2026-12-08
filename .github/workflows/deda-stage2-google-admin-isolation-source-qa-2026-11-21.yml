@@ -108,8 +108,15 @@ on:
       - 'lib/deda_stage2_isolated_support_trash_2026_11_23.dart'
       - 'test/deda_stage2_google_and_admin_isolation_policy_test.dart'
       - 'test/test_deda_stage2_source_wiring_2026_11_21.py'
+      - 'test/test_deda_signed_google_home_handoff.py'
       - '.github/workflows/deda-stage2-google-admin-isolation-source-qa-2026-11-21.yml'
   workflow_dispatch:
+    inputs:
+      ordinary_phone_qa:
+        description: Build the isolated Google + name + Home/settings phone QA candidate
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -127,7 +134,10 @@ jobs:
       - name: Test exact current Flutter sources, reject drift and forbidden repository edits
         run: python3 -m unittest discover -s test -p test_deda_stability_stage1_bind_2026_11_21.py -v
       - name: Verify Stage2 DEDA Settings/Google/Admin source integration without repository mutation
-        run: python3 -m unittest discover -s test -p test_deda_stage2_source_wiring_2026_11_21.py -v
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s test -p test_deda_stage2_source_wiring_2026_11_21.py -v
+          python3 test/test_deda_signed_google_home_handoff.py -v
       - name: Verify original profile owner fence binder without new store or UID
         run: python3 -m unittest discover -s test -p test_deda_stage2_profile_owner_2026_11_23.py -v
       - name: Verify profile frames, IDs, balances, badges and Hadaya account rotation without writes
@@ -821,6 +831,22 @@ jobs:
       # 2026-12-01 owner-authorized original-package candidate.
       # Reuse the exact assembled full-home source and same lab UID. This is
       # a packaging candidate, not proof of write permissions or owner delivery.
+      - name: Select private phone QA build scope
+        env:
+          ORDINARY_PHONE_QA: ${{ inputs.ordinary_phone_qa }}
+          QA_TRIGGER_COMMIT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          if [[ "$ORDINARY_PHONE_QA" == 'true' || "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ]]; then
+            test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
+            [[ ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ORDINARY_PHONE_QA" == 'true' ) ||
+               ( "$GITHUB_EVENT_NAME" == push && "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ) ]]
+            echo 'DEDA_PHONE_VERSION=100458' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings' >> "$GITHUB_ENV"
+          else
+            echo 'DEDA_PHONE_VERSION=100457' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SCOPE=legacy-fixture' >> "$GITHUB_ENV"
+          fi
       - name: Build original-package signed isolated candidate (NO PLAY)
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         env:
@@ -906,6 +932,17 @@ jobs:
               return s.replace(a,b,1)
           main=Path('lib/main.dart')
           m=main.read_text()
+          m=once(m,"import 'package:flutter/material.dart';",
+              "import 'package:flutter/material.dart';\n"
+              "import 'deda_google_first_entry.dart' show DedaVerifiedGoogleHome, DedaSignedGoogleChooser, enterDedaWithGoogle;\n"
+              "import 'deda_google_account_session.dart' show dedaOrdinaryGoogleHomeLabEnabled;\n"
+              "import 'deda_stable_google_login_2026_11_21.dart' as signedGoogle;")
+          m=once(m,'    this.openExistingOriginalAfterExplicitConsent = false,',
+              '    this.openExistingOriginalAfterExplicitConsent = false,\n'
+              '    this.verifiedGoogleHome,')
+          m=once(m,'  final bool openExistingOriginalAfterExplicitConsent;',
+              '  final bool openExistingOriginalAfterExplicitConsent;\n'
+              '  final DedaVerifiedGoogleHome? verifiedGoogleHome;')
           a=m.index('class _LoginPageState ')
           z=m.index('\nclass ',a+len('class _LoginPageState '))
           region=m[a:z]
@@ -940,7 +977,25 @@ jobs:
               if (_ownerBusy || !mounted) return;
               setState(() => _ownerBusy = true);
               try {
-                await stage02Lab.openOwnerSession(googleLogin: true);
+                final receiver = widget.verifiedGoogleHome;
+                if (dedaOrdinaryGoogleHomeLabEnabled) {
+                  if (receiver == null) {
+                    throw StateError('ordinary-google-home-renderer-not-bound');
+                  }
+                  final auth = FirebaseAuth.instance;
+                  await enterDedaWithGoogle(context,
+                    auth: auth,
+                    login: signedGoogle.DedaStableGoogleLogin(
+                      auth: auth,
+                      credentialProvider: DedaSignedGoogleChooser(
+                        stage02Lab.chooseOwnerGoogleCredential),
+                    ),
+                    isArabic: DedaLanguageState.isArabic,
+                    openHome: receiver,
+                  );
+                } else {
+                  await stage02Lab.openOwnerSession(googleLogin: true);
+                }
               } catch (_) {
                 if (mounted) _showLoginMessage('تعذر فتح الحساب. حاول مرة أخرى.',
                     'Could not open your account. Please try again.');
@@ -983,7 +1038,8 @@ jobs:
           e=("import 'package:google_sign_in/google_sign_in.dart' show GoogleSignIn;\n"
              "import 'deda_stable_google_login_2026_11_21.dart' show DedaAndroidGoogleCredentialProvider;\n"
              +entry.read_text())
-          e=once(e,"import 'main.dart' show dedaOpenVerifiedLabHome;","import 'main.dart' show DedaApp, LoginPage, dedaOpenVerifiedLabHome;")
+          e=once(e,"import 'main.dart' show dedaOpenVerifiedLabHome;","import 'main.dart' show DedaApp, LoginPage, dedaOpenVerifiedLabHome, dedaOpenVerifiedGoogleHome;\n"
+              "import 'deda_google_account_session.dart' show dedaOrdinaryGoogleHomeLabEnabled;")
           e=once(e,'    runApp(const MaterialApp(home: _LabPage()));',"""    if (FirebaseAuth.instance.currentUser != null) {
                 try {
                   await openOwnerSession();
@@ -992,7 +1048,10 @@ jobs:
                   // Keep the existing UID untouched; never create a fallback.
                 }
               }
-              runApp(const DedaApp(labHome: LoginPage()));""")
+              runApp(DedaApp(labHome: LoginPage(
+                verifiedGoogleHome: dedaOrdinaryGoogleHomeLabEnabled
+                    ? dedaOpenVerifiedGoogleHome : null,
+              )));""")
           e=once(e,"child: Text('BLOCKED_STAGE02_CONFIG_OR_AUTH_INIT')","child: Text('تعذر بدء تطبيق DEDA. تحقق من الاتصال وأعد فتح التطبيق.')")
           e=once(e,'class _LabPage extends StatefulWidget {',"""// Real owner-facing entry reuses the existing authenticated UID guard.
           Future<void> openOwnerSession({String? email, String? password,
@@ -1090,14 +1149,21 @@ jobs:
           e=e[:i]
           e=e.replace("import 'dart:io';\n",'').replace("const _runner = bool.fromEnvironment('DEDA_STAGE02_DISPOSABLE_RUNNER');\n",'')
           assert '_LabPage' not in e and 'OPEN_DEDA' not in e and 'LOGIN_EXISTING' not in e
-          assert 'runApp(const DedaApp(labHome: LoginPage()));' in e
+          assert 'verifiedGoogleHome: dedaOrdinaryGoogleHomeLabEnabled' in e
           assert 'DedaStage02LabSingleUid.verifyServer' in e
           entry.write_text(once(e,'GOOGLE_WEB_CLIENT_PLACEHOLDER',json.dumps(web_client_id)))
           print('PASS_ORIGINAL_DEDA_BRANDING_AND_ORIGINAL_LOGIN_RENDERER_SINGLE_UID')
           PY
           python3 "$GITHUB_WORKSPACE/tools/restore_signing_key_2026_10_02.py"
           unset DEDA_KEYSTORE_BASE64
-          flutter build apk --release --no-pub --build-number=100457 --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
+          extra_defines=()
+          if [[ "$DEDA_PHONE_SCOPE" == 'ordinary-google-home-settings' ]]; then
+            extra_defines+=(
+              --dart-define=DEDA_LAB_GOOGLE_HOME_PROJECTION=true
+              --dart-define=DEDA_LAB_GOOGLE_SETTINGS_CONTROLS_QA=true
+            )
+          fi
+          flutter build apk --release --no-pub --build-number="$DEDA_PHONE_VERSION" "${extra_defines[@]}" --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
           apk="$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk"
           test -s "$apk"
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
@@ -1105,10 +1171,16 @@ jobs:
           analyzer="$(find "$sdk/cmdline-tools" -type f -name apkanalyzer | head -n 1)"
           "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/deda-owner-cert.txt"
           python3 - "$GITHUB_WORKSPACE/google-services.json" "$RUNNER_TEMP/deda-owner-cert.txt" <<'PY'
-          import json, re, sys
+          import json, os, re, sys
           from pathlib import Path
-          config = json.loads(Path(sys.argv[1]).read_text())
-          assert config['project_info']['project_id'] == 'deda-25b88'
+          ordinary = os.environ['DEDA_PHONE_SCOPE'] == 'ordinary-google-home-settings'
+          if ordinary:
+              config = json.loads(os.environ['LAB_CONFIG'])
+              assert config['project_info']['project_id'] == 'deda-qa-uid-lab-20261108'
+              assert config['project_info']['project_number'] == '180856267046'
+          else:
+              config = json.loads(Path(sys.argv[1]).read_text())
+              assert config['project_info']['project_id'] == 'deda-25b88'
           package = 'com.diraq.ludo.d_iraq_ludo'
           registered = {oauth['android_info']['certificate_hash'].lower()
                         for client in config['client']
@@ -1129,7 +1201,7 @@ jobs:
           root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'deda-owner-manifest.xml').getroot()
           ns='{http://schemas.android.com/apk/res/android}'
           assert root.get('package')=='com.diraq.ludo.d_iraq_ludo'
-          assert root.get(ns+'versionCode')=='100457'
+          assert root.get(ns+'versionCode')==os.environ['DEDA_PHONE_VERSION']
           app=root.find('application')
           assert app.get(ns+'allowBackup')=='false'
           assert app.get(ns+'debuggable','false')=='false'
@@ -1148,7 +1220,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/deda-owner-package-proof"
           sha256sum "$apk" | cut -d ' ' -f 1 > "$RUNNER_TEMP/deda-owner-package-proof/apk.sha256"
           cp "$RUNNER_TEMP/deda-owner-cert.txt" "$RUNNER_TEMP/deda-owner-package-proof/cert.txt"
-          echo 'ORIGINAL_UI_AND_EXISTING_UID_CANDIDATE_ONLY; full mutation and admin authority not proven; do not distribute as complete' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
+          printf '%s\n' "$DEDA_PHONE_SCOPE; phone QA only; no Play or full section acceptance" > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
           # Owner-authorized private delivery, 2026-12-01. Only the public
           # transfer certificate is checked in. The private decryption key
           # stays outside GitHub. No raw APK is uploaded.
@@ -1179,8 +1251,8 @@ jobs:
           yZF1DEYby9fcNaiBkFp6
           -----END CERTIFICATE-----
           PEM
-          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100457-CANDIDATE.apk.cms" "$RUNNER_TEMP/deda-owner-transfer-public.pem"
-          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-100457-CANDIDATE.apk.cms"
+          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_VERSION}-CANDIDATE.apk.cms" "$RUNNER_TEMP/deda-owner-transfer-public.pem"
+          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_VERSION}-CANDIDATE.apk.cms"
           echo 'PASS_PRIVATE_ENCRYPTED_OWNER_TRANSFER_PREPARED'
       - name: Enable KVM for exact owner release APK
         run: |
@@ -1233,15 +1305,17 @@ jobs:
       - name: Upload encrypted owner candidate with verified package evidence
         uses: actions/upload-artifact@v4
         with:
-          name: DEDA-100457-original-package-signature-candidate
+          name: DEDA-${{ env.DEDA_PHONE_VERSION }}-original-package-signature-candidate
           path: ${{ runner.temp }}/deda-owner-package-proof/*
           if-no-files-found: error
           retention-days: 3
       - name: Stage verified signed APK for owner phone testing
+        if: env.DEDA_PHONE_SCOPE == 'legacy-fixture'
         run: |
           mkdir -p "$RUNNER_TEMP/deda-phone-test"
           cp "$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deda-phone-test/DEDA-100457-phone-test.apk"
       - name: Upload signed APK for phone testing
+        if: env.DEDA_PHONE_SCOPE == 'legacy-fixture'
         uses: actions/upload-artifact@v4
         with:
           name: DEDA-100457-phone-test

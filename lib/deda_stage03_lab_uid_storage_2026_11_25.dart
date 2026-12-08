@@ -1,9 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kDebugMode, kReleaseMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'deda_auth_session_runtime.dart';
@@ -42,8 +47,18 @@ class DedaStage03ProtectedSnapshot {
     required Map<String, Object?>? inventory,
     required Map<String, Object?>? account,
   }) {
-    if (expectedUid != DedaStage02LabSingleUid.approvedUid ||
-        progress == null || inventory == null || account == null) {
+    if (expectedUid != DedaStage02LabSingleUid.approvedUid) {
+      throw const FormatException('protected-source-incomplete');
+    }
+    return _decodeForUid(expectedUid, null, progress, inventory, account);
+  }
+
+  static DedaStage03ProtectedSnapshot _decodeForUid(
+    String expectedUid, String? expectedOriginalId,
+    Map<String, Object?>? progress, Map<String, Object?>? inventory,
+    Map<String, Object?>? account,
+  ) {
+    if (progress == null || inventory == null || account == null) {
       throw const FormatException('protected-source-incomplete');
     }
     final balances = progress['balances'];
@@ -71,6 +86,7 @@ class DedaStage03ProtectedSnapshot {
         profile['displayName'] is! String || (profile['displayName'] as String).trim().isEmpty ||
         profile['originalId'] is! String ||
         !RegExp(r'^@DEDA-[A-Z0-9]{6}$').hasMatch(profile['originalId'] as String) ||
+        (expectedOriginalId != null && profile['originalId'] != expectedOriginalId) ||
         profile['activeId'] is! String ||
         !RegExp(r'^@DEDA-[A-Z0-9]{4,12}$').hasMatch(profile['activeId'] as String) ||
         !['friends','tasks','league'].every((k) => account[k] is List)) {
@@ -385,20 +401,31 @@ class DedaStage04StoreDirectRows {
     'FRAME_16': 'aebde7783dde9b827e69dfcb7c00c828f08f365fbced2990d391f59a8b905b06',
   };
 
+  static String ordinaryEventKey(String uid,String original,String frameId) =>
+      sha256.convert(utf8.encode(jsonEncode([1,uid,'cosmetic-debit-v1',
+        'stage04-store-frame|$original|$frameId']))).toString();
+
   static Map<String,Map<String,dynamic>> prepare({
     required DedaStage04ProfileView profile, required String frameId,
     required Map<String,dynamic> walletRow, required Map<String,dynamic> gift,
     required Map<String,dynamic>? personal, required Map<String,dynamic> native,
-    required int createdMs,
+    required int createdMs, bool ordinarySpark=false,
   }) {
-    final uid=profile.uid, original=profile.originalId, key=eventKeys[frameId];
-    if(uid!=DedaStage02LabSingleUid.approvedUid || original!='@DEDA-QA1234' ||
+    final uid=profile.uid, original=profile.originalId;
+    final known=eventKeys[frameId];
+    final key=ordinarySpark && known!=null ? ordinaryEventKey(uid,original,frameId) : known;
+    if((ordinarySpark
+          ? uid==DedaStage02LabSingleUid.approvedUid ||
+            !RegExp(r'^[A-Za-z0-9_-]{6,128}$').hasMatch(uid) ||
+            !RegExp(r'^@DEDA-[A-HJ-NP-Z2-9]{6}$').hasMatch(original)
+          : uid!=DedaStage02LabSingleUid.approvedUid || original!='@DEDA-QA1234') ||
         key==null || createdMs<=0 || profile.verifiedPaidFrameIds.contains(frameId) ||
         profile.inventoryRevision>=9007199254740990) {
       throw StateError('store-direct-synthetic-scope-held');
     }
     final wallet=DedaStage04PersonalWallet.decode(walletRow,profile);
     if(gift['publicId']!=original || gift['balance']!=wallet.giftResidual ||
+       (ordinarySpark && (gift['ownerUid']!=uid || wallet.hasManagerPersonal || personal!=null)) ||
        (gift.containsKey('ownerUid')&&gift['ownerUid']!=uid) ||
        wallet.hasManagerPersonal!=(personal!=null) ||
        (personal!=null&&(personal['accountKey']!=uid||personal['balance']!=wallet.managerPersonal))) {
@@ -607,11 +634,13 @@ class DedaStage04FriendsView {
       'expectedRevision':revision,'requestRevision':row?.requestRevision});
   }
 
-  static DedaStage04FriendsView fromProfile(DedaStage04ProfileView profile) {
+  static DedaStage04FriendsView fromProfile(DedaStage04ProfileView profile, {
+    List<Map<String,dynamic>>? canonicalGraph,
+  }) {
     // The existing profile projection already checks owner participation,
     // canonical pair, unique peer and status. Enforce the complete trusted
     // parseAccount relationship schema before exposing names and public IDs.
-    final raw = profile._source.account['friends'] as List;
+    final raw = canonicalGraph ?? (profile._source.account['friends'] as List);
     if (raw.length > 200) throw const FormatException('friends-source-limit');
     const fields = {'pairKey','members','requesterUid','recipientUid',
       'requesterPublicId','recipientPublicId','requesterName','recipientName','status'};
@@ -627,7 +656,7 @@ class DedaStage04FriendsView {
           value.length != fields.length + (value.containsKey('requestRevision') ? 1 : 0) ||
           (value.containsKey('requestRevision') &&
             (value['requestRevision'] is! int || (value['requestRevision'] as int) < 1 ||
-             (value['requestRevision'] as int) > profile.accountRevision)) ||
+             (canonicalGraph == null && (value['requestRevision'] as int) > profile.accountRevision))) ||
           !fields.every(value.containsKey) ||
           !member(value['requesterUid']) || !member(value['recipientUid']) ||
           !alias(value['requesterPublicId']) || !alias(value['recipientPublicId']) ||
@@ -1213,7 +1242,18 @@ class DedaStage04TasksView {
 /// rewards, role, ownership or authoritative score writes from this class.
 /// Existing DedaPrivateDataSync provides revision and journal coordination.
 class DedaStage03LabStorage implements DedaPrivateDataIo {
-  DedaStage03LabStorage._();
+  DedaStage03LabStorage._([this._ordinaryJournal]);
+  final DedaAuthSnapshot? _ordinaryJournal;
+
+  /// Same journal implementation and document paths, bound to one immutable
+  /// verified Google session. Static fixture paths are never rebound.
+  static Future<DedaStage03GoogleJournal> openGoogleJournal(
+    DedaAuthSnapshot session,
+  ) async {
+    await readGoogleHome(session);
+    DedaAuthRuntime.checkSnapshot(session);
+    return DedaStage03GoogleJournal._(session, DedaStage03LabStorage._(session));
+  }
   static const enabled = bool.fromEnvironment('DEDA_STAGE03_LAB_STORAGE');
   static const uid = DedaStage02LabSingleUid.approvedUid;
   static final _io = DedaStage03LabStorage._();
@@ -1462,10 +1502,83 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     }
     await _io.verifyOwner(uid, uid, check);
     check();
-    final db = FirebaseFirestore.instanceFor(app: Firebase.app());
-    final base = db.doc('deda_lab_uid_authority/$uid');
+    return _readHomeProjection(Firebase.app(), uid, check);
+  }
+
+  /// Isolated opt-in. Read the same existing Home projection for a verified
+  /// ordinary Google identity; do not provision it or grant write authority.
+  static Future<DedaStage03ProtectedSnapshot> readGoogleHome(
+    DedaAuthSnapshot session,
+  ) => _withGoogleHomeUid(session, (app, selected, check) =>
+    _readHomeProjection(app, selected, check, google: true));
+
+  /// Read settings from the original UID document; no cache fallback or write.
+  static Future<DedaPrivateDataRevision> readGoogleHomeSettings(
+    DedaAuthSnapshot session,
+  ) => _withGoogleHomeUid(session, (app, selected, check) async {
+    final db = FirebaseFirestore.instanceFor(app: app);
+    final row = await db.doc('deda_lab_uid_private/$selected')
+        .get(const GetOptions(source: Source.server))
+        .timeout(const Duration(seconds: 15));
+    check();
+    final result = _decodeRevisionForUid(row, selected);
+    DedaStage04SettingsData.read(result);
+    return result;
+  });
+
+  static Future<T> _withGoogleHomeUid<T>(
+    DedaAuthSnapshot session,
+    Future<T> Function(FirebaseApp, String, void Function()) read,
+  ) async {
+    const enabled = bool.fromEnvironment(
+      'DEDA_LAB_GOOGLE_HOME_PROJECTION', defaultValue: false,
+    );
+    final demo = ordinaryDebugControls;
+    if (!enabled && !demo) throw StateError('ordinary-google-home-not-enabled');
+    final app = Firebase.app();
+    if (!demo) DedaStage02LabSingleUid.requireLab(app);
+    final auth = FirebaseAuth.instanceFor(app: app);
+    final user = auth.currentUser;
+    final selected = session.uid;
+    if (selected == null || selected == uid || user == null ||
+        user.uid != selected || user.isAnonymous) {
+      throw const DedaPrivateDataStale();
+    }
+    void check() {
+      DedaAuthRuntime.checkSnapshot(session);
+      if (auth.currentUser?.uid != selected) throw const DedaPrivateDataStale();
+    }
+    check();
+    final token = await user.getIdTokenResult(true)
+        .timeout(const Duration(seconds: 15));
+    check();
+    if (token.signInProvider != 'google.com') {
+      throw StateError('verified-google-provider-required');
+    }
+    final result = await read(app, selected, check);
+    check();
+    return result;
+  }
+
+  static Future<DedaStage03ProtectedSnapshot> _readHomeProjection(
+    FirebaseApp app, String selected, void Function() check, {bool google = false}
+  ) async {
+    final db = FirebaseFirestore.instanceFor(app: app);
+    final base = db.doc('deda_lab_uid_authority/$selected');
     final result = await db.runTransaction<DedaStage03ProtectedSnapshot>((tx) async {
       check();
+      String? originalId;
+      if (google) {
+        final original = await tx.get(db.doc('deda_google_original_ids/$selected'));
+        check();
+        final value = original.data()?['publicId'];
+        if (!original.exists || original.metadata.isFromCache ||
+            original.metadata.hasPendingWrites || value is! String ||
+            !RegExp(r'^@DEDA-[A-HJ-NP-Z2-9]{6}$').hasMatch(value)) {
+          throw StateError('verified-original-id-required');
+        }
+        originalId = value;
+      }
       final p = await tx.get(base);
       check();
       final i = await tx.get(base.collection('inventory').doc('current'));
@@ -1477,7 +1590,12 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
           throw StateError('protected-server-source-required');
         }
       }
-      return DedaStage03ProtectedSnapshot.decode(expectedUid: uid,
+      if (google) {
+        return DedaStage03ProtectedSnapshot._decodeForUid(
+          selected, originalId, p.data(), i.data(), a.data(),
+        );
+      }
+      return DedaStage03ProtectedSnapshot.decode(expectedUid: selected,
           progress: p.data(), inventory: i.data(), account: a.data());
     }, timeout: const Duration(seconds: 15));
     check();
@@ -1677,6 +1795,20 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   /// Stage 04/01 read binding, using the one existing session and storage
   /// transaction. No new collection, notifier, write or implicit login.
   static Future<DedaStage04ProfileRead> readProfile() async {
+    if(_ordinarySections){
+      final session=DedaAuthRuntime.capture();
+      if(session==null || session.uid==null) throw const DedaPrivateDataStale();
+      bool current(){
+        try {
+          DedaSectionOperationContext.checkCurrent();
+          DedaAuthRuntime.checkSnapshot(session);
+          return _ordinarySections && FirebaseAuth.instance.currentUser?.uid==session.uid;
+        } catch (_) { return false; }
+      }
+      final source=await readGoogleHome(session);
+      if(!current()) throw const DedaPrivateDataStale();
+      return DedaStage04ProfileRead._(DedaStage04ProfileView.fromProtected(source),current);
+    }
     final current = _intent();
     final protected = await readProtected();
     if (!current()) throw const DedaPrivateDataStale();
@@ -1690,7 +1822,27 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   /// collection, public-ID login, listener that leaks an old UID, or write.
   static Future<DedaStage04FriendsRead> readFriends() async {
     final profile = await readProfile();
-    final friends = DedaStage04FriendsView.fromProfile(profile.requireCurrent());
+    final opening=profile.requireCurrent();
+    if(ordinarySparkFriendControls){
+      final db=FirebaseFirestore.instanceFor(app:Firebase.app());
+      final graph=await db.collection('deda_friendships')
+        .where('members',arrayContains:opening.uid).get(const GetOptions(source:Source.server));
+      profile.requireCurrent();
+      if(graph.metadata.isFromCache || graph.metadata.hasPendingWrites || graph.docs.length>200){
+        throw const DedaPrivateDataConflict();
+      }
+      final data=<Map<String,dynamic>>[];
+      for(final row in graph.docs){
+        final value=row.data();
+        final stamp=value['requestRevision'];
+        if(value['pairKey']!=row.id || stamp is! int || stamp<1)throw const DedaPrivateDataConflict();
+        if(value['status']!='removed')data.add(value);
+      }
+      final friends=DedaStage04FriendsView.fromProfile(opening, canonicalGraph:data);
+      profile.requireCurrent();
+      return DedaStage04FriendsRead._(profile,friends);
+    }
+    final friends = DedaStage04FriendsView.fromProfile(opening);
     profile.requireCurrent();
     return DedaStage04FriendsRead._(profile, friends);
   }
@@ -1700,8 +1852,179 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   static const friendActionsCandidateEnabled =
       bool.fromEnvironment('DEDA_STAGE04_FRIEND_ACTIONS_CANDIDATE');
 
+  static const _ordinaryButtonsQa = kDebugMode &&
+      bool.fromEnvironment('DEDA_LOCAL_GOOGLE_SECTION_BUTTONS_QA');
+
+  static bool get ordinaryDebugControls => _ordinaryButtonsQa && enabled &&
+      DedaAuthRuntime.enabled && Firebase.apps.isNotEmpty &&
+      Firebase.app().options.projectId=='demo-deda-same-home';
+
+  // Explicitly opt-in and not enabled by the signed workflow. The default
+  // build never contacts a new endpoint or relaxes the legacy fixture.
+  static const _ordinarySignedButtonsQa =
+      bool.fromEnvironment('DEDA_SIGNED_GOOGLE_SECTION_BUTTONS_QA');
+  static const _ordinarySignedProject='deda-qa-uid-lab-20261108';
+  static const _ordinarySignedCallable='dedaOrdinarySectionCommandV1';
+
+  static bool get ordinarySignedControls => kReleaseMode && _ordinarySignedButtonsQa &&
+      enabled && DedaAuthRuntime.enabled && Firebase.apps.isNotEmpty &&
+      Firebase.app().options.projectId==_ordinarySignedProject;
+
+  static const _ordinarySparkGiftQa=
+      bool.fromEnvironment('DEDA_SIGNED_GOOGLE_SPARK_GIFT_QA');
+  static bool get ordinarySparkGiftControls => kReleaseMode && _ordinarySparkGiftQa &&
+      enabled && DedaAuthRuntime.enabled && Firebase.apps.isNotEmpty &&
+      Firebase.app().options.projectId==_ordinarySignedProject;
+  static const _ordinarySparkFriendQa=
+      bool.fromEnvironment('DEDA_SIGNED_GOOGLE_SPARK_FRIEND_QA');
+  static bool get ordinarySparkFriendControls => kReleaseMode && _ordinarySparkFriendQa &&
+      enabled && DedaAuthRuntime.enabled && Firebase.apps.isNotEmpty &&
+      Firebase.app().options.projectId==_ordinarySignedProject;
+  static const ordinarySparkStoreRequested = kReleaseMode &&
+      bool.fromEnvironment('DEDA_SIGNED_GOOGLE_SPARK_STORE_QA');
+  static bool get ordinarySparkStoreControls => ordinarySparkStoreRequested &&
+      enabled && DedaAuthRuntime.enabled && Firebase.apps.isNotEmpty &&
+      Firebase.app().options.projectId==_ordinarySignedProject;
+  static bool get _ordinarySections => ordinaryDebugControls || ordinarySignedControls ||
+      ordinarySparkGiftControls || ordinarySparkFriendControls || ordinarySparkStoreControls;
+
+  static Future<void>? _ordinarySignedAppCheck;
+  static Future<void> _prepareOrdinarySignedAppCheck() async {
+    await FirebaseAppCheck.instance.activate(androidProvider:AndroidProvider.playIntegrity);
+    final token=await FirebaseAppCheck.instance.getToken();
+    if(token==null || token.isEmpty)throw StateError('ordinary-signed-app-check-held');
+  }
+
+  /// The signed opt-in can never send a real token to the emulator or to
+  /// a configurable URL. The SDK binds Auth and App Check to this same app.
+  static Future<Map<String,dynamic>> _sendOrdinarySignedCommand(
+      FirebaseApp app, Map<String,Object?> command, void Function() check) async {
+    DedaStage02LabSingleUid.requireLab(app);
+    if(!ordinarySignedControls)throw StateError('ordinary-signed-section-held');
+    final pending=_ordinarySignedAppCheck ??= _prepareOrdinarySignedAppCheck();
+    try { await pending; }
+    catch (_) {
+      if(identical(_ordinarySignedAppCheck,pending))_ordinarySignedAppCheck=null;
+      rethrow;
+    }
+    check();
+    final callable=FirebaseFunctions.instanceFor(app:app,region:'us-central1')
+        .httpsCallable(_ordinarySignedCallable,
+          options:HttpsCallableOptions(timeout:const Duration(seconds:18)));
+    check();
+    final ready=await callable.call(<String,Object?>{'type':'capabilities'});
+    check();
+    final capabilities=ready.data;
+    if(!isDedaOrdinarySignedSectionReady(capabilities)){
+      throw StateError('ordinary-signed-section-authority-not-ready');
+    }
+    final response=await callable.call(command);
+    check();
+    if(response.data is! Map)throw const DedaPrivateDataConflict();
+    return Map<String,dynamic>.from(response.data as Map);
+  }
+
+  /// Debug-only transport to the local QA worker, never to a signed app.
+  /// The Firebase token carries the actor; this client never supplies UID,
+  /// price, award amount, or authority to the server.
+  static Future<Map<String,dynamic>?> _ordinaryButtonCommand(
+    Map<String,Object?> command, {String? originalId}
+  ) async {
+    if(!ordinaryDebugControls && !ordinarySignedControls) return null;
+    final app=Firebase.app();
+    final signed=ordinarySignedControls;
+    if(signed) {
+      DedaStage02LabSingleUid.requireLab(app);
+    } else if(app.options.projectId!='demo-deda-same-home') {
+      throw StateError('ordinary-google-command-project-held');
+    }
+    final auth=FirebaseAuth.instanceFor(app:app);
+    final user=auth.currentUser, session=DedaAuthRuntime.capture();
+    if(!DedaAuthRuntime.enabled || user==null || user.isAnonymous ||
+        session?.uid!=user.uid) {
+      throw const DedaPrivateDataStale();
+    }
+    void check(){
+      DedaSectionOperationContext.checkCurrent();
+      DedaAuthRuntime.checkSnapshot(session!);
+      if(auth.currentUser?.uid!=user.uid) throw const DedaPrivateDataStale();
+    }
+    check();
+    if(originalId!=null){
+      final row=await FirebaseFirestore.instanceFor(app:app)
+        .doc('deda_google_original_ids/${user.uid}')
+        .get(const GetOptions(source:Source.server));
+      check();
+      if(row.metadata.isFromCache || row.metadata.hasPendingWrites ||
+          row.data()?['publicId']!=originalId) throw const DedaPrivateDataStale();
+    }
+    if(signed)return _sendOrdinarySignedCommand(app,command,check);
+    final token=await user.getIdToken();
+    check();
+    if(token==null || token.isEmpty) throw const DedaPrivateDataStale();
+    final result=await sendDedaOrdinaryDebugCommand(token,command);
+    check();
+    return result;
+  }
+
+  static Future<String> _performOrdinarySparkFriend(String action,String peerUid,
+      String peerPublicId,{String? renderedEvent,String? expectedPeerName}) async {
+    final opening=await readProfile();
+    final own=opening.requireCurrent();
+    final pair=(<String>[own.uid,peerUid]..sort()).join('__');
+    if(peerUid==own.uid || !RegExp(r'^[A-Za-z0-9_-]{6,128}$').hasMatch(peerUid) ||
+        peerUid.contains('__') || !RegExp(r'^@DEDA-[A-HJ-NP-Z2-9]{6}$').hasMatch(peerPublicId)){
+      throw const DedaPrivateDataConflict();
+    }
+    final db=FirebaseFirestore.instanceFor(app:Firebase.app());
+    final ref=db.doc('deda_friendships/$pair');
+    await db.runTransaction<void>((tx) async {
+      final snapshot=await tx.get(ref);
+      opening.requireCurrent();
+      if(snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites){
+        throw const DedaPrivateDataConflict();
+      }
+      final row=snapshot.data();
+      if(action=='send') {
+        if(row!=null && !const {'removed','rejected'}.contains(row['status'])){
+          throw const DedaPrivateDataConflict();
+        }
+        final revision=row?['requestRevision']??0;
+        if(revision is! int || expectedPeerName==null)throw const DedaPrivateDataConflict();
+        tx.set(ref,{'pairKey':pair,'members':[own.uid,peerUid],'requesterUid':own.uid,
+          'recipientUid':peerUid,'requesterPublicId':own.originalId,'recipientPublicId':peerPublicId,
+          'requesterName':own.displayName,'recipientName':expectedPeerName,'status':'pending',
+          'requestRevision':revision+1});
+      } else {
+        if(row==null || renderedEvent!='$pair:${row['requestRevision']}' ||
+            !const {'accept','reject','remove'}.contains(action)) throw const DedaPrivateDataConflict();
+        tx.update(ref,{'status':action=='remove'?'removed':action=='accept'?'accepted':'rejected'});
+      }
+    },timeout:const Duration(seconds:15));
+    opening.requireCurrent();
+    return pair;
+  }
+
   static Future<String> performFriendCandidate(String action,String peerUid,
       String peerPublicId,{String? renderedEvent,String? expectedPeerName}) async {
+    if(ordinarySparkFriendControls){
+      return _performOrdinarySparkFriend(action,peerUid,peerPublicId,
+        renderedEvent:renderedEvent,expectedPeerName:expectedPeerName);
+    }
+    final event=renderedEvent?.split(':');
+    final requestRevision=event?.length==2?int.tryParse(event!.last):null;
+    final ordinary=await _ordinaryButtonCommand({
+      'type':'friend','action':action,'peerUid':peerUid,'peerPublicId':peerPublicId,
+      'requestRevision':requestRevision,
+    });
+    if(ordinary!=null){
+      final pair=(<String>[DedaAuthRuntime.capture()!.uid!,peerUid]..sort()).join('__');
+      final row=ordinary['relation'];
+      if(action=='remove'?row!=null:row is! Map || row['pairKey']!=pair) {
+        throw const DedaPrivateDataConflict();
+      }
+      return pair;
+    }
     if(!friendActionsCandidateEnabled || peerUid!='synthetic-peer-001' ||
         peerPublicId!='@DEDA-QA5678')throw StateError('friends-lab-authority-held');
     final opening=await readFriends(), current=_intent();
@@ -1994,10 +2317,92 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     return result;
   }
 
+  /// Spark path: the same existing five documents are committed together.
+  /// Firestore rules independently verify the pending entitlement and exact
+  /// revision/amount. The flag stays off until those exact rules are approved.
+  static Future<Map<String,dynamic>> _claimOrdinarySparkGift(
+    String originalId,String giftId,
+  ) async {
+    final opening=await openGiftsInbox(originalId);
+    final verified=opening.requireCurrent();
+    final db=FirebaseFirestore.instanceFor(app:Firebase.app());
+    final root=db.doc('deda_lab_uid_authority/${verified.uid}');
+    final inv=root.collection('inventory').doc('current');
+    final source=root.collection('inventorySources').doc('current');
+    final balance=db.collection('deda_diamond_gift_balances').doc(originalId);
+    final receipt=db.collection('deda_diamond_gifts').doc(giftId);
+    final week=RegExp(r'^deda-weekly-(20[0-9]{2}-[0-9]{2}-[0-9]{2})-DEDA-[A-Z0-9]{6}$')
+      .firstMatch(giftId)?.group(1);
+    if(week==null && !RegExp(r'^[A-Za-z0-9]{20}$').hasMatch(giftId)){
+      throw StateError('ordinary-gift-id-held');
+    }
+    final result=await db.runTransaction<Map<String,dynamic>>((tx) async {
+      final g=await tx.get(receipt), w=await tx.get(balance), i=await tx.get(inv);
+      opening.requireCurrent();
+      if([g,w,i].any((row)=>row.metadata.isFromCache || row.metadata.hasPendingWrites) ||
+         i.data()?['revision']!=verified.inventoryRevision){
+        throw const DedaPrivateDataConflict();
+      }
+      final originalGift=g.data()??{};
+      final gift=week==null?verifyAdminDiamondGift(verified,giftId,originalGift):
+        DedaStage04LeagueRead.verifyWeeklyGift(verified,giftId,originalGift);
+      final old=w.data();
+      final before=old==null?0:old['balance'];
+      if(before is! int || before<0 || (old!=null &&
+          (old['ownerUid']!=verified.uid || old['publicId']!=originalId))){
+        throw const DedaPrivateDataConflict();
+      }
+      if(gift['status']=='received'){
+        if(old==null)throw const DedaPrivateDataConflict();
+        return {'giftId':giftId,'amount':gift['amount'],'balance':before,'status':'received'};
+      }
+      final oldInventory=i.data()!;
+      final created=gift['createdAt'] as Timestamp;
+      final claimed=Timestamp.fromMillisecondsSinceEpoch(max(
+        created.millisecondsSinceEpoch,DateTime.now().millisecondsSinceEpoch-1000));
+      final giftKey=week==null?giftId:'deda-weekly-$week-${verified.uid}';
+      final rows=List<Map<String,dynamic>>.from(
+        (oldInventory['diamondGifts'] as List).map((x)=>Map<String,dynamic>.from(x as Map)));
+      final oldRow=rows.singleWhere((row)=>row['giftId']==giftKey);
+      rows.remove(oldRow);
+      rows.add({...oldRow,'status':'received','receivedMs':claimed.millisecondsSinceEpoch});
+      final revision=verified.inventoryRevision+1;
+      final next={...oldInventory,'revision':revision,'diamondGifts':rows};
+      final amount=gift['amount'] as int;
+      opening.requireCurrent();
+      tx.update(receipt,{'status':'received','claimedAt':claimed});
+      final update={'balance':before+amount,'lastClaimGiftId':giftId,
+        'updatedAt':FieldValue.serverTimestamp()};
+      if(old==null){
+        tx.set(balance,{...update,'publicId':originalId,'ownerUid':verified.uid,
+          'createdAt':FieldValue.serverTimestamp()});
+      }else{
+        tx.update(balance,update);
+      }
+      tx.set(inv,next);tx.set(source,next);
+      tx.set(root.collection('inventoryHistory').doc('$revision'),next);
+      return {'giftId':giftId,'amount':amount,'balance':before+amount,'status':'received'};
+    },timeout:const Duration(seconds:15));
+    opening.requireCurrent();
+    return result;
+  }
+
   /// The original Hadaya button uses this exact admin receipt path.
   /// Weekly gifts keep their existing verified claim path.
   static Future<Map<String,dynamic>?> claimAdminGift(
       String originalId,String giftId) async {
+    if(ordinarySparkGiftControls)return _claimOrdinarySparkGift(originalId,giftId);
+    final week=RegExp(r'^deda-weekly-(20[0-9]{2}-[0-9]{2}-[0-9]{2})-DEDA-[A-Z0-9]{6}$')
+      .firstMatch(giftId)?.group(1);
+    final ordinary=await _ordinaryButtonCommand({'type':'claim-gift',
+      'giftId':giftId,'weekId':week},originalId:originalId);
+    if(ordinary!=null){
+      if(ordinary['giftId']!=giftId || ordinary['balance'] is! int ||
+          ordinary['amount'] is! int || ordinary['status']!='received') {
+        throw const DedaPrivateDataConflict();
+      }
+      return ordinary;
+    }
     final weekly=RegExp(r'^deda-weekly-20[0-9]{2}-[0-9]{2}-[0-9]{2}-DEDA-QA1234$').hasMatch(giftId);
     if (weekly ? !giftsInboxLabMode : (!adminGiftWalletLabMode || !giftsLabMode ||
         !RegExp(r'^[A-Za-z0-9]{20}$').hasMatch(giftId))) return null;
@@ -2096,6 +2501,10 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   /// alias. Both administrative and weekly rows require the original
   /// receipt and UID inventory proof.
   static Stream<List<Map<String,dynamic>>> watchLeagueGiftCandidate(String originalId) async* {
+    if(_ordinarySections){
+      yield* _watchOrdinaryGiftReceipts(originalId);
+      return;
+    }
     final opening = await openGiftsInbox(originalId), p = opening.requireCurrent();
     final db=FirebaseFirestore.instanceFor(app:Firebase.app());
     final ownerGifts = db.collection('deda_diamond_gifts')
@@ -2118,6 +2527,34 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       } catch (error, trace) {
         yield* Stream<List<Map<String, dynamic>>>.error(error, trace);
       }
+    }
+  }
+
+  static Stream<List<Map<String,dynamic>>> _watchOrdinaryGiftReceipts(String originalId) async* {
+    final opening=await openGiftsInbox(originalId);
+    final db=FirebaseFirestore.instanceFor(app:Firebase.app());
+    await for(final _ in watchGiftsInventory(opening).distinct()){
+      final fresh=(await openGiftsInbox(originalId)).requireCurrent();
+      opening.requireCurrent();
+      final gifts=<Map<String,dynamic>>[];
+      for(final raw in fresh.diamondGiftRecords){
+        if(raw is! Map) throw const FormatException('ordinary-gift-record');
+        final weekly=raw['sourceType']=='weekly_league';
+        final id=weekly?'deda-weekly-${raw['weekId']}-${originalId.substring(1)}':raw['giftId'];
+        if(id is! String || !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id)){
+          throw const FormatException('ordinary-gift-id');
+        }
+        final doc=await db.doc('deda_diamond_gifts/$id').get(const GetOptions(source:Source.server));
+        opening.requireCurrent();
+        final data=doc.data();
+        if(data==null || doc.metadata.isFromCache || doc.metadata.hasPendingWrites){
+          throw const DedaPrivateDataConflict();
+        }
+        gifts.add(weekly?DedaStage04LeagueRead.verifyWeeklyGift(fresh,id,data):
+          verifyAdminDiamondGift(fresh,id,data));
+      }
+      opening.requireCurrent();
+      yield List.unmodifiable(gifts.reversed);
     }
   }
 
@@ -2586,11 +3023,21 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   /// Restore existing private data, retaining every field and its revision.
   /// Absence of a selection is not a saved default.
   static Future<DedaStage04AppearanceRead> readAppearance(DedaStage04ProfileRead profile) async {
-    profile.requireCurrent();
-    final current = _intent();
-    final restored = await restore();
+    final initial=profile.requireCurrent();
+    final spark=ordinarySparkStoreControls;
+    final session=spark ? DedaAuthRuntime.capture() : null;
+    bool sparkCurrent() {
+      try { DedaAuthRuntime.checkSnapshot(session); profile.requireCurrent();
+        return session?.uid==initial.uid; } catch (_) { return false; }
+    }
+    final current=spark?sparkCurrent:_intent();
+    if(!current())throw const DedaPrivateDataStale();
+    final restored=spark?await (await openGoogleJournal(session!)).restore():await restore();
     if (!current()) throw const DedaPrivateDataStale();
     final view = profile.requireCurrent();
+    if(spark && restored.status==DedaPrivateDataStatus.absent){
+      return DedaStage04AppearanceRead._(profile,restored.revision,null);
+    }
     if (restored.status != DedaPrivateDataStatus.saved || restored.revision.payload == null) {
       throw StateError('profile-appearance-private-source-held');
     }
@@ -2606,8 +3053,14 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   /// opening revision, the original UID journal and its existing receipts.
   static Future<DedaPrivateDataResult> saveAppearance(
       DedaStage04AppearanceRead opening, DedaStage04Appearance selection) async {
-    opening.requireCurrent();
-    final current = _intent();
+    final initial=opening.requireCurrent();
+    final spark=ordinarySparkStoreControls;
+    final session=spark?DedaAuthRuntime.capture():null;
+    bool sparkCurrent(){
+      try { DedaAuthRuntime.checkSnapshot(session); opening.requireCurrent();
+        return session?.uid==initial.uid; } catch (_) { return false; }
+    }
+    final current=spark?sparkCurrent:_intent();
     final fresh = await readProfile();
     final view = fresh.requireCurrent();
     if (!current() || opening.requireCurrent().uid != view.uid) {
@@ -2624,9 +3077,16 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       throw const FormatException('profile-legacy-choice-not-selected');
     }
     final payload = DedaPrivateDataPayload({
-      ...opening._revision.payload!.fields,
+      ...?opening._revision.payload?.fields,
       DedaStage04Appearance.key: selection.encode(),
     },uidScoped:true);
+    if(spark){
+      final journal=await openGoogleJournal(session!);
+      return journal.backup(payload,opening._revision,routeCurrent:(){
+        if(!current())return false;
+        try {fresh.requireCurrent(); return true;} catch (_) {return false;}
+      });
+    }
     return _sync.backup(account:uid, original:uid, payload:payload,
         expectedBase:opening._revision, isCurrent:() {
       if (!current()) return false;
@@ -2693,7 +3153,92 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     return result;
   }
 
+  // Read the original sources with the captured Google session. The
+  // derived wallet is only refreshed from those sources under Spark rules.
+  static Future<int> _refreshOrdinarySparkStoreWallet(String originalId) async {
+    final opening=await readStoreProfile(originalId), owner=opening.requireCurrent();
+    final app=Firebase.app();
+    DedaStage02LabSingleUid.requireLab(app);
+    final db=FirebaseFirestore.instanceFor(app:app);
+    final base=db.doc('deda_lab_uid_authority/${owner.uid}');
+    final wallet=base.collection('wallet').doc('current');
+    return db.runTransaction<int>((tx) async {
+      final progress=await tx.get(base);
+      final inventory=await tx.get(base.collection('inventory').doc('current'));
+      final account=await tx.get(base.collection('account').doc('current'));
+      final gift=await tx.get(db.doc('deda_diamond_gift_balances/$originalId'));
+      final prior=await tx.get(wallet);
+      opening.requireCurrent();
+      if([progress,inventory,account,gift,prior].any((doc)=>
+          doc.metadata.isFromCache || doc.metadata.hasPendingWrites) ||
+          gift.data()?['ownerUid']!=owner.uid) throw const DedaPrivateDataConflict();
+      final fresh=DedaStage04ProfileView.fromProtected(DedaStage03ProtectedSnapshot._decodeForUid(
+        owner.uid,originalId,progress.data(),inventory.data(),account.data()));
+      final value=DedaStage04PersonalWallet.fromSources(owner,fresh,gift.data(),null);
+      final next=<String,dynamic>{'format':1,'uid':owner.uid,'complete':true,
+        'sourceKind':'synthetic-lab-wallet-v1','originalId':originalId,
+        'progressVersion':fresh.progressRevision,'inventoryRevision':fresh.inventoryRevision,
+        'accountRevision':fresh.accountRevision,'giftResidual':value.giftResidual,
+        'managerPersonal':0,'hasManagerPersonal':false};
+      final old=prior.data();
+      if(old!=null && (old['uid']!=owner.uid||old['originalId']!=originalId||
+          old['sourceKind']!=next['sourceKind']))throw const DedaPrivateDataConflict();
+      if(old==null || old.length!=next.length || !next.entries.every((e)=>old[e.key]==e.value)){
+        opening.requireCurrent();
+        tx.set(wallet,next);
+      }
+      return value.visibleDiamonds;
+    },timeout:const Duration(seconds:15));
+  }
+
+  static Future<void> _purchaseOrdinarySparkFrame(String originalId,String frameId) async {
+    if(!DedaStage04StoreDirectRows.eventKeys.containsKey(frameId)){
+      throw ArgumentError('unknown-paid-frame');
+    }
+    final opening=await readStoreProfile(originalId), owner=opening.requireCurrent();
+    if(owner.verifiedPaidFrameIds.contains(frameId))return; // Repeated tap is not a debit.
+    await _refreshOrdinarySparkStoreWallet(originalId);
+    opening.requireCurrent();
+    final db=FirebaseFirestore.instanceFor(app:Firebase.app());
+    final base=db.doc('deda_lab_uid_authority/${owner.uid}');
+    await db.runTransaction<void>((tx) async {
+      final p=await tx.get(base);
+      final i=await tx.get(base.collection('inventory').doc('current'));
+      final a=await tx.get(base.collection('account').doc('current'));
+      final w=await tx.get(base.collection('wallet').doc('current'));
+      final gift=await tx.get(db.doc('deda_diamond_gift_balances/$originalId'));
+      final native=await tx.get(db.doc('deda_native_account_cosmetics/$originalId'));
+      opening.requireCurrent();
+      if([p,i,a,w,gift,native].any((doc)=>!doc.exists || doc.metadata.isFromCache ||
+          doc.metadata.hasPendingWrites))throw const DedaPrivateDataConflict();
+      final fresh=DedaStage04ProfileView.fromProtected(DedaStage03ProtectedSnapshot._decodeForUid(
+        owner.uid,originalId,p.data(),i.data(),a.data()));
+      if(fresh.verifiedPaidFrameIds.contains(frameId))return;
+      final writes=DedaStage04StoreDirectRows.prepare(profile:fresh,frameId:frameId,
+        walletRow:w.data()!,gift:gift.data()!,personal:null,native:native.data()!,
+        createdMs:DateTime.now().millisecondsSinceEpoch,ordinarySpark:true);
+      opening.requireCurrent();
+      for(final entry in writes.entries){tx.set(db.doc(entry.key),entry.value);}
+    },timeout:const Duration(seconds:15));
+    opening.requireCurrent();
+    final confirmed=(await readStoreProfile(originalId)).requireCurrent();
+    opening.requireCurrent();
+    if(!confirmed.verifiedPaidFrameIds.contains(frameId)){
+      throw StateError('store-purchase-not-confirmed');
+    }
+  }
+
   static Future<int> readStorePurchaseBalance(String originalId) async {
+    if(ordinarySparkStoreRequested){
+      if(!ordinarySparkStoreControls)throw StateError('store-spark-scope-held');
+      return _refreshOrdinarySparkStoreWallet(originalId);
+    }
+    if(ordinaryDebugControls || ordinarySignedControls){
+      final ordinary=await _ordinaryButtonCommand({'type':'wallet-balance'},originalId:originalId);
+      final balance=ordinary?['balance'];
+      if(balance is! int || balance<0) throw const DedaPrivateDataConflict();
+      return balance;
+    }
     if (!storeCheckoutCandidateEnabled) {
       throw StateError('store-central-spend-authority-held');
     }
@@ -2715,6 +3260,18 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   }
 
   static Future<void> performStoreCheckoutCandidate(String originalId,String frameId) async {
+    if(ordinarySparkStoreRequested){
+      if(!ordinarySparkStoreControls)throw StateError('store-spark-scope-held');
+      return _purchaseOrdinarySparkFrame(originalId,frameId);
+    }
+    final ordinary=await _ordinaryButtonCommand({'type':'buy-frame','frameId':frameId},
+      originalId:originalId);
+    if(ordinary!=null){
+      if(ordinary['frameId']!=frameId || ordinary['replayed'] is! bool){
+        throw const DedaPrivateDataConflict();
+      }
+      return;
+    }
     if (!storeCheckoutCandidateEnabled) {
       throw StateError('store-central-spend-authority-held');
     }
@@ -2905,6 +3462,18 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   }
 
   void _check(String account, [String? original]) {
+    final ordinary = _ordinaryJournal;
+    if (ordinary != null) {
+      DedaSectionOperationContext.checkCurrent();
+      DedaAuthRuntime.checkSnapshot(ordinary);
+      final current = FirebaseAuth.instance.currentUser;
+      if (current == null || current.isAnonymous ||
+          current.uid != ordinary.uid || account != ordinary.uid ||
+          (original != null && original != ordinary.uid)) {
+        throw const DedaPrivateDataStale();
+      }
+      return;
+    }
     if (!_matches() || account != uid || (original != null && original != uid)) {
       throw const DedaPrivateDataStale();
     }
@@ -2950,12 +3519,24 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   @override
   Future<void> verifyOwner(String account, String original, void Function() check) async {
     check(); _check(account, original);
+    final ordinary = _ordinaryJournal;
+    if (ordinary != null) {
+      final home = await readGoogleHome(ordinary);
+      check(); _check(account, original);
+      if (home.uid != account) throw const DedaPrivateDataStale();
+      return;
+    }
     final snapshot = await DedaStage02LabSingleUid.verifyServer(expectedUid: uid);
     check(); _check(account, original);
     DedaAuthRuntime.checkSnapshot(snapshot);
   }
 
-  DedaPrivateDataRevision _decode(DocumentSnapshot<Map<String, dynamic>> snap) {
+  DedaPrivateDataRevision _decode(DocumentSnapshot<Map<String, dynamic>> snap) =>
+      _decodeRevisionForUid(snap, _ordinaryJournal?.uid ?? uid);
+
+  static DedaPrivateDataRevision _decodeRevisionForUid(
+    DocumentSnapshot<Map<String, dynamic>> snap, String expectedUid,
+  ) {
     if (snap.metadata.isFromCache || snap.metadata.hasPendingWrites) {
       throw StateError('server-revision-required');
     }
@@ -2963,7 +3544,7 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
     final d = snap.data();
     const fields = {'format','uid','version','mutationId','payload','updatedAt'};
     if (d == null || d.length != fields.length || !fields.every(d.containsKey) ||
-        d['format'] != 1 || d['uid'] != uid || d['version'] is! int ||
+        d['format'] != 1 || d['uid'] != expectedUid || d['version'] is! int ||
         d['mutationId'] is! String || d['payload'] is! String || d['updatedAt'] is! Timestamp) {
       throw const FormatException('invalid-lab-revision');
     }
@@ -2999,7 +3580,7 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
       final prior = await tx.get(receipt);
       check(); _check(account, original);
       if (prior.exists) throw const DedaPrivateDataConflict();
-      final data = <String,dynamic>{'format': 1, 'uid': uid, 'version': baseVersion+1,
+      final data = <String,dynamic>{'format': 1, 'uid': account, 'version': baseVersion+1,
         'mutationId': mutationId, 'payload': payload.encode(), 'updatedAt': FieldValue.serverTimestamp()};
       tx.set(ref,data); tx.set(receipt,data);
     });
@@ -3009,3 +3590,77 @@ class DedaStage03LabStorage implements DedaPrivateDataIo {
   }
 }
 
+
+
+/// Existing private journal with a scoped lease. This does not admit a user
+/// to purchases, task rewards, game scores, ownership or administration.
+class DedaStage03GoogleJournal {
+  DedaStage03GoogleJournal._(this._session, this._io);
+  final DedaAuthSnapshot _session;
+  final DedaStage03LabStorage _io;
+  late final _sync = DedaPrivateDataSync.uidScoped(_io);
+  String get _uid => _session.uid!;
+
+  bool get isCurrent {
+    try {
+      _io._check(_uid, _uid);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<DedaPrivateDataResult> restore() => _sync.restore(
+    account: _uid, original: _uid, isCurrent: () => isCurrent,
+  );
+
+  Future<DedaPrivateDataResult> backup(
+    DedaPrivateDataPayload payload, DedaPrivateDataRevision opening, {
+    bool Function()? routeCurrent,
+  }) => _sync.backup(
+    account: _uid, original: _uid, payload: payload,
+    expectedBase: opening, isCurrent: () => isCurrent && (routeCurrent?.call() ?? true),
+  );
+}
+
+
+/// A health response only admits the candidate protocol, never a UID or
+/// permission. The configured lab callable must still enforce each command.
+bool isDedaOrdinarySignedSectionReady(Object? raw) {
+  if(raw is! Map || raw.length!=4 || raw['format']!=1 ||
+      raw['projectId']!='deda-qa-uid-lab-20261108' ||
+      raw['mode']!='ordinary-google-protected' || raw['commands'] is! List){
+    return false;
+  }
+  final commands=raw['commands'] as List;
+  const exact={'friend','wallet-balance','buy-frame','claim-gift'};
+  return commands.length==exact.length && exact.every(commands.contains);
+}
+
+/// Fixed loopback only. The server must be started explicitly alongside
+/// the isolated Auth/Firestore emulators. No retry or cross-origin redirect.
+Future<Map<String,dynamic>> sendDedaOrdinaryDebugCommand(
+  String token, Map<String,Object?> command,
+) async {
+  if(!kDebugMode) throw StateError('ordinary-google-qa-debug-only');
+  final client=HttpClient();
+  client.findProxy=(_)=>'DIRECT';
+  client.connectionTimeout=const Duration(seconds:4);
+  try {
+    final request=await client.postUrl(Uri.parse('http://127.0.0.1:8764/section-command'));
+    request.followRedirects=false;
+    request.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
+    request.headers.contentType=ContentType.json;
+    request.write(jsonEncode(command));
+    final response=await request.close().timeout(const Duration(seconds:18));
+    final bytes=<int>[];
+    await for(final chunk in response.timeout(const Duration(seconds:4))){
+      bytes.addAll(chunk);
+      if(bytes.length>12000)throw const DedaPrivateDataConflict();
+    }
+    if(response.statusCode!=200)throw StateError('ordinary-google-command-held');
+    final decoded=jsonDecode(utf8.decode(bytes));
+    if(decoded is! Map<String,dynamic>)throw const DedaPrivateDataConflict();
+    return decoded;
+  } finally { client.close(force:true); }
+}

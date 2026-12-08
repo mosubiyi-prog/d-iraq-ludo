@@ -2,10 +2,13 @@
 // Protected projections and isolated trusted demo candidates; no production or client authority.
 // Source fixtures are synthetic and written only by a trusted emulator context.
 const {isDeepStrictEqual:equal}=require('node:util');
-const core=require('./reconcile-core.cjs');
+const {existsSync}=require('node:fs');
+const local=existsSync(__dirname+'/reconcile-core.cjs');
+const archive=local?'./':'../../tools/app_stability/progress_archive/';
+const core=require(archive+'reconcile-core.cjs');
 const {LAB_UID,account,parseState}=core;
-const {frames}=require('./purchase-frames.cjs');
-const {weekStart,plan,WEEK_MS,ORIGIN}=require('./deda_weekly_direct_prize_plan.js');
+const {frames}=require(archive+'purchase-frames.cjs');
+const {weekStart,plan,WEEK_MS,ORIGIN}=require(local?'./deda_weekly_direct_prize_plan.js':'../../functions/deda_weekly_direct_prize_plan.js');
 const fail=code=>{throw Object.assign(Error(code),{code})};
 const requireThat=(ok,code)=>{if(!ok)fail(code)};
 function exact(v,keys){
@@ -24,8 +27,8 @@ function unique(rows,field,max,parse){
     seen.add(p[field]);return p;
   }).sort((a,b)=>a[field]<b[field]?-1:a[field]>b[field]?1:0);
 }
-function parse(source,uid){
-  account(uid,'lab-uid');
+function parse(source,uid,scope='lab-uid'){
+  account(uid,scope);
   exact(source,['format','uid','revision','complete','frames','idGifts','diamondGifts']);
   requireThat(source.format===1&&source.uid===uid&&source.complete===true&&
     Number.isSafeInteger(source.revision)&&source.revision>0,'ownership-source-incomplete');
@@ -125,8 +128,8 @@ function realDay(v){
   return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===v;
 }
 function baghdadDay(ms){return new Date(ms+3*3600000).toISOString().slice(0,10)}
-function parseAccount(raw,uid){
-  account(uid,'lab-uid');
+function parseAccount(raw,uid,scope='lab-uid'){
+  account(uid,scope);
   exact(raw,['format','uid','revision','complete','profile','friends','tasks','league']);
   requireThat(raw.format===1&&raw.uid===uid&&raw.complete===true&&
     Number.isSafeInteger(raw.revision)&&raw.revision>0,'account-source-incomplete');
@@ -219,24 +222,28 @@ async function readWalletEvidence({store,uid}){
   requireDemo(store,uid);
   return store.runTransaction(tx=>walletEvidence(tx,uid));
 }
-async function walletEvidence(tx,uid){
+async function walletEvidence(tx,uid,scope='lab-uid'){
+  const ordinary=scope==='ordinary-google-demo';
   const base='deda_lab_uid_authority/'+uid;
   const max=9007199254740990;
   const money=x=>Number.isSafeInteger(x)&&x>=0&&x<=max;
-    const progress=parseState(await tx.get(base),uid,'lab-uid');
-    const inventory=parse(await tx.get(base+'/inventory/current'),uid);
-    const profile=parseAccount(await tx.get(base+'/account/current'),uid);
+    const progress=parseState(await tx.get(base),uid,scope);
+    const inventory=parse(await tx.get(base+'/inventory/current'),uid,scope);
+    const profile=parseAccount(await tx.get(base+'/account/current'),uid,scope);
     const originalId=profile.profile.originalId;
     const user=await tx.get('users/'+uid);
     const session=await tx.get('deda_sessions/'+uid);
     const route=await tx.get('deda_share_ids/'+originalId);
-    requireThat(user&&session&&route&&user.accountKey===uid&&
-      user.sharePersonalId===originalId&&session.uid===uid&&session.accountKey===uid&&
+    const accountKey=ordinary?'google:'+uid:uid;
+    const registry=ordinary?await tx.get('deda_google_original_ids/'+uid):null;
+    requireThat(user&&session&&route&&user.accountKey===accountKey&&
+      (!ordinary||(registry?.publicId===originalId&&user.authMethod==='google.com'&&user.accountType==='user'))&&
+      user.sharePersonalId===originalId&&session.uid===uid&&session.accountKey===accountKey&&
       route.ownerUid===uid&&route.publicId===originalId&&route.kind==='personal'&&
       route.active===true,'wallet-owner-unproven');
     const gift=await tx.get('deda_diamond_gift_balances/'+originalId);
     requireThat(gift&&gift.publicId===originalId&&
-      (!Object.hasOwn(gift,'ownerUid')||gift.ownerUid===uid)&&money(gift.balance),
+      (!ordinary&&!Object.hasOwn(gift,'ownerUid')||gift.ownerUid===uid)&&money(gift.balance),
       'wallet-gift-source-unproven');
     const admin=await tx.get('admins/'+uid);
     const phone=admin?.accountKey;
@@ -245,7 +252,7 @@ async function walletEvidence(tx,uid){
     const personal=await tx.get('deda_gm_personal_diamond_wallets/'+uid);
     // Only the demo's explicit active GM role AND gateway may admit a
     // personal wallet. Missing gift balance or ambiguous roles always HOLD.
-    const hasManagerPersonal=admin?.role==='general_manager'&&admin.active===true&&
+    const hasManagerPersonal=!ordinary&&admin?.role==='general_manager'&&admin.active===true&&
       admin.status==='active'&&access?.accountKey===(scoped?phone:uid)&&access.active===true&&
       access.status==='active'&&access.accessType==='general_manager_gateway'&&
       access.allowedRole==='general_manager'&&
@@ -341,23 +348,119 @@ async function syncStoreFrameReceipts({store,uid}){
   });
 }
 
-// Trusted local emulator only: one debit, original receipt pair and existing
-// UID inventory/history. Reuse the reviewed checkout's earned-first / GM-only
-// payment policy and existing reconcile core. Not a callable, not a new wallet.
+// The fixed fixture entry and its default permissions are unchanged. Both
+// ordinary candidate routes reuse the same exact debit and receipt worker.
 async function purchaseStoreFrameCandidate({store,uid,frameId}){
   requireDemo(store,uid);
-  requireThat(frames.includes(frameId),'store-frame-invalid');
   const {Timestamp}=require('firebase-admin/firestore');
-  const now=Timestamp.fromMillis(Date.now()),createdMs=now.toMillis();
+  return purchaseStoreFrame({store,uid,frameId,now:Timestamp.fromMillis(Date.now()),scope:'lab-uid'});
+}
+
+function verifiedOrdinaryCommandUid(store,auth){
+  const {isOrdinaryCommandStore}=require('./ordinary-google-authority.cjs');
+  requireThat(isOrdinaryCommandStore(store),'ordinary-google-command-store-held');
+  requireThat(auth?.token?.firebase?.sign_in_provider==='google.com','ordinary-google-provider');
+  return account(auth.uid,'ordinary-google-demo');
+}
+
+async function readOrdinaryGoogleWalletBalance({store,auth}){
+  const uid=verifiedOrdinaryCommandUid(store,auth);
   return store.runTransaction(async tx=>{
-    const evidence=await walletEvidence(tx,uid),original=evidence.originalId;
+    const current=await walletEvidence(tx,uid,'ordinary-google-demo');
+    const progress=parseState(await tx.get('deda_lab_uid_authority/'+uid),uid,'ordinary-google-demo');
+    return progress.balances.earnedDiamonds+current.giftResidual;
+  });
+}
+
+async function purchaseOrdinaryGoogleFrame({store,auth,frameId,now}){
+  const uid=verifiedOrdinaryCommandUid(store,auth);
+  return purchaseStoreFrame({store,uid,frameId,now,scope:'ordinary-google-demo'});
+}
+
+// Collect only already-issued gifts. Both the original Hadaya receipt and
+// the protected inventory projection must already exist and agree. This does
+// not issue gifts, settle a league, create a grant, or change any client rules.
+async function claimOrdinaryGoogleDiamondGift({store,auth,giftId,weekId=null,now}){
+  const uid=verifiedOrdinaryCommandUid(store,auth),scope='ordinary-google-demo';
+  const claimedMs=now?.toMillis?.(),weekly=weekId!==null;
+  requireThat(key(giftId)&&stamp(claimedMs),'hadaya-claim-input');
+  const base='deda_lab_uid_authority/'+uid;
+  return store.runTransaction(async tx=>{
+    const acct=parseAccount(await tx.get(base+'/account/current'),uid,scope);
+    const originalId=acct.profile.originalId,ownerKey='google:'+uid;
+    const [session,user,registry,route]=await Promise.all([
+      'deda_sessions/'+uid,'users/'+uid,'deda_google_original_ids/'+uid,
+      'deda_share_ids/'+originalId,
+    ].map(p=>tx.get(p)));
+    requireThat(session?.uid===uid&&session.accountKey===ownerKey&&user?.accountKey===ownerKey&&
+      user.authMethod==='google.com'&&user.accountType==='user'&&user.sharePersonalId===originalId&&
+      registry?.publicId===originalId&&route?.ownerUid===uid&&route.publicId===originalId&&
+      route.kind==='personal'&&route.active===true,'hadaya-claim-owner');
+    const end=weekly?weekStart(weekId)+WEEK_MS:0;
+    requireThat(weekly?giftId==='deda-weekly-'+weekId+'-'+originalId.slice(1)
+      : /^[A-Za-z0-9]{20}$/.test(giftId),'hadaya-claim-id');
+    const source=base+'/inventorySources/current',view=base+'/inventory/current';
+    const raw=await tx.get(view),old=parse(raw,uid,scope);
+    requireThat(equal(raw,await tx.get(source))&&equal(raw,await tx.get(base+'/inventoryHistory/'+old.revision)),
+      'hadaya-claim-inventory');
+    const id=weekly?'deda-weekly-'+weekId+'-'+uid:giftId;
+    const row=old.diamondGifts.find(g=>g.giftId===id);
+    const giftPath='deda_diamond_gifts/'+giftId,gift=await tx.get(giftPath);
+    const sourceType=weekly?'weekly_league':'admin';
+    requireThat(row&&gift?.giftId===giftId&&gift.targetPublicId===originalId&&
+      row.sourceType===sourceType&&gift.sourceType===sourceType&&row.weekId===weekId&&
+      row.status===gift.status&&row.amount===gift.amount&&
+      row.createdMs===gift.createdAt?.toMillis?.()&&claimedMs>=row.createdMs,
+      'hadaya-claim-issued-receipt');
+    if(weekly){
+      requireThat(gift.adminUid==='deda-weekly-league-system'&&row.createdMs>=end,
+        'hadaya-claim-weekly-proof');
+    }else{
+      const audit=await tx.get('admin_audit/'+giftId);
+      requireThat(gift.adminUid!==uid&&audit?.action==='diamond_gift_created'&&
+        audit.sourceCollection==='deda_diamond_gifts'&&audit.sourceId===giftId&&
+        audit.adminUid===gift.adminUid&&audit.adminRole==='general_manager'&&
+        audit.amount===row.amount&&stamp(audit.createdAt?.toMillis?.()),
+        'hadaya-claim-admin-proof');
+    }
+    const balancePath='deda_diamond_gift_balances/'+originalId;
+    const balance=await tx.get(balancePath),current=balance?.balance??0;
+    requireThat(balance===null||(balance.publicId===originalId&&balance.ownerUid===uid&&
+      Number.isSafeInteger(balance.balance)&&balance.balance>=0),'hadaya-claim-balance');
+    if(row.status==='received'){
+      requireThat(balance!==null&&row.receivedMs===gift.claimedAt?.toMillis?.()&&
+        row.receivedMs<=claimedMs,'hadaya-claim-receipt-conflict');
+      return {replayed:true,balance:current,amount:row.amount};
+    }
+    requireThat(gift.claimedAt==null&&current<=Number.MAX_SAFE_INTEGER-1-row.amount,
+      'hadaya-claim-balance');
+    const next={...raw,revision:old.revision+1,diamondGifts:raw.diamondGifts.map(g=>
+      g.giftId===id?{...g,status:'received',receivedMs:claimedMs}:g)};
+    preserve(old,parse(next,uid,scope));
+    const h=base+'/inventoryHistory/'+next.revision;
+    requireThat(await tx.get(h)===null,'hadaya-claim-inventory');
+    const total=current+row.amount;
+    tx.set(giftPath,{...gift,status:'received',claimedAt:now});
+    tx.set(balancePath,{...(balance??{publicId:originalId,ownerUid:uid,createdAt:now}),
+      balance:total,lastClaimGiftId:giftId,updatedAt:now});
+    tx.set(view,next);tx.set(source,next);tx.set(h,next);
+    return {replayed:false,balance:total,amount:row.amount};
+  });
+}
+
+async function purchaseStoreFrame({store,uid,frameId,now,scope}){
+  requireThat(frames.includes(frameId),'store-frame-invalid');
+  const createdMs=now?.toMillis();
+  requireThat(stamp(createdMs),'store-clock-invalid');
+  return store.runTransaction(async tx=>{
+    const evidence=await walletEvidence(tx,uid,scope),original=evidence.originalId;
     const base='deda_lab_uid_authority/'+uid, source=base+'/inventorySources/current',
       view=base+'/inventory/current',wallet=base+'/wallet/current';
-    const state=parseState(await tx.get(base),uid,'lab-uid');
+    const state=parseState(await tx.get(base),uid,scope);
     // Hadaya appends the changed gift at the end for its atomic proof.
     // Validate the full schema, but compare all three persisted copies
     // in their original order and preserve unrelated gift lists verbatim.
-    const raw=await tx.get(view),old=parse(raw,uid);
+    const raw=await tx.get(view),old=parse(raw,uid,scope);
     requireThat(equal(await tx.get(source),raw)&&
       equal(await tx.get(base+'/inventoryHistory/'+old.revision),raw),
       'store-inventory-history-conflict');
@@ -386,19 +489,26 @@ async function purchaseStoreFrameCandidate({store,uid,frameId}){
         if(audit.payment.earnedDiamonds>0){
           const r=core.parseReceipt({format:1,accountKey:uid,source:'cosmetic-debit-v1',
             sourceId:'stage04-store-frame|'+original+'|'+frameId,kind:'spend',
-            delta:{points:0,coins:0,xp:0,earnedDiamonds:-audit.payment.earnedDiamonds}},uid,'lab-uid');
+            delta:{points:0,coins:0,xp:0,earnedDiamonds:-audit.payment.earnedDiamonds}},uid,scope);
           const k=core.eventKey(r),saved=await tx.get(base+'/receipts/'+k),event=await tx.get(base+'/events/'+k);
           requireThat(audit.eventKey===k&&saved&&event&&event.accountKey===uid&&event.eventKey===k&&
             event.receiptId===k&&event.appliedVersion===audit.progressVersion&&
-            core.sameEvent(core.parseReceipt(saved,uid,'lab-uid'),r)&&
-            core.sameEvent(core.parseReceipt(event.receipt,uid,'lab-uid'),r),'store-purchase-audit-conflict');
+            core.sameEvent(core.parseReceipt(saved,uid,scope),r)&&
+            core.sameEvent(core.parseReceipt(event.receipt,uid,scope),r),'store-purchase-audit-conflict');
         }else requireThat(audit.eventKey===null,'store-purchase-audit-conflict');
       }
       return {replayed:true,view:raw,state};
     }
     requireThat(audit===null&&!native.ownedFrames.includes(frameId),'store-purchase-proof-conflict');
     const walletOld=await tx.get(wallet);
-    requireThat(walletOld===null||equal(walletOld,evidence),'store-wallet-refresh-required');
+    // The demo checkout has read every authoritative source in this same
+    // transaction. Refresh an older same-owner view, not its cached balance.
+    const staleOwnerView=scope==='ordinary-google-demo'&&walletOld?.format===1&&
+      walletOld.complete===true&&walletOld.sourceKind===evidence.sourceKind&&
+      walletOld.uid===uid&&walletOld.originalId===original&&walletOld.hasManagerPersonal===false&&
+      walletOld.managerPersonal===0&&['progressVersion','inventoryRevision','accountRevision'].every(k=>
+        stamp(walletOld[k])&&walletOld[k]<=evidence[k]);
+    requireThat(walletOld===null||equal(walletOld,evidence)||staleOwnerView,'store-wallet-refresh-required');
     const giftPath='deda_diamond_gift_balances/'+original,gmPath='deda_gm_personal_diamond_wallets/'+uid;
     const gift=await tx.get(giftPath),gm=await tx.get(gmPath);
     const payment={earnedDiamonds:0,giftedDiamonds:0,managerDiamonds:0};
@@ -414,15 +524,15 @@ async function purchaseStoreFrameCandidate({store,uid,frameId}){
     if(payment.earnedDiamonds){
       receipt=core.parseReceipt({format:1,accountKey:uid,source:'cosmetic-debit-v1',
         sourceId:'stage04-store-frame|'+original+'|'+frameId,kind:'spend',
-        delta:{points:0,coins:0,xp:0,earnedDiamonds:-payment.earnedDiamonds}},uid,'lab-uid');
+        delta:{points:0,coins:0,xp:0,earnedDiamonds:-payment.earnedDiamonds}},uid,scope);
       eventKey=core.eventKey(receipt);
       requireThat(await tx.get(base+'/receipts/'+eventKey)===null&&
         await tx.get(base+'/events/'+eventKey)===null,'store-partial-debit');
-      nextState=core.applyEvent(state,receipt,'lab-uid');
+      nextState=core.applyEvent(state,receipt,scope);
     }
     const row={frameId,receipt:{uid,frameId,kind:'lab_frame',cost:1000,createdMs},
       ownership:{uid,frameId,receiptId:uid+'_'+frameId,createdMs}};
-    const checked=parse({...raw,revision:old.revision+1,frames:[...old.frames,row]},uid);
+    const checked=parse({...raw,revision:old.revision+1,frames:[...old.frames,row]},uid,scope);
     preserve(old,checked);
     const next={...raw,revision:checked.revision,frames:checked.frames};
     const history=base+'/inventoryHistory/'+next.revision;
@@ -1268,16 +1378,28 @@ async function mutateFriendCandidate({store,uid,peerUid,expectedRevision,action,
  */
 function generateStoreDirectCandidateRules({store,uid,originalRules}){
   requireDemo(store,uid);
-  const original='@DEDA-QA1234', root='deda_lab_uid_authority/'+uid;
+  return generateStoreDirectRules({uid,original:'@DEDA-QA1234',originalRules,ordinary:false});
+}
+function generateOrdinarySparkStoreRules({store,uid,original,originalRules}){
+  const {isOrdinaryCommandStore}=require('./ordinary-google-authority.cjs');
+  requireThat(process.env.GCLOUD_PROJECT==='demo-deda-same-home'&&isOrdinaryCommandStore(store),
+    'ordinary-spark-store-emulator-only');
+  account(uid,'ordinary-google-demo');
+  requireThat(typeof original==='string'&&/^@DEDA-[A-HJ-NP-Z2-9]{6}$/.test(original),
+    'ordinary-spark-store-original');
+  return generateStoreDirectRules({uid,original,originalRules,ordinary:true});
+}
+function generateStoreDirectRules({uid,original,originalRules,ordinary}){
+  const root='deda_lab_uid_authority/'+uid;
   const tail='    match /{document=**} { allow read, write: if false; }';
   requireThat(originalRules.split(tail).length===2,'store-rule-layout');
   const p=path=>'/databases/$(database)/documents/'+path;
   const keyMap=Object.fromEntries(frames.map(frameId=>[frameId,core.eventKey(core.parseReceipt({
     format:1,accountKey:uid,source:'cosmetic-debit-v1',
     sourceId:'stage04-store-frame|'+original+'|'+frameId,kind:'spend',
-    delta:{points:0,coins:0,xp:0,earnedDiamonds:-1}},uid,'lab-uid'))]));
+    delta:{points:0,coins:0,xp:0,earnedDiamonds:-1}},uid,ordinary?'ordinary-google-demo':'lab-uid'))]));
   const u=JSON.stringify(uid),o=JSON.stringify(original);
-  const rule=
+  let rule=
     '    function stRoot() { return '+p(root)+'; }\n'+
     '    function stInv() { return '+p(root+'/inventory/current')+'; }\n'+
     '    function stSource() { return '+p(root+'/inventorySources/current')+'; }\n'+
@@ -1343,6 +1465,31 @@ function generateStoreDirectCandidateRules({store,uid,originalRules}){
     '    match /'+root+'/events/{key} { allow create: if stNew() && key == stA().eventKey && stA().payment.earnedDiamonds > 0 && request.resource.data == {"format":1,"accountKey":'+u+',"eventKey":key,"receipt":stExpectedReceipt(stA()),"receiptId":key,"appliedVersion":stA().progressVersion,"afterBalances":getAfter(stRoot()).data.balances,"createdAt":stTime(stA())}; }\n'+
     '    match /deda_diamond_gift_balances/'+original+' { allow get: if owner('+u+'); allow update: if stNew() && stA().payment.giftedDiamonds > 0 && resource.data.publicId == '+o+' && resource.data.balance == stW().giftResidual && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["balance","updatedAt"]) && request.resource.data.balance == resource.data.balance-stA().payment.giftedDiamonds && stMoney(request.resource.data.balance) && request.resource.data.updatedAt == stTime(stA()); }\n'+
     '    match /deda_gm_personal_diamond_wallets/'+uid+' { allow get: if owner('+u+'); allow update: if stNew() && stA().payment.managerDiamonds == 1000 && resource.data.accountKey == '+u+' && resource.data.balance == stW().managerPersonal && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["balance","updatedAt"]) && request.resource.data.balance == resource.data.balance-1000 && stMoney(request.resource.data.balance) && request.resource.data.updatedAt == stTime(stA()); }\n';
+  if(ordinary){
+    const replace=(old,next)=>{
+      requireThat(rule.split(old).length===2,'ordinary-spark-store-rule-anchor');
+      rule=rule.replace(old,()=>next);
+    };
+    rule=rule.replaceAll('owner('+u+')','ordinaryGoogleLabPrincipal('+u+')');
+    // The mandatory frame audit proves the ordinary registry, session,
+    // account and canonical route once. Other writes link to that audit.
+    const identityStart=rule.indexOf('      let user = ');
+    const identityEnd=rule.indexOf('    }\n',identityStart);
+    requireThat(identityStart>=0&&identityEnd>identityStart,'ordinary-spark-store-identity-anchor');
+    rule=rule.slice(0,identityStart)+
+      '      let route = get('+p('deda_share_ids/'+original)+').data;\n'+
+      '      return admittedOrdinaryGoogleHome('+u+') && get('+p('deda_google_original_ids/'+uid)+').data.publicId=='+o+
+      ' && route.ownerUid=='+u+' && route.publicId=='+o+' && route.kind=="personal" && route.active==true;\n'+
+      rule.slice(identityEnd);
+    replace(' && stRole(w) && stIdentity();',
+      ' && w.hasManagerPersonal == false && w.managerPersonal == 0 && stIdentity();');
+    const roleStart=rule.indexOf('      return w.hasManagerPersonal ?');
+    const roleEnd=rule.indexOf('\n',roleStart);
+    requireThat(roleStart>=0&&roleEnd>roleStart,'ordinary-spark-role-anchor');
+    rule=rule.slice(0,roleStart)+'      return w.hasManagerPersonal == false && w.managerPersonal == 0 && !exists(admin);'+rule.slice(roleEnd);
+    replace('(!gift.keys().hasAny(["ownerUid"]) || gift.ownerUid=='+u+')','gift.ownerUid=='+u);
+    rule=rule.split('\n').filter(line=>!line.startsWith('    match /deda_gm_personal_diamond_wallets/')).join('\n');
+  }
   // Check role on a required write with otherwise few lookups.
   const marker='request.resource.data == stExpectedPair(stA()) && !exists(stPairOwner(id))';
   requireThat(rule.split(marker).length===2,'store-rule-role-layout');
@@ -1446,27 +1593,52 @@ async function stageTaskLeaguePublication(tx,uid,old,next,nowMs){
 
 // 04/06 trusted synthetic candidate; no callable or client award authority.
 // Completion evidence must already exist in the SAME protected account snapshot.
-async function claimDailyTaskCandidate({store,uid,taskId=null,nowMs}){
+const ordinaryTaskPermit=Symbol('ordinary-task-emulator');
+const allowedOrdinaryTaskActions=new Set(['login','quiz_open','answer']);
+function dailyTaskScope(store,uid,permit){
+  if(permit===ordinaryTaskPermit){
+    const {isOrdinaryCommandStore}=require('./ordinary-google-authority.cjs');
+    requireThat(process.env.GCLOUD_PROJECT==='demo-deda-same-home'&&isOrdinaryCommandStore(store),
+      'ordinary-task-demo-only');
+    account(uid,'ordinary-google-demo');
+    return 'ordinary-google-demo';
+  }
   requireDemo(store,uid);
+  return 'lab-uid';
+}
+async function checkOrdinaryTaskOwner(tx,uid,view){
+  const id=view.profile.originalId;
+  const [session,user,registry,route,admin]=await Promise.all([
+    'deda_sessions/'+uid,'users/'+uid,'deda_google_original_ids/'+uid,
+    'deda_share_ids/'+id,'admins/'+uid,
+  ].map(p=>tx.get(p)));
+  requireThat(session?.uid===uid&&session.accountKey==='google:'+uid&&
+    user?.accountType==='user'&&user.authMethod==='google.com'&&
+    user.accountKey==='google:'+uid&&user.sharePersonalId===id&&
+    registry?.publicId===id&&route?.ownerUid===uid&&route.publicId===id&&
+    route.kind==='personal'&&route.active===true&&admin===null,
+    'ordinary-task-owner-unproven');
+}
+async function claimDailyTaskCandidate({store,uid,taskId=null,nowMs,permit}){
+  const scope=dailyTaskScope(store,uid,permit);
+  requireThat(scope==='lab-uid'||taskId===null,'ordinary-task-evidence-held');
   requireThat(stamp(nowMs)&&(taskId===null||taskIds.has(taskId)),'daily-task-input');
   const {Timestamp}=require('firebase-admin/firestore');
   const dayId=baghdadDay(nowMs),sourceId=taskId===null?'daily_login|'+dayId:'task|'+dayId+'|'+taskId;
   const receipt=core.parseReceipt({format:1,accountKey:uid,source:'task-claim-v1',sourceId,
-    kind:'award',delta:{points:taskId===null?10:5,coins:taskId===null?0:10,xp:taskId===null?0:20,earnedDiamonds:0}},uid,'lab-uid');
+    kind:'award',delta:{points:taskId===null?10:5,coins:taskId===null?0:10,xp:taskId===null?0:20,earnedDiamonds:0}},uid,scope);
   const eventKey=core.eventKey(receipt),base='deda_lab_uid_authority/'+uid;
   return store.runTransaction(async tx=>{
-    const state=parseState(await tx.get(base),uid,'lab-uid');
-    const old=parseAccount(await tx.get(base+'/account/current'),uid);
-    requireThat(equal(parseAccount(await tx.get(base+'/accountSources/current'),uid),old)&&
-      equal(await tx.get(base+'/accountHistory/'+old.revision),old),'daily-task-history-conflict');
+    const state=parseState(await tx.get(base),uid,scope);
+    const old=await taskAccount(tx,base,uid,scope);
     const saved=await tx.get(base+'/receipts/'+eventKey),event=await tx.get(base+'/events/'+eventKey);
     const loginPath=base+'/dailyLogin/'+dayId,login=taskId===null?await tx.get(loginPath):null;
     const row=taskId===null?null:old.tasks.find(r=>r.claimKey===dayId+'|'+taskId);
     if(taskId!==null)requireThat(row&&row.completedMs<=nowMs,'daily-task-not-completed');
     if(event!==null){
-      requireThat(saved&&core.sameEvent(core.parseReceipt(saved,uid,'lab-uid'),receipt)&&
+      requireThat(saved&&core.sameEvent(core.parseReceipt(saved,uid,scope),receipt)&&
         event.eventKey===eventKey&&event.accountKey===uid&&event.receiptId===eventKey&&
-        core.sameEvent(core.parseReceipt(event.receipt,uid,'lab-uid'),receipt)&&
+        core.sameEvent(core.parseReceipt(event.receipt,uid,scope),receipt)&&
         Number.isSafeInteger(event.appliedVersion)&&event.appliedVersion<=state.version&&
         event.appliedVersion>0,'daily-task-receipt-conflict');
       requireThat(taskId===null?login&&login.uid===uid&&login.dayId===dayId&&
@@ -1476,7 +1648,7 @@ async function claimDailyTaskCandidate({store,uid,taskId=null,nowMs}){
       return {replayed:true,state,view:old};
     }
     requireThat(saved===null&&(taskId===null?login===null:row.claimedMs===null),'daily-task-partial-claim');
-    const nextState=core.applyEvent(state,receipt,'lab-uid');
+    const nextState=core.applyEvent(state,receipt,scope);
     let next=old,writeLeague=()=>{};
     if(taskId!==null){
       const tasks=old.tasks.map(r=>r.claimKey===row.claimKey?{...r,claimedMs:nowMs}:r);
@@ -1515,10 +1687,23 @@ function dailyCommandId(dayId,action,target){
   requireThat(realDay(dayId)&&dailyActions.has(action)&&typeof target==='string'&&/^[a-z0-9_]{1,96}$/.test(target),'task-command-key');
   return dayId+'__'+action+'__'+target;
 }
-async function taskAccount(tx,base,uid){
-  const old=parseAccount(await tx.get(base+'/account/current'),uid);
-  requireThat(equal(parseAccount(await tx.get(base+'/accountSources/current'),uid),old)&&
-    equal(await tx.get(base+'/accountHistory/'+old.revision),old),'daily-task-history-conflict');
+async function taskAccount(tx,base,uid,scope='lab-uid'){
+  const old=parseAccount(await tx.get(base+'/account/current'),uid,scope);
+  const source=await tx.get(base+'/accountSources/current');
+  const history=await tx.get(base+'/accountHistory/'+old.revision);
+  if(scope==='ordinary-google-demo'){
+    await checkOrdinaryTaskOwner(tx,uid,old);
+    // Fresh Google enrollment creates the existing empty version-one view.
+    // Login/quiz do not edit that view or invent its mirrors. Nonempty or
+    // partially mirrored profiles must have exact, existing history.
+    if(source===null&&history===null&&old.revision===1&&
+        old.tasks.length===0&&old.friends.length===0&&old.league.length===0&&
+        old.profile.activeId===old.profile.originalId&&old.profile.fixedColor===null){
+      return old;
+    }
+  }
+  requireThat(equal(parseAccount(source,uid,scope),old)&&equal(history,old),
+    'daily-task-history-conflict');
   return old;
 }
 async function taskAccountNext(tx,base,old,next){
@@ -1554,14 +1739,14 @@ function quizCatalog(catalog){
       /^[a-z0-9_]{1,96}$/.test(q)&&Number.isInteger(v)&&v>=0&&v<=3),'quiz-catalog-invalid');
   return catalog.answers;
 }
-async function openDailyQuizCandidate({store,uid,ids,nowMs,catalog}){
-  requireDemo(store,uid);const answers=quizCatalog(catalog);
+async function openDailyQuizCandidate({store,uid,ids,nowMs,catalog,permit}){
+  const scope=dailyTaskScope(store,uid,permit),answers=quizCatalog(catalog);
   requireThat(Array.isArray(ids)&&ids.length===5&&ids.every(q=>Object.hasOwn(answers,q))&&
     new Set(ids.map(q=>q.replace(/_v[2-5]$/,''))).size===5,'quiz-five-distinct-topics');
   const base='deda_lab_uid_authority/'+uid,dayId=baghdadDay(nowMs),path=base+'/dailyQuiz/'+dayId;
   return store.runTransaction(async tx=>{
-    await taskAccount(tx,base,uid);
-    const state=parseState(await tx.get(base),uid,'lab-uid'),old=await tx.get(path);
+    await taskAccount(tx,base,uid,scope);
+    const state=parseState(await tx.get(base),uid,scope),old=await tx.get(path);
     const history=await tx.get(base+'/quizCycles/current');
     if(old){validateQuiz(old,uid,dayId,answers);return {replayed:true,state,quiz:old};}
     const bases=[...new Set(Object.keys(answers).map(q=>q.replace(/_v[2-5]$/,'')))];
@@ -1584,11 +1769,12 @@ function validateQuiz(q,uid,dayId,catalog){
     Array.isArray(q.correctIds)&&new Set(q.correctIds).size===q.correctIds.length&&
     equal([...q.correctIds].sort(),Object.keys(q.answers).filter(id=>q.answers[id]===catalog[id]).sort()),'quiz-source-conflict');
 }
-async function extraDailyRewardCandidate({store,uid,action,target,choice,nowMs,catalog,commandId}){
-  requireDemo(store,uid);
+async function extraDailyRewardCandidate({store,uid,action,target,choice,nowMs,catalog,commandId,permit}){
+  const scope=dailyTaskScope(store,uid,permit);
+  requireThat(scope==='lab-uid'||action==='answer','ordinary-task-evidence-held');
   const base='deda_lab_uid_authority/'+uid,dayId=baghdadDay(nowMs),dailyPath=base+'/dailyAwards/'+dayId;
   return store.runTransaction(async tx=>{
-    const state=parseState(await tx.get(base),uid,'lab-uid'),account=await taskAccount(tx,base,uid);
+    const state=parseState(await tx.get(base),uid,scope),account=await taskAccount(tx,base,uid,scope);
     const oldDaily=await tx.get(dailyPath),daily=oldDaily??{format:1,uid,dayId,awards:{},diamondViews:0};
     const historyPath=base+'/taskAwardHistory/current',history=await tx.get(historyPath)??{format:1,uid,rows:[]};
     requireThat(history.format===1&&history.uid===uid&&Array.isArray(history.rows)&&history.rows.length<=600&&
@@ -1610,11 +1796,11 @@ async function extraDailyRewardCandidate({store,uid,action,target,choice,nowMs,c
         const correct=quiz.answers[target]===answers[target];
         if(correct){
           const r=core.parseReceipt({format:1,accountKey:uid,source:'task-claim-v1',sourceId:'traffic_answer|'+dayId+'|'+target,
-            kind:'award',delta:{points:5,coins:0,xp:0,earnedDiamonds:0}},uid,'lab-uid');
+            kind:'award',delta:{points:5,coins:0,xp:0,earnedDiamonds:0}},uid,scope);
           const key=core.eventKey(r),saved=await tx.get(base+'/receipts/'+key),event=await tx.get(base+'/events/'+key);
-          requireThat(saved&&event&&core.sameEvent(core.parseReceipt(saved,uid,'lab-uid'),r)&&
+          requireThat(saved&&event&&core.sameEvent(core.parseReceipt(saved,uid,scope),r)&&
             event.eventKey===key&&event.accountKey===uid&&event.appliedVersion>0&&event.appliedVersion<=state.version&&
-            core.sameEvent(core.parseReceipt(event.receipt,uid,'lab-uid'),r)&&daily.awards[r.sourceId]?.eventKey===key,
+            core.sameEvent(core.parseReceipt(event.receipt,uid,scope),r)&&daily.awards[r.sourceId]?.eventKey===key,
             'daily-extra-receipt-conflict');
         }
         return {replayed:true,state,quiz,daily,awarded:correct};
@@ -1634,12 +1820,12 @@ async function extraDailyRewardCandidate({store,uid,action,target,choice,nowMs,c
       }
       proofPath=base+'/adProofs/'+commandId;proof=await tx.get(proofPath);
     }
-    const receipt=core.parseReceipt({format:1,accountKey:uid,source,sourceId,kind:'award',delta},uid,'lab-uid');
+    const receipt=core.parseReceipt({format:1,accountKey:uid,source,sourceId,kind:'award',delta},uid,scope);
     const eventKey=core.eventKey(receipt),saved=await tx.get(base+'/receipts/'+eventKey),event=await tx.get(base+'/events/'+eventKey);
     if(event){
-      requireThat(saved&&core.sameEvent(core.parseReceipt(saved,uid,'lab-uid'),receipt)&&
+      requireThat(saved&&core.sameEvent(core.parseReceipt(saved,uid,scope),receipt)&&
         event.eventKey===eventKey&&event.accountKey===uid&&event.appliedVersion<=state.version&&event.appliedVersion>0&&
-        core.sameEvent(core.parseReceipt(event.receipt,uid,'lab-uid'),receipt)&&daily.awards[sourceId]?.eventKey===eventKey,'daily-extra-receipt-conflict');
+        core.sameEvent(core.parseReceipt(event.receipt,uid,scope),receipt)&&daily.awards[sourceId]?.eventKey===eventKey,'daily-extra-receipt-conflict');
       return {replayed:true,state,quiz,daily,awarded:true};
     }
     requireThat(saved===null&&!Object.hasOwn(daily.awards,sourceId),'daily-extra-partial-receipt');
@@ -1654,7 +1840,7 @@ async function extraDailyRewardCandidate({store,uid,action,target,choice,nowMs,c
       usePath=base+'/adProofUses/'+proof.transactionId;
       requireThat(await tx.get(usePath)===null,'ad-provider-transaction-reused');
     }
-    const nextState=core.applyEvent(state,receipt,'lab-uid');
+    const nextState=core.applyEvent(state,receipt,scope);
     const nextDaily={...daily,awards:{...daily.awards,[sourceId]:{eventKey,createdMs:nowMs,points:delta.points,
       diamonds:delta.earnedDiamonds,progressVersion:nextState.version}},diamondViews:daily.diamondViews+(action==='ad_diamonds'?1:0)};
     const {Timestamp}=require('firebase-admin/firestore');
@@ -1670,10 +1856,15 @@ async function extraDailyRewardCandidate({store,uid,action,target,choice,nowMs,c
     return {replayed:false,state:nextState,quiz,daily:nextDaily,awarded:true};
   });
 }
-async function executeDailyTaskCommandCandidate({store,uid,commandId,nowMs,catalog}){
-  requireDemo(store,uid);requireThat(stamp(nowMs),'task-command-clock');
+async function executeDailyTaskCommandCandidate({store,uid,commandId,nowMs,catalog,permit}){
+  const scope=dailyTaskScope(store,uid,permit);
+  requireThat(stamp(nowMs)&&typeof commandId==='string'&&
+    /^20[0-9]{2}-[0-9]{2}-[0-9]{2}__[a-z_]+__[a-z0-9_]{1,96}$/.test(commandId),'task-command-clock');
   const base='deda_lab_uid_authority/'+uid,path=base+'/taskCommands/'+commandId,ackPath=base+'/taskResponses/'+commandId;
-  const cmd=await store.runTransaction(tx=>tx.get(path));
+  const cmd=await store.runTransaction(async tx=>{
+    if(scope==='ordinary-google-demo')await taskAccount(tx,base,uid,scope);
+    return tx.get(path);
+  });
   requireThat(cmd!==null,'task-command-missing');
   exact(cmd,['format','uid','dayId','action','target','choice','selection','createdAt']);
   requireThat(cmd.format===1&&cmd.uid===uid&&cmd.createdAt&&typeof cmd.createdAt.toMillis==='function'&&
@@ -1682,17 +1873,22 @@ async function executeDailyTaskCommandCandidate({store,uid,commandId,nowMs,catal
     commandId===dailyCommandId(cmd.dayId,cmd.action,cmd.target),'task-command-owner-day');
   requireThat(cmd.action==='answer'?Number.isInteger(cmd.choice)&&cmd.choice>=0&&cmd.choice<=3:cmd.choice===null,'task-command-choice');
   requireThat(cmd.action==='quiz_open'?Array.isArray(cmd.selection)&&cmd.selection.length===5:cmd.selection===null,'task-command-selection');
-  const existing=await store.runTransaction(tx=>tx.get(ackPath));
+  requireThat(scope==='lab-uid'||allowedOrdinaryTaskActions.has(cmd.action),
+    'ordinary-task-evidence-held');
+  const existing=await store.runTransaction(async tx=>{
+    if(scope==='ordinary-google-demo')await taskAccount(tx,base,uid,scope);
+    return tx.get(ackPath);
+  });
   if(existing){requireThat(existing.uid===uid&&existing.commandId===commandId&&existing.dayId===cmd.dayId,'task-command-ack-conflict');return existing;}
   let result;
   if(cmd.action==='complete')result=await completeDailyTaskCandidate({store,uid,taskId:cmd.target,nowMs});
   else if(cmd.action==='claim'||cmd.action==='login'){
     requireThat(cmd.action!=='login'||cmd.target==='login','task-command-login');
-    result=await claimDailyTaskCandidate({store,uid,taskId:cmd.action==='login'?null:cmd.target,nowMs});
+    result=await claimDailyTaskCandidate({store,uid,taskId:cmd.action==='login'?null:cmd.target,nowMs,permit});
   }else if(cmd.action==='quiz_open'){
     requireThat(cmd.target==='quiz','task-command-quiz');
-    result=await openDailyQuizCandidate({store,uid,ids:cmd.selection,nowMs,catalog});
-  }else result=await extraDailyRewardCandidate({store,uid,action:cmd.action,target:cmd.target,choice:cmd.choice,nowMs,catalog,commandId});
+    result=await openDailyQuizCandidate({store,uid,ids:cmd.selection,nowMs,catalog,permit});
+  }else result=await extraDailyRewardCandidate({store,uid,action:cmd.action,target:cmd.target,choice:cmd.choice,nowMs,catalog,commandId,permit});
   const awarded=cmd.action==='claim'||cmd.action==='login'||result.awarded===true;
   const ack={format:1,uid,dayId:cmd.dayId,commandId,action:cmd.action,target:cmd.target,
     accepted:true,completedNow:cmd.action==='complete'&&!result.replayed,awarded,
@@ -1702,10 +1898,19 @@ async function executeDailyTaskCommandCandidate({store,uid,commandId,nowMs,catal
   // An interrupted acknowledgement can be retried: receipts above remain the
   // sole award key. Never rerun a local/financial callback after an SDK failure.
   return store.runTransaction(async tx=>{
+    if(scope==='ordinary-google-demo')await taskAccount(tx,base,uid,scope);
     const old=await tx.get(ackPath);
     if(old){requireThat(old.uid===uid&&old.commandId===commandId,'task-command-ack-conflict');return old;}
     tx.set(ackPath,ack);return ack;
   });
 }
 
-module.exports={publishLabDailyTasks,dailyCommandId,completeDailyTaskCandidate,openDailyQuizCandidate,executeDailyTaskCommandCandidate,claimDailyTaskCandidate,generateStoreDirectCandidateRules,prepareStoreFrameCandidate,purchaseStoreFrameCandidate,syncStoreFrameReceipts,project,parse,projectAccount,parseAccount,readWalletEvidence,refreshWallet,activateOwnedId,pointTier,pointReceipt,generateWalletRead,mutateFriendCandidate,executeFriendCandidateCommand,generateFriendCandidateRules,buildLeagueCandidate,syncLeagueGiftCandidate,settleLeagueCandidate,generateLeagueCandidateRules,generateGiftsReadCandidateRules,syncHadayaReceiptCandidate};
+// Internal emulator runner only. No callable, scheduler, or public endpoint.
+async function executeOrdinaryGoogleTaskCommand({store,auth,commandId,nowMs,catalog}){
+  requireThat(process.env.GCLOUD_PROJECT==='demo-deda-same-home','ordinary-task-demo-only');
+  const uid=verifiedOrdinaryCommandUid(store,auth);
+  return executeDailyTaskCommandCandidate({store,uid,commandId,nowMs,catalog,
+    permit:ordinaryTaskPermit});
+}
+
+module.exports={executeOrdinaryGoogleTaskCommand,generateOrdinarySparkStoreRules,readOrdinaryGoogleWalletBalance,purchaseOrdinaryGoogleFrame,claimOrdinaryGoogleDiamondGift,publishLabDailyTasks,dailyCommandId,completeDailyTaskCandidate,openDailyQuizCandidate,executeDailyTaskCommandCandidate,claimDailyTaskCandidate,generateStoreDirectCandidateRules,prepareStoreFrameCandidate,purchaseStoreFrameCandidate,syncStoreFrameReceipts,project,parse,projectAccount,parseAccount,readWalletEvidence,refreshWallet,activateOwnedId,pointTier,pointReceipt,generateWalletRead,mutateFriendCandidate,executeFriendCandidateCommand,generateFriendCandidateRules,buildLeagueCandidate,syncLeagueGiftCandidate,settleLeagueCandidate,generateLeagueCandidateRules,generateGiftsReadCandidateRules,syncHadayaReceiptCandidate};

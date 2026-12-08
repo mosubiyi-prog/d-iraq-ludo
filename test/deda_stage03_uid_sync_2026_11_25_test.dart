@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/deda_private_data_sync.dart';
+import '../lib/deda_auth_session_runtime.dart' show DedaAuthSnapshot;
+import '../lib/deda_session_transition_gate.dart' show DedaSessionAuthKind;
 import '../lib/deda_stage03_lab_uid_storage_2026_11_25.dart';
 import '../lib/deda_stage04_map_backend_2026_11_28.dart';
 
@@ -52,6 +54,24 @@ Map<String,Object?> protectedAccount()=>{'format':1,'uid':uid,'revision':1,'comp
   'profile':{'displayName':'Synthetic QA','originalId':'@DEDA-QA1234','activeId':'@DEDA-QA1234','fixedColor':null},
   'friends':[],'tasks':[],'league':[]};
 void main(){
+  test('ordinary private journal uses the same default-off admission', () async {
+    await expectLater(
+      DedaStage03LabStorage.openGoogleJournal(
+        const DedaAuthSnapshot('ordinary-google-uid', DedaSessionAuthKind.authenticated, 1),
+      ),
+      throwsA(isA<StateError>().having((e) => e.message,
+        'reason', 'ordinary-google-home-not-enabled')),
+    );
+  });
+  test('ordinary Google Home read starts disabled before Firebase access', () async {
+    await expectLater(
+      DedaStage03LabStorage.readGoogleHome(
+        const DedaAuthSnapshot('ordinary-google-uid', DedaSessionAuthKind.authenticated, 1),
+      ),
+      throwsA(isA<StateError>().having((e) => e.message,
+        'reason', 'ordinary-google-home-not-enabled')),
+    );
+  });
   test('04/12 admin ranking uses the existing complete UID proof and cannot show partial or forged XP',(){
     const week='2026-10-31';
     final at=DateTime.utc(2026,11,1,10).millisecondsSinceEpoch;

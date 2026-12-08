@@ -709,7 +709,9 @@ STAGE04_FIELDS = """
       final first = _stage04Principal;
       final current = DedaAuthRuntime.capture();
       return !_stage04Expired && first != null && current != null &&
-          first.uid == DedaStage03LabStorage.uid && first.matches(current);
+          (DedaStage03LabStorage.ordinarySparkStoreControls
+            ? first.uid != null
+            : first.uid == DedaStage03LabStorage.uid) && first.matches(current);
     } catch (_) { return false; }
   }
   void _stage04Start() {
@@ -721,7 +723,7 @@ STAGE04_FIELDS = """
       }
       _stage04Auth = FirebaseAuth.instance.authStateChanges().listen((user) {
         if (user == null || user.isAnonymous ||
-            user.uid != DedaStage03LabStorage.uid || !_stage04SameSession()) {
+            user.uid != _stage04Principal?.uid || !_stage04SameSession()) {
           _stage04Expire();
         }
       }, onError: (Object _) => _stage04Expire(), onDone: _stage04Expire);
@@ -745,7 +747,9 @@ STAGE04_FIELDS = """
       int? walletDiamonds;
       if (DedaStage03LabStorage.walletCandidateEnabled) {
         try {
-          walletDiamonds = (await DedaStage03LabStorage.readWalletCandidate(read)).visibleDiamonds;
+          walletDiamonds = DedaStage03LabStorage.ordinarySparkStoreControls
+              ? await DedaStage03LabStorage.readStorePurchaseBalance(view.originalId)
+              : (await DedaStage03LabStorage.readWalletCandidate(read)).visibleDiamonds;
         } catch (_) { /* Missing or stale source stays held, never zero. */ }
       }
       if (!mounted || !_stage04SameSession()) return;
@@ -801,7 +805,7 @@ STAGE04_FIELDS = """
         builder: (context, auth) {
           try {
             if (auth.hasError || auth.connectionState == ConnectionState.waiting ||
-                auth.data?.uid != DedaStage03LabStorage.uid ||
+                auth.data?.uid != _stage04Principal?.uid ||
                 !_stage04SameSession()) return _stage04HeldProfile();
             opening.requireCurrent();
             return DedaEditProfilePage(stage04Appearance: opening);
@@ -1594,7 +1598,8 @@ def _stage04_editor_state(body):
                               : DedaSixActiveIdentity(""", 'stage04-editor-id')
     body = once(body, 'if (index >= 6)\n                                  DedaSixFramePurchaseAction(',
         """if (index >= 6 && widget.stage04Appearance != null &&
-                                    DedaStage03LabStorage.storeCheckoutCandidateEnabled)
+                                    (DedaStage03LabStorage.storeCheckoutCandidateEnabled ||
+                                      DedaStage03LabStorage.ordinarySparkStoreControls))
                                   DedaSixFramePurchaseAction(
                                     originalId: widget.stage04Appearance!.requireCurrent().originalId,
                                     frameId: DedaLabPremiumFrameStyles.byProfileStyle(index)!.id,

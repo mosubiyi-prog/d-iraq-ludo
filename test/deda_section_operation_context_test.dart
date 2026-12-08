@@ -143,6 +143,44 @@ void main() {
     }),throwsA(isA<DedaSectionOperationExpired>()));
     expect(calls,0);
   });
+  for (final sameOwner in [false, true]) {
+    test('child continuation checks both route leases (reentry=$sameOwner)', () async {
+      final home = ScopeHarness();
+      final child = ScopeHarness();
+      final request = Completer<int>();
+      var writes = 0;
+      final pending = home.run(() => DedaSectionOperationContext.run(
+        owner: sameOwner ? home.owner : child.owner,
+        isCurrent: () => child.mounted,
+        principal: () => child.principal,
+        action: () async {
+          await DedaSectionOperationContext.wait(() => request.future);
+          return ++writes;
+        },
+      ));
+      final assertion = expectLater(pending, throwsA(isA<DedaSectionOperationExpired>()));
+      if (sameOwner) {
+        child.mounted = false;
+      } else {
+        home.mounted = false;
+      }
+      request.complete(1);
+      await assertion;
+      expect(writes, 0);
+    });
+  }
+  test('verified restoration from a child refuses an expired parent lease', () async {
+    final home = ScopeHarness();
+    await expectLater(home.run(() => DedaSectionOperationContext.run<void>(
+      owner: Object(), isCurrent: () => true, principal: () => home.principal,
+      action: () async {
+        home.mounted = false;
+        home.principal = ('restored-a', 1);
+        expect(DedaSectionOperationContext.adoptVerifiedPrincipal,
+          throwsA(isA<DedaSectionOperationExpired>()));
+      },
+    )), throwsA(isA<DedaSectionOperationExpired>()));
+  });
   test('stream continuation cancels the old subscription after account change', () async {
     final h=ScopeHarness(),stream=StreamController<int>();var cancellations=0;
     stream.onCancel=() {cancellations++;};

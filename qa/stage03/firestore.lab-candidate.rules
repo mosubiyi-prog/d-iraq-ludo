@@ -3,25 +3,28 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // 04/11: original support transport, restricted to the single lab owner.
     // Candidate only; admin replies require an explicitly provisioned server role and atomic audit.
-    match /support_requests/{requestId} {
-      allow create: if owner(request.resource.data.ownerUid) &&
-        request.resource.data.accountKey == request.auth.uid &&
-        request.resource.data.keys().hasOnly([
+    function labSupportTicketShape(d) {
+      return d.keys().hasOnly([
           'ownerUid','accountKey','type','name','phone','message',
           'imageUrls','imageMimeTypes','imageUrl','imageBase64','imageMimeType',
           'status','createdAt','updatedAt','linkedPlaceId','linkedPlaceName',
           'linkedApprovalNumber','linkedLatitude','linkedLongitude','linkedSourceRequestId'
         ]) &&
-        request.resource.data.status == 'new' &&
-        request.resource.data.type in ['company','problem','case','photo'] &&
-        request.resource.data.name is string && request.resource.data.phone is string &&
-        request.resource.data.message is string && request.resource.data.message.size() >= 5 &&
-        request.resource.data.message.size() <= 50000 &&
-        request.resource.data.imageUrls is list && request.resource.data.imageUrls.size() <= 1 &&
-        request.resource.data.imageMimeTypes is list && request.resource.data.imageMimeTypes.size() <= 1 &&
-        (request.resource.data.imageBase64 == null ||
-          (request.resource.data.imageBase64 is string && request.resource.data.imageBase64.size() <= 900000)) &&
-        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+        d.status == 'new' &&
+        d.type in ['company','problem','case','photo'] &&
+        d.name is string && d.phone is string &&
+        d.message is string && d.message.size() >= 5 &&
+        d.message.size() <= 50000 &&
+        d.imageUrls is list && d.imageUrls.size() <= 1 &&
+        d.imageMimeTypes is list && d.imageMimeTypes.size() <= 1 &&
+        (d.imageBase64 == null ||
+          (d.imageBase64 is string && d.imageBase64.size() <= 900000)) &&
+        d.createdAt == request.time && d.updatedAt == request.time;
+    }
+    match /support_requests/{requestId} {
+      allow create: if owner(request.resource.data.ownerUid) &&
+        request.resource.data.accountKey == request.auth.uid &&
+        labSupportTicketShape(request.resource.data);
       allow read: if owner(resource.data.ownerUid);
       allow update: if labAdmin() && resource.data.ownerUid == request.auth.uid &&
         resource.data.accountKey == request.auth.uid &&
