@@ -16,7 +16,7 @@ class SignedGoogleHomeHandoff(unittest.TestCase):
     def test_phone_build_is_explicit_and_isolated_to_work_branch(self):
         workflow = WORKFLOW.read_text()
         scope = workflow.split('      - name: Select private phone QA build scope\n', 1)[1]
-        scope = scope.split('      - name: Build original-package signed isolated candidate', 1)[0]
+        scope = scope.split('\n      - ', 1)[0]
         gate = textwrap.dedent(scope.split('        run: |\n', 1)[1])
         develop = 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         commit = 'Build private DEDA 100458 phone QA'
@@ -53,6 +53,59 @@ class SignedGoogleHomeHandoff(unittest.TestCase):
         for upload in ['Stage verified signed APK for owner phone testing', 'Upload signed APK for phone testing']:
             self.assertIn(f"name: {upload}\n        if: env.DEDA_PHONE_SCOPE == 'legacy-fixture'", workflow)
 
+    def _run_google_preflight(self, directory, config):
+        scope = WORKFLOW.read_text().split(
+            '      - name: Verify Google registration before compiling phone QA\n', 1
+        )[1].split('\n      - ', 1)[0]
+        bash = textwrap.dedent(scope.split('        run: |\n', 1)[1])
+        return subprocess.run(['bash', '-c', bash], capture_output=True, text=True,
+                              env={**os.environ, 'RUNNER_TEMP': str(directory),
+                                   'LAB_CONFIG': json.dumps(config)})
+
+    @staticmethod
+    def _isolated_config():
+        package = 'com.diraq.ludo.d_iraq_ludo'
+        return {
+            'project_info': {'project_id': 'deda-qa-uid-lab-20261108',
+                             'project_number': '180856267046'},
+            'client': [{
+                'client_info': {'android_client_info': {'package_name': package},
+                                'mobilesdk_app_id': '1:180856267046:android:058b127011467cd48121e7'},
+                'oauth_client': [
+                    {'client_type': 3, 'client_id': 'test.apps.googleusercontent.com'},
+                    {'client_type': 1, 'android_info': {
+                        'package_name': package, 'certificate_hash': 'a' * 40}},
+                ],
+            }],
+        }
+
+    def test_google_preflight_reads_only_exact_isolated_app_or_its_web_metadata(self):
+        for case in ['valid', 'nested', 'missing', 'multiple', 'foreign', 'unsigned']:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                config = self._isolated_config()
+                app = config['client'][0]
+                if case in ('missing', 'nested'):
+                    web = app['oauth_client'].pop(0)
+                    if case == 'nested':
+                        app['services'] = {'appinvite_service': {
+                            'other_platform_oauth_client': [web]}}
+                elif case == 'multiple':
+                    app['oauth_client'].append({
+                        'client_type': 3, 'client_id': 'other.apps.googleusercontent.com'})
+                elif case == 'foreign':
+                    config['project_info']['project_id'] = 'deda-25b88'
+                elif case == 'unsigned':
+                    app['oauth_client'].pop()
+                result = self._run_google_preflight(folder, config)
+                allowed = case in ('valid', 'nested')
+                self.assertEqual(result.returncode == 0, allowed, result.stderr)
+                self.assertNotIn('googleusercontent.com', result.stdout + result.stderr)
+                destination = Path(folder) / 'deda-google-web-client.txt'
+                if allowed:
+                    self.assertEqual(destination.read_text(), 'test.apps.googleusercontent.com')
+                else:
+                    self.assertFalse(destination.exists())
+
     def test_original_button_uses_only_the_approved_signed_chooser(self):
         workflow = WORKFLOW.read_text()
         start = workflow.index("          def once(s,a,b):\n")
@@ -84,13 +137,14 @@ class SignedGoogleHomeHandoff(unittest.TestCase):
             (base / 'lib' / entry.name).write_text(
                 "import 'main.dart' show dedaOpenVerifiedLabHome;\n" + entry.read_text()
             )
-            lab_config = {'client': [{
-                'client_info': {'android_client_info': {'package_name': 'com.diraq.ludo.d_iraq_ludo'}},
-                'oauth_client': [{'client_type': 3, 'client_id': 'test.apps.googleusercontent.com'}],
-            }]}
+            lab_config = self._isolated_config()
+            verified = self._run_google_preflight(base, lab_config)
+            self.assertEqual(verified.returncode, 0, verified.stderr)
             result = subprocess.run(
                 [sys.executable, '-c', program],
-                cwd=base, env={**os.environ, 'LAB_CONFIG': json.dumps(lab_config)},
+                cwd=base, env={**os.environ, 'LAB_CONFIG': json.dumps(lab_config),
+                               'RUNNER_TEMP': str(base),
+                               'DEDA_PHONE_SCOPE': 'ordinary-google-home-settings'},
                 text=True, capture_output=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
