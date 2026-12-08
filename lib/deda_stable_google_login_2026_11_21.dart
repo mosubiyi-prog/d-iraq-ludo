@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'deda_auth_session_runtime.dart';
 import 'deda_google_account_session.dart';
-import 'deda_session_transition_gate.dart' show DedaSessionAuthKind;
+import 'deda_session_transition_gate.dart' show DedaSessionAuthKind, DedaStaleSessionTransition, DedaSessionTransitionDenied;
 
 /// Phase 2 is opt-in. The legacy published account and administrative login
 /// remain untouched until full local DEDA enrollment and map/admin QA passes.
@@ -75,6 +75,46 @@ class DedaStableGoogleLoginPolicy {
         actualIsAnonymous: currentIsAnonymous,
         providerIds: providerIds,
       );
+}
+
+/// QA-only bounded diagnostics: never expose exception messages or credentials.
+String dedaGoogleQaMarker(String stage, Object error, {required bool detailed}) {
+  if (!detailed || stage != 'auth') return 'DEDA-$stage';
+  if (error is DedaStaleSessionTransition) return 'DEDA-auth-session';
+  if (error is DedaSessionTransitionDenied) return 'DEDA-auth-guard';
+  if (error is StateError &&
+      error.message == 'deda-google-verified-principal-mismatch') {
+    return 'DEDA-auth-principal';
+  }
+  if (error is FirebaseAuthException) {
+    // Firebase sometimes exposes only "unknown" or "invalid-credential".
+    // Match fixed service labels; never return any substring of the message.
+    const reasons = <String, String>{
+      'API_KEY_ANDROID_APP_BLOCKED': 'android-key-restriction',
+      'API_KEY_SERVICE_BLOCKED': 'auth-api-restriction',
+      'INVALID_CERT_HASH': 'certificate-rejected',
+      'INVALID_IDP_RESPONSE': 'idp-response',
+      'INVALID_CREDENTIAL_OR_PROVIDER_ID': 'idp-credential',
+      'INVALID_AUDIENCE': 'audience',
+      'OPERATION_NOT_ALLOWED': 'operation-not-allowed',
+    };
+    final message = error.message ?? '';
+    for (final reason in reasons.entries) {
+      if (RegExp('\\b${reason.key}\\b').hasMatch(message)) {
+        return 'DEDA-firebase-${reason.value}';
+      }
+    }
+    const allowed = <String>{
+      'account-exists-with-different-credential', 'app-not-authorized',
+      'invalid-api-key', 'invalid-credential', 'internal-error',
+      'network-request-failed', 'operation-not-allowed', 'too-many-requests',
+      'unauthorized-domain', 'user-disabled', 'invalid-user-token',
+      'user-token-expired', 'web-client-id-required', 'unknown',
+    };
+    return allowed.contains(error.code)
+        ? 'DEDA-firebase-${error.code}' : 'DEDA-firebase-other';
+  }
+  return 'DEDA-auth-other';
 }
 
 abstract class DedaGoogleCredentialProvider {
