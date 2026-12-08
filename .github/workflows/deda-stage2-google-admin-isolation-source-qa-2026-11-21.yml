@@ -1215,7 +1215,9 @@ jobs:
           unset DEDA_KEYSTORE_BASE64
           extra_defines=()
           if [[ "$DEDA_PHONE_SCOPE" == 'ordinary-google-home-settings' ]]; then
+            # The chooser service and same-UID handoff both require this opt-in.
             extra_defines+=(
+              --dart-define=DEDA_STABILITY_GOOGLE_LOGIN=true
               --dart-define=DEDA_LAB_GOOGLE_HOME_PROJECTION=true
               --dart-define=DEDA_LAB_GOOGLE_SETTINGS_CONTROLS_QA=true
             )
