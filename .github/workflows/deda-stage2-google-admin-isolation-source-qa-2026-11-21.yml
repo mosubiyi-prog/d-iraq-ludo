@@ -1226,9 +1226,15 @@ jobs:
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           signer="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
           analyzer="$(find "$sdk/cmdline-tools" -type f -name apkanalyzer | head -n 1)"
-          "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/deda-owner-cert.txt"
+          if [[ "${DEDA_PHONE_SEPARATE:-}" == 'true' ]]; then
+            "$signer" sign --ks android/app/deda-release.jks \
+              --ks-key-alias "$DEDA_KEY_ALIAS" --ks-pass env:DEDA_STORE_PASSWORD \
+              --key-pass env:DEDA_KEY_PASSWORD --out "$RUNNER_TEMP/deda-resigned-qa.apk" "$apk"
+            mv "$RUNNER_TEMP/deda-resigned-qa.apk" "$apk"
+          fi
+          "$signer" verify --verbose --print-certs-pem "$apk" > "$RUNNER_TEMP/deda-owner-cert.txt"
           python3 - "$GITHUB_WORKSPACE/google-services.json" "$RUNNER_TEMP/deda-owner-cert.txt" <<'PY'
-          import json, os, re, sys
+          import hashlib, json, os, re, ssl, sys
           from pathlib import Path
           ordinary = os.environ['DEDA_PHONE_SCOPE'] == 'ordinary-google-home-settings'
           if ordinary:
@@ -1250,11 +1256,20 @@ jobs:
           if separate:
               assert ordinary
               registered = {'f5d7e13309be6f7af76798a60d72bac880005c58'}
-          actual = re.findall(r'(?im)^Signer #\d+ certificate SHA-1 digest: ([0-9a-f]{40})$',
-                              Path(sys.argv[2]).read_text())
-          assert len(actual) == 1 and actual[0].lower() in registered, 'Google Android signer mismatch'
+          report = Path(sys.argv[2])
+          certs = re.findall(r'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----',
+                             report.read_text(), re.S)
+          assert len(certs) == 1, f'expected one verified APK signing certificate, got {len(certs)}'
+          der = ssl.PEM_cert_to_DER_cert(certs[0])
+          sha1 = hashlib.sha1(der).hexdigest()
+          sha256 = hashlib.sha256(der).hexdigest()
+          assert sha256 == 'a53d855b82d1280f324037428421838139ecf2e30174f9fcd0bd1878698b5f4a', (
+              'APK signing certificate SHA-256 mismatch: ' + sha256)
+          assert sha1 in registered, 'APK certificate SHA-1 is not registered for Google: ' + sha1
+          print('PASS_APK_CERTIFICATE_MATCHES_GOOGLE_REGISTRATION')
+          report.write_text(f'APK signing certificate SHA-1: {sha1}\n'
+                            f'APK signing certificate SHA-256: {sha256}\n')
           PY
-          grep -Fi 'certificate SHA-256 digest: a53d855b82d1280f324037428421838139ecf2e30174f9fcd0bd1878698b5f4a' "$RUNNER_TEMP/deda-owner-cert.txt"
           "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/deda-owner-manifest.xml"
           aapt="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
           "$aapt" dump resources "$apk" > "$RUNNER_TEMP/deda-owner-resources.txt"
