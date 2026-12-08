@@ -191,7 +191,13 @@ jobs:
           QA_TRIGGER_COMMIT: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          if [[ "$ORDINARY_PHONE_QA" == 'true' || "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ]]; then
+          if [[ "$QA_TRIGGER_COMMIT" == 'Build isolated DEDA 100458 phone QA' ]]; then
+            test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
+            test "$GITHUB_EVENT_NAME" = push
+            echo 'DEDA_PHONE_VERSION=100458' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings' >> "$GITHUB_ENV"
+            echo 'DEDA_PHONE_SEPARATE=true' >> "$GITHUB_ENV"
+          elif [[ "$ORDINARY_PHONE_QA" == 'true' || "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ]]; then
             test "$GITHUB_REF" = refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20
             [[ ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ORDINARY_PHONE_QA" == 'true' ) ||
                ( "$GITHUB_EVENT_NAME" == push && "$QA_TRIGGER_COMMIT" == 'Build private DEDA 100458 phone QA' ) ]]
@@ -214,8 +220,10 @@ jobs:
           project = cfg.get('project_info', {})
           assert project.get('project_id') == 'deda-qa-uid-lab-20261108'
           assert str(project.get('project_number')) == '180856267046'
-          package = 'com.diraq.ludo.d_iraq_ludo'
-          app_id = '1:180856267046:android:058b127011467cd48121e7'
+          separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+          package = 'com.deda.qa.uiddevice' if separate else 'com.diraq.ludo.d_iraq_ludo'
+          app_id = ('1:180856267046:android:4c5670efc62169738121e7' if separate
+                    else '1:180856267046:android:058b127011467cd48121e7')
           apps = [c for c in cfg.get('client', [])
                   if c.get('client_info', {}).get('android_client_info', {}).get('package_name') == package
                   and c.get('client_info', {}).get('mobilesdk_app_id') == app_id]
@@ -920,14 +928,19 @@ jobs:
           s=gradle.read_text()
           assert re.findall(r'applicationId\s*=\s*"([^"]+)"',s)==['com.deda.qa.uiddevice']
           assert 'signingConfig = signingConfigs.getByName("release")' in s
-          once(gradle,'applicationId = "com.deda.qa.uiddevice"','applicationId = "com.diraq.ludo.d_iraq_ludo"')
+          separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+          if not separate:
+              once(gradle,'applicationId = "com.deda.qa.uiddevice"','applicationId = "com.diraq.ludo.d_iraq_ludo"')
           opts=Path('lib/deda_stage02_lab_options_2026_11_25.dart')
           guard=Path('lib/deda_stage02_lab_single_uid_2026_11_25.dart')
           assert 'deda-qa-uid-lab-20261108' in opts.read_text()
           assert 'deda-25b88' not in opts.read_text()
           assert 'PLmG06Uhhheef1hDE2MLfX6DEpg2' in guard.read_text()
-          once(opts,old,new)
-          once(guard,old,new)
+          if separate:
+              assert old in opts.read_text() and old in guard.read_text()
+          else:
+              once(opts,old,new)
+              once(guard,old,new)
           main=Path('lib/main.dart').read_text()
           assert main.count('stage02Lab.main()')==1
           assert main.count('_dedaStage01HeldOriginalMain(')==1
@@ -942,6 +955,7 @@ jobs:
           from pathlib import Path
           import re, xml.etree.ElementTree as ET
           from PIL import Image
+          import os
           ns='{http://schemas.android.com/apk/res/android}'
           ET.register_namespace('android',ns[1:-1])
           ET.register_namespace('tools','http://schemas.android.com/tools')
@@ -950,7 +964,8 @@ jobs:
           app=tree.getroot().find('application')
           assert app.get(ns+'label')=='DEDA QA'
           assert app.get(ns+'icon')=='@mipmap/deda_qa_launcher'
-          app.set(ns+'label','DEDA')
+          separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+          app.set(ns+'label','DEDA QA' if separate else 'DEDA')
           app.set(ns+'icon','@mipmap/ic_launcher')
           if ns+'roundIcon' in app.attrib:
               app.set(ns+'roundIcon','@mipmap/ic_launcher')
@@ -1223,12 +1238,18 @@ jobs:
           else:
               config = json.loads(Path(sys.argv[1]).read_text())
               assert config['project_info']['project_id'] == 'deda-25b88'
-          package = 'com.diraq.ludo.d_iraq_ludo'
+          separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+          package = 'com.deda.qa.uiddevice' if separate else 'com.diraq.ludo.d_iraq_ludo'
           registered = {oauth['android_info']['certificate_hash'].lower()
                         for client in config['client']
                         if client['client_info']['android_client_info']['package_name'] == package
                         for oauth in client['oauth_client']
                         if oauth['client_type'] == 1 and oauth['android_info']['package_name'] == package}
+          # Pin the public digest confirmed in the refreshed isolated-app export.
+          # The older CI project config still supplies the same Web client.
+          if separate:
+              assert ordinary
+              registered = {'f5d7e13309be6f7af76798a60d72bac880005c58'}
           actual = re.findall(r'(?im)^Signer #\d+ certificate SHA-1 digest: ([0-9a-f]{40})$',
                               Path(sys.argv[2]).read_text())
           assert len(actual) == 1 and actual[0].lower() in registered, 'Google Android signer mismatch'
@@ -1242,16 +1263,18 @@ jobs:
           from pathlib import Path
           root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'deda-owner-manifest.xml').getroot()
           ns='{http://schemas.android.com/apk/res/android}'
-          assert root.get('package')=='com.diraq.ludo.d_iraq_ludo'
+          separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+          package = 'com.deda.qa.uiddevice' if separate else 'com.diraq.ludo.d_iraq_ludo'
+          assert root.get('package')==package
           assert root.get(ns+'versionCode')==os.environ['DEDA_PHONE_VERSION']
           app=root.find('application')
           assert app.get(ns+'allowBackup')=='false'
           assert app.get(ns+'debuggable','false')=='false'
-          assert app.get(ns+'label')=='DEDA'
+          assert app.get(ns+'label')==('DEDA QA' if separate else 'DEDA')
           icon=app.get(ns+'icon','')
           if icon!='@mipmap/ic_launcher':
               resources=(Path(os.environ['RUNNER_TEMP'])/'deda-owner-resources.txt').read_text()
-              ids=re.findall(r'\b(?:spec )?resource (0x[0-9a-fA-F]{8}) com\.diraq\.ludo\.d_iraq_ludo:mipmap/ic_launcher:',resources)
+              ids=re.findall(r'\b(?:spec )?resource (0x[0-9a-fA-F]{8}) '+re.escape(package)+r':mipmap/ic_launcher:',resources)
               icon_ref=re.fullmatch(r'@(?:ref/)?0x([0-9a-fA-F]{8})',icon)
               assert icon_ref and icon_ref.group(1).lower() in {
                   item.lower().removeprefix('0x') for item in ids
@@ -1308,7 +1331,8 @@ jobs:
           from pathlib import Path
           sys.path.insert(0,'tools/app_stability/app_package')
           import stage02_lab_android_runtime_2026_11_25 as runtime
-          runtime.PACKAGE='com.diraq.ludo.d_iraq_ludo'
+          runtime.PACKAGE=('com.deda.qa.uiddevice' if os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+                           else 'com.diraq.ludo.d_iraq_ludo')
           apk=Path(os.environ['DEDA_STAGE1_SOURCE'])/'build/app/outputs/flutter-apk/app-release.apk'
           component=runtime.PACKAGE+'/.MainActivity'
           runtime.adb('install','-r',str(apk))
@@ -1347,7 +1371,7 @@ jobs:
       - name: Upload encrypted owner candidate with verified package evidence
         uses: actions/upload-artifact@v4
         with:
-          name: DEDA-${{ env.DEDA_PHONE_VERSION }}-original-package-signature-candidate
+          name: DEDA-${{ env.DEDA_PHONE_VERSION }}-${{ env.DEDA_PHONE_SEPARATE == 'true' && 'isolated-phone-signature-candidate' || 'original-package-signature-candidate' }}
           path: ${{ runner.temp }}/deda-owner-package-proof/*
           if-no-files-found: error
           retention-days: 3
