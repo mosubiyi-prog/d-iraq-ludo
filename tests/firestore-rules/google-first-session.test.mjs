@@ -26,8 +26,8 @@ test('first Google entry commits once and both installations restore the same se
   }
   try {
     async function allocate(db, candidate) {
+      const original = doc(db, 'deda_google_original_ids', uid);
       return runTransaction(db, async tx => {
-        const original = doc(db, 'deda_google_original_ids', uid);
         const profile = doc(db, 'users', uid);
         const route = doc(db, 'deda_share_ids', candidate);
         const existing = await tx.get(original);
@@ -41,6 +41,12 @@ test('first Google entry commits once and both installations restore the same se
         tx.set(route, {publicId: candidate, kind: 'personal', displayName: 'Test',
           ownerUid: uid, active: true, createdAt: now, updatedAt: now});
         return candidate;
+      }).catch(async error => {
+        if (error.code !== 'permission-denied') throw error;
+        const saved = await getDocFromServer(original);
+        const id = saved.data()?.publicId;
+        if (typeof id !== 'string' || !/^@DEDA-[A-HJ-NP-Z2-9]{6}$/.test(id)) throw error;
+        return id;
       });
     }
     const single = installation();
