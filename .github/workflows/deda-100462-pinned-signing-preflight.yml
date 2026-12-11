@@ -1,0 +1,105 @@
+name: DEDA 100462 private-source signing preflight
+on:
+  push:
+    branches: ['qa/100462-signing-preflight']
+    paths: ['.github/workflows/deda-100462-pinned-signing-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+      - name: Verify private source without publishing it
+        env:
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import gzip
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+          
+          BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
+          REV = '258979da531c78bab456f3c4bb9b674aa1c2090f'
+          PATCH_HASH = '656fb2e8c8fe073974b0921e033dcd712e59c466fc3f43a351212db723d2b360'
+          LIMIT = 1_107_088
+          URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
+                 'contents/qa/deda-100462-source.patch.gz?ref=' + REV)
+          
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          
+          def fetch():
+              token = os.environ.pop('DEDA_QA_SOURCE_READ_TOKEN', '')
+              if not token:
+                  sys.exit('DEDA_QA_SOURCE_READ_PERMISSION_NOT_CONFIGURED')
+              try:
+                  request = Request(URL, headers={
+                      'Authorization': 'Bearer ' + token,
+                      'Accept': 'application/vnd.github.raw+json',
+                      'User-Agent': 'deda-pinned-qa-build'})
+                  with build_opener(NoRedirect).open(request, timeout=30) as result:
+                      return result.read(300_001)
+              except (OSError, HTTPError):
+                  sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
+          
+          def git(*args):
+              return subprocess.run(['git', *args], check=True, capture_output=True).stdout
+          
+          def main():
+              mode = sys.argv[1:]
+              if mode and not (len(mode) == 2 and mode[0] == '--local-test'):
+                  sys.exit('USAGE: verify_and_apply.py [--local-test path]')
+              if git('rev-parse', 'HEAD').decode().strip() != BASE or git('status', '--porcelain'):
+                  sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
+              if mode:
+                  with Path(mode[1]).open('rb') as f:
+                      body = f.read(300_001)
+              else:
+                  body = fetch()
+              if len(body) != 299_820:
+                  sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
+              with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                  data = stream.read(LIMIT + 1)
+              if len(data) != LIMIT or hashlib.sha256(data).hexdigest() != PATCH_HASH:
+                  sys.exit('DEDA_QA_BUNDLE_DIGEST_MISMATCH')
+              with tempfile.TemporaryDirectory() as folder:
+                  patch = Path(folder) / 'input.patch'
+                  patch.write_bytes(data)
+                  git('apply', '--check', str(patch))
+                  git('apply', str(patch))
+                  git('diff', '--check')
+              print('PASS_DEDA_100462_PINNED_PRIVATE_SOURCE')
+          
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (subprocess.CalledProcessError, OSError):
+                  sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
+          PY
+      - name: Check build transport without printing private test output
+        run: |
+          python3 -m unittest discover -s test -p test_deda_sections_qa_transport.py > "$RUNNER_TEMP/deda-qa-tests.log" 2>&1 && echo PASS_QA_TRANSPORT_10
+      - name: Check signing and delivery prerequisites without reading their values into logs
+        env:
+          HAS_SIGNER: ${{ secrets.DEDA_KEYSTORE_BASE64 != '' && secrets.DEDA_KEY_ALIAS != '' && secrets.DEDA_STORE_PASSWORD != '' && secrets.DEDA_KEY_PASSWORD != '' }}
+          HAS_LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG != '' }}
+          HAS_RECIPIENT: ${{ secrets.DEDA_SECTIONS_RECIPIENT_CERT_PEM != '' && vars.DEDA_SECTIONS_RECIPIENT_CERT_SHA256 != '' }}
+          HAS_RULE_REVIEW: ${{ vars.DEDA_SECTIONS_REVIEWED_RULES_SHA256 != '' }}
+        run: |
+          printf 'Existing signer configured: %s\nQA config present: %s\nPrivate delivery configured: %s\nReviewed rules digest configured: %s\n' "$HAS_SIGNER" "$HAS_LAB_CONFIG" "$HAS_RECIPIENT" "$HAS_RULE_REVIEW"
