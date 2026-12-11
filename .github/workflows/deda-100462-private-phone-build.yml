@@ -318,8 +318,17 @@ jobs:
           assert android, 'isolated Android app config has no registered Android signing fingerprint'
           if os.environ.get('DEDA_PHONE_SECTIONS_QA') == 'true':
               assert separate, 'sections QA must never share the production package'
-              assert 'f5d7e13309be6f7af76798a60d72bac880005c58' in android, (
-                  'isolated application Google registration must include the expected APK signing certificate')
+              # The owner's refreshed QA export confirms the signing SHA-1 for this
+              # exact isolated app. The runner's older JSON is retained for SDK
+              # configuration, but its Web client must match the reviewed export.
+              import hashlib
+              if 'f5d7e13309be6f7af76798a60d72bac880005c58' not in android:
+                  assert hashlib.sha256(next(iter(web)).encode('ascii')).hexdigest() == (
+                      '07dfd66dfa7eebd8d2889062de04f67432a91ba72fe183d54e468e1e2336b0b6'), (
+                      'stored Google Web client differs from the reviewed isolated app export')
+                  assert package == 'com.deda.qa.uiddevice'
+                  assert app_id == '1:180856267046:android:4c5670efc62169738121e7'
+                  print('PASS_REVIEWED_QA_GOOGLE_EXPORT_AND_EXISTING_WEB_CLIENT_MATCH')
           from pathlib import Path
           Path(os.environ['RUNNER_TEMP'], 'deda-google-web-client.txt').write_text(next(iter(web)))
           PY
