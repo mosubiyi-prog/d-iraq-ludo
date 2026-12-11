@@ -38,11 +38,11 @@ jobs:
           from urllib.request import HTTPRedirectHandler, Request, build_opener
 
           BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
-          REV = '4076761105024ae8c8fc3ea4eafa8baf18bfefa9'
-          PATCH_HASH = '90e7340fac730cbf59cb3aa9907b72494efc4fead1e1328e0dad27be4895e63b'
-          LIMIT = 1_111_000
+          REV = '01325a5ea272946b9f81eea3d56f38540bdade3c'
+          PATCH_HASH = '6f5878ed5a90dd409fa30f4a482f336cfa545baa503170f272d7d33b3c9a6520'
+          LIMIT = 1_112_665
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
-                 'contents/qa/deda-100462-makani-check-fixed.patch.gz?ref=' + REV)
+                 'contents/qa/deda-100462-support-fixed.patch.gz?ref=' + REV)
 
           class NoRedirect(HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -58,7 +58,7 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      return result.read(300_567)
+                      return result.read(300_915)
               except (OSError, HTTPError):
                   sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
 
@@ -73,10 +73,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(300_567)
+                      body = f.read(300_915)
               else:
                   body = fetch()
-              if len(body) != 300_566:
+              if len(body) != 300_914:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
@@ -171,11 +171,11 @@ jobs:
           from urllib.request import HTTPRedirectHandler, Request, build_opener
 
           BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
-          REV = '4076761105024ae8c8fc3ea4eafa8baf18bfefa9'
-          PATCH_HASH = '90e7340fac730cbf59cb3aa9907b72494efc4fead1e1328e0dad27be4895e63b'
-          LIMIT = 1_111_000
+          REV = '01325a5ea272946b9f81eea3d56f38540bdade3c'
+          PATCH_HASH = '6f5878ed5a90dd409fa30f4a482f336cfa545baa503170f272d7d33b3c9a6520'
+          LIMIT = 1_112_665
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
-                 'contents/qa/deda-100462-makani-check-fixed.patch.gz?ref=' + REV)
+                 'contents/qa/deda-100462-support-fixed.patch.gz?ref=' + REV)
 
           class NoRedirect(HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -191,7 +191,7 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      return result.read(300_567)
+                      return result.read(300_915)
               except (OSError, HTTPError):
                   sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
 
@@ -206,10 +206,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(300_567)
+                      body = f.read(300_915)
               else:
                   body = fetch()
-              if len(body) != 300_566:
+              if len(body) != 300_914:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
@@ -244,7 +244,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Verify approved isolated source and private recipient before section build
         env:
-          DEDA_SECTIONS_APPROVED_COMMIT: '4076761105024ae8c8fc3ea4eafa8baf18bfefa9'
+          DEDA_SECTIONS_APPROVED_COMMIT: '01325a5ea272946b9f81eea3d56f38540bdade3c'
           DEDA_SECTIONS_REVIEWED_RULES_SHA256: '37877f49f945f360a3d56c754f8ac0fbb7a6d95b827339135eaa4d001a298c48'
           DEDA_SECTIONS_RECIPIENT_CERT_SHA256: '946415f14e26abd4c13bc20b0eebf17b4a9ce18d9f9cb0104390397da4c99207'
           DEDA_SECTIONS_RECIPIENT_CERT_PEM: |
@@ -277,7 +277,7 @@ jobs:
           set -euo pipefail
           # This helper expects the SHA of the application source under review,
           # not the different orchestration repository commit SHA.
-          GITHUB_SHA='4076761105024ae8c8fc3ea4eafa8baf18bfefa9' python3 tools/app_stability/app_package/prepare_ordinary_sections_qa_delivery.py \
+          GITHUB_SHA='01325a5ea272946b9f81eea3d56f38540bdade3c' python3 tools/app_stability/app_package/prepare_ordinary_sections_qa_delivery.py \
             --output "$RUNNER_TEMP/deda-sections-review-recipient.pem" --github-env "$GITHUB_ENV"
       - name: Verify Google registration before compiling phone QA
         if: env.DEDA_PHONE_SCOPE == 'ordinary-google-home-settings'
@@ -1753,11 +1753,11 @@ jobs:
           from urllib.request import HTTPRedirectHandler, Request, build_opener
 
           BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
-          REV = '4076761105024ae8c8fc3ea4eafa8baf18bfefa9'
-          PATCH_HASH = '90e7340fac730cbf59cb3aa9907b72494efc4fead1e1328e0dad27be4895e63b'
-          LIMIT = 1_111_000
+          REV = '01325a5ea272946b9f81eea3d56f38540bdade3c'
+          PATCH_HASH = '6f5878ed5a90dd409fa30f4a482f336cfa545baa503170f272d7d33b3c9a6520'
+          LIMIT = 1_112_665
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
-                 'contents/qa/deda-100462-makani-check-fixed.patch.gz?ref=' + REV)
+                 'contents/qa/deda-100462-support-fixed.patch.gz?ref=' + REV)
 
           class NoRedirect(HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -1773,7 +1773,7 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      return result.read(300_567)
+                      return result.read(300_915)
               except (OSError, HTTPError):
                   sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
 
@@ -1788,10 +1788,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(300_567)
+                      body = f.read(300_915)
               else:
                   body = fetch()
-              if len(body) != 300_566:
+              if len(body) != 300_914:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
