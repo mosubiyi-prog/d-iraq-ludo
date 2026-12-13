@@ -159,3 +159,48 @@ jobs:
               raise SystemExit("LAB_RULE_PERMISSIONS_NOT_CONFIRMED")
           print("PASS_ACTIVE_TEMPORARY_LAB_RULE_PERMISSIONS_NO_WRITES")
           PY
+
+      - name: Check isolated reward worker federation
+        id: reward-worker-readonly-auth
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/iam.test
+          create_credentials_file: false
+      - name: Audit the reward worker IAM permissions without touching data
+        env:
+          WORKER_PERMISSION_TOKEN: ${{ steps.reward-worker-readonly-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+          expected = {"datastore.databases.get", "datastore.entities.get", "datastore.entities.list",
+                      "datastore.entities.create", "datastore.entities.update"}
+          excluded = {"datastore.entities.delete", "datastore.databases.delete", "firebaseauth.users.update",
+                      "firebaserules.rulesets.create", "firebaserules.releases.update",
+                      "resourcemanager.projects.setIamPolicy"}
+          auth_read = "firebaseauth.users.get"
+          token = os.environ.pop("WORKER_PERMISSION_TOKEN", "")
+          if not token:
+              raise SystemExit("QA_REWARD_PERMISSION_TOKEN_MISSING")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          endpoint = "https://cloudresourcemanager.googleapis.com/v1/projects/deda-qa-uid-lab-20261108:testIamPermissions"
+          req = urllib.request.Request(endpoint, method="POST",
+              data=json.dumps({"permissions":sorted(expected | excluded | {auth_read})}).encode(),
+              headers={"Authorization":"Bearer " + token,"Content-Type":"application/json"})
+          try:
+              with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
+                  granted = set(json.load(response).get("permissions", []))
+          except urllib.error.HTTPError as e:
+              raise SystemExit(f"QA_REWARD_PERMISSION_CHECK_HTTP_{e.code}") from None
+          if granted & excluded:
+              raise SystemExit("QA_REWARD_WORKER_UNEXPECTED_PRIVILEGE")
+          print("PASS_QA_REWARD_WORKER_FEDERATION_NO_WRITES")
+          print("QA_REWARD_DATA_PERMISSION_COUNT", len(granted & expected), "of", len(expected))
+          print("QA_REWARD_AUTH_STATUS_READ", "present" if auth_read in granted else "absent")
+          PY
