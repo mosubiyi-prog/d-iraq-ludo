@@ -203,4 +203,6 @@ jobs:
           print("PASS_QA_REWARD_WORKER_FEDERATION_NO_WRITES")
           print("QA_REWARD_DATA_PERMISSION_COUNT", len(granted & expected), "of", len(expected))
           print("QA_REWARD_AUTH_STATUS_READ", "present" if auth_read in granted else "absent")
+          if granted & expected != expected:
+              raise SystemExit("QA_REWARD_DATA_PERMISSIONS_NOT_CONFIRMED")
           PY
