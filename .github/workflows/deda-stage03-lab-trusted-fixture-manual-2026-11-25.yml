@@ -115,3 +115,47 @@ jobs:
           print("LAB_RULES_SHA256", hashlib.sha256(files[0]["content"].encode("utf-8")).hexdigest())
           print("PASS_LAB_ACTIVE_RULES_READ_ONLY")
           PY
+
+      - name: Lab permission-test token only
+        id: lab-permissions-auth
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/iam.test
+          create_credentials_file: false
+      - name: Verify temporary lab rule permissions without writes
+        env:
+          LAB_PERMISSION_TOKEN: ${{ steps.lab-permissions-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+          token = os.environ.pop("LAB_PERMISSION_TOKEN", "")
+          if not token:
+              raise SystemExit("LAB_PERMISSION_TOKEN_MISSING")
+          wanted = {"firebaserules.rulesets.create", "firebaserules.releases.update"}
+          excluded = {"firebaserules.rulesets.delete", "firebaserules.releases.delete",
+                      "firebaserules.releases.create", "datastore.entities.update",
+                      "datastore.entities.delete", "firebaseauth.users.update",
+                      "resourcemanager.projects.setIamPolicy"}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          url = "https://cloudresourcemanager.googleapis.com/v1/projects/deda-qa-uid-lab-20261108:testIamPermissions"
+          req = urllib.request.Request(url, method="POST",
+              data=json.dumps({"permissions":sorted(wanted | excluded)}).encode(),
+              headers={"Authorization":"Bearer " + token,"Content-Type":"application/json"})
+          try:
+              with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as resp:
+                  permissions = set(json.load(resp).get("permissions", []))
+          except urllib.error.HTTPError as e:
+              raise SystemExit(f"LAB_RULE_PERMISSION_CHECK_HTTP_{e.code}") from None
+          if permissions & excluded:
+              raise SystemExit("LAB_RULE_PERMISSIONS_OVERBROAD")
+          if permissions != wanted:
+              raise SystemExit("LAB_RULE_PERMISSIONS_NOT_CONFIRMED")
+          print("PASS_ACTIVE_TEMPORARY_LAB_RULE_PERMISSIONS_NO_WRITES")
+          PY
