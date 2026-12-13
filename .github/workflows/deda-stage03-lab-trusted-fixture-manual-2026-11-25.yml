@@ -55,9 +55,9 @@ jobs:
           cd "$RUNNER_TEMP/stage03-trusted-fixture"
           node uid-trusted-live-fixture.cjs
 
-  auth-transfer-capability:
-    # Instruction 01: use only the existing lab identity. No role changes,
-    # no new keys, no account changes and no fixture execution on push.
+  active-lab-rules-read-only:
+    # Push reads only the lab Firestore Rules release and referenced ruleset.
+    # No account mutations, deployments, private document reads or fixture execution.
     if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -70,35 +70,48 @@ jobs:
           workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
           service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
           token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
           create_credentials_file: false
-      - name: Verify existing Auth transfer permission without changing IAM or Auth
+      - name: Verify only the active Firestore rules of the QA lab
         env:
           LAB_ACCESS_TOKEN: ${{ steps.lab-auth.outputs.access_token }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, os, urllib.request, urllib.error
-          wanted = {'firebaseauth.users.get', 'firebaseauth.users.update'}
-          token = os.environ.pop('LAB_ACCESS_TOKEN', '')
+          import hashlib, json, os, re, urllib.error, urllib.request
+          project = "deda-qa-uid-lab-20261108"
+          token = os.environ.pop("LAB_ACCESS_TOKEN", "")
           if not token:
-              raise SystemExit('BLOCK_EXISTING_LAB_ACCESS_TOKEN_UNAVAILABLE')
-          req = urllib.request.Request(
-              'https://cloudresourcemanager.googleapis.com/v1/projects/deda-qa-uid-lab-20261108:testIamPermissions',
-              data=json.dumps({'permissions': sorted(wanted)}).encode(),
-              headers={'Authorization': 'Bearer ' + token,
-                       'Content-Type': 'application/json'}, method='POST')
-          try:
-              with urllib.request.urlopen(req, timeout=20) as response:
-                  granted = set(json.load(response).get('permissions', []))
-          except urllib.error.HTTPError as e:
-              print('BLOCK_LAB_PERMISSION_PROBE_HTTP', e.code)
-              raise SystemExit(2)
-          except Exception:
-              raise SystemExit('BLOCK_LAB_PERMISSION_PROBE_UNAVAILABLE')
-          print('LAB_AUTH_READ_PERMISSION', 'YES' if 'firebaseauth.users.get' in granted else 'NO')
-          print('LAB_AUTH_UPDATE_PERMISSION', 'YES' if 'firebaseauth.users.update' in granted else 'NO')
-          if not wanted.issubset(granted):
-              raise SystemExit('BLOCK_EXISTING_LAB_AUTH_TRANSFER_PERMISSION')
-          print('PASS_EXISTING_LAB_AUTH_TRANSFER_PERMISSION_NO_MUTATION')
+              raise SystemExit("LAB_RULES_TOKEN_NOT_AVAILABLE")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect)
+          def read(resource, label):
+              request = urllib.request.Request(
+                  "https://firebaserules.googleapis.com/v1/" + resource,
+                  headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+                  method="GET")
+              try:
+                  with opener.open(request, timeout=20) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"LAB_RULES_{label}_HTTP_{error.code}") from None
+          release_name = f"projects/{project}/releases/cloud.firestore"
+          release = read(release_name, "RELEASE")
+          if release.get("name") not in (release_name, release_name + "/(default)"):
+              raise SystemExit("UNEXPECTED_LAB_RELEASE_NAME")
+          ruleset_name = release.get("rulesetName", "")
+          if not re.fullmatch(r"projects/" + project + r"/rulesets/[A-Za-z0-9_-]+", ruleset_name):
+              raise SystemExit("UNEXPECTED_LAB_RULESET_REFERENCE")
+          ruleset = read(ruleset_name, "RULESET")
+          if ruleset.get("name") != ruleset_name:
+              raise SystemExit("UNEXPECTED_LAB_RULESET_NAME")
+          files = ruleset.get("source", {}).get("files", [])
+          if len(files) != 1 or not isinstance(files[0].get("content"), str):
+              raise SystemExit("UNEXPECTED_LAB_RULESET_SOURCE")
+          if read(release_name, "RECHECK").get("rulesetName") != ruleset_name:
+              raise SystemExit("LAB_RULESET_CHANGED_DURING_CHECK")
+          print("LAB_RULES_SHA256", hashlib.sha256(files[0]["content"].encode("utf-8")).hexdigest())
+          print("PASS_LAB_ACTIVE_RULES_READ_ONLY")
           PY
