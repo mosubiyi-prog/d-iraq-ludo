@@ -292,7 +292,7 @@ jobs:
                   print("::add-mask::"+public)
                   print("::add-mask::"+actor)
                   os.chmod(root,0o700)
-                  with (root/"inputs.json").open("w",opener=lambda p,f: os.open(p,f,0o600)) as out:
+                  with open(root/"inputs.json","x",opener=lambda p,f: os.open(p,f,0o600)) as out:
                       json.dump({"public":public,"actor":actor},out)
                   with open(os.environ["GITHUB_OUTPUT"],"a") as out:
                       out.write("ready=true\n")
