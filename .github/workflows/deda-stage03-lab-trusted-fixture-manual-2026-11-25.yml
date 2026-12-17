@@ -55,6 +55,7 @@ jobs:
           cd "$RUNNER_TEMP/stage03-trusted-fixture"
           node uid-trusted-live-fixture.cjs
 
+  # Re-run existing isolated read-only evidence check for phone QA (2026-12-17).
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
