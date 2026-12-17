@@ -207,3 +207,90 @@ jobs:
           if granted & expected != expected:
               raise SystemExit("QA_REWARD_DATA_PERMISSIONS_NOT_CONFIRMED")
           PY
+
+      - name: Require existing configured named lab principals before checking bindings
+        id: named-admin-input
+        env:
+          QA_PUBLIC_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_PUBLIC_UID }}
+          QA_ACTOR_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_ACTOR_UID }}
+        run: |
+          set -euo pipefail
+          if [[ "${QA_PUBLIC_UID:-}" =~ ^[A-Za-z0-9_-]{6,128}$ &&
+                "${QA_ACTOR_UID:-}" =~ ^[A-Za-z0-9_-]{6,128}$ &&
+                "$QA_PUBLIC_UID" != "$QA_ACTOR_UID" ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo 'NAMED_QA_ADMIN_INPUTS_NOT_CONFIGURED'
+          fi
+      - name: Authenticate existing isolated reader for exact admin records
+        if: steps.named-admin-input.outputs.ready == 'true'
+        id: named-admin-auth
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+          create_credentials_file: false
+      - name: Check only existing named binding role and gateway without writes
+        if: steps.named-admin-input.outputs.ready == 'true'
+        env:
+          QA_PUBLIC_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_PUBLIC_UID }}
+          QA_ACTOR_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_ACTOR_UID }}
+          QA_DATA_TOKEN: ${{ steps.named-admin-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, urllib.error, urllib.parse, urllib.request
+          project = "deda-qa-uid-lab-20261108"
+          public, actor = os.environ["QA_PUBLIC_UID"], os.environ["QA_ACTOR_UID"]
+          token = os.environ.pop("QA_DATA_TOKEN", "")
+          if (not token or public == actor or
+              not all(re.fullmatch(r"[A-Za-z0-9_-]{6,128}", x) for x in (public, actor))):
+              raise SystemExit("NAMED_QA_ADMIN_READ_NOT_CONFIGURED")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect)
+          def get(collection, key, keys, label):
+              base = f"projects/{project}/databases/(default)/documents"
+              query = urllib.parse.urlencode([("mask.fieldPaths", k) for k in keys])
+              uri = f"https://firestore.googleapis.com/v1/{base}/{collection}/{key}?{query}"
+              try:
+                  req=urllib.request.Request(uri, headers={"Authorization":"Bearer "+token}, method="GET")
+                  with opener.open(req, timeout=15) as response:
+                      doc=json.load(response)
+              except urllib.error.HTTPError as error:
+                  if error.code == 404:
+                      print(f"NAMED_QA_ADMIN_{label}_MISSING")
+                      return {}
+                  raise SystemExit(f"NAMED_QA_ADMIN_{label}_READ_HTTP_{error.code}") from None
+              if doc.get("name") != f"{base}/{collection}/{key}":
+                  raise SystemExit("NAMED_QA_ADMIN_UNEXPECTED_DOCUMENT")
+              return {k: row.get("stringValue", row.get("booleanValue"))
+                      for k,row in doc.get("fields",{}).items() if k in keys}
+          link = get("admin_entry_access",public,("googleUid","adminUid","accountKey","active","status","accessType","allowedRole"),"LINK")
+          role = get("admins",actor,("uid","accountKey","role","active","status","mustChangePassword","email","displayName"),"ROLE")
+          key = role.get("accountKey")
+          if (not isinstance(key,str) or not re.fullmatch(r"9647[0-9]{9}",key) or
+              link.get("accountKey") != key):
+              raise SystemExit("NAMED_QA_ADMIN_ROLE_LINK_MISMATCH")
+          gate = get("admin_entry_access",key,("accountKey","adminUid","status","active","accessType","allowedRole"),"GATEWAY")
+          manager = "general_manager"
+          structural = (link.get("googleUid")==public and link.get("adminUid")==actor and
+                        link.get("accessType")=="google_admin_qa_binding" and link.get("allowedRole")==manager and
+                        role.get("uid")==actor and role.get("role")==manager and
+                        isinstance(role.get("email"),str) and bool(role["email"]) and
+                        isinstance(role.get("displayName"),str) and 0<len(role["displayName"])<=120 and
+                        gate.get("accountKey")==key and gate.get("adminUid")==actor and
+                        gate.get("allowedRole")==manager and gate.get("accessType")=="general_manager_gateway")
+          if not structural:
+              raise SystemExit("NAMED_QA_ADMIN_LINK_ROLE_GATEWAY_MISMATCH")
+          for kind, obj in (("LINK",link),("ROLE",role),("GATEWAY",gate)):
+              state = "ACTIVE" if obj.get("active") is True and obj.get("status")=="active" else "INACTIVE"
+              print(f"NAMED_QA_ADMIN_{kind}_{state}")
+          print("NAMED_QA_ADMIN_PASSWORD_CHANGE_" + ("CLEAR" if role.get("mustChangePassword", False) is False else "REQUIRED"))
+          print("PASS_EXACT_LAB_ADMIN_BINDINGS_READ_ONLY_NO_WRITES")
+          PY
