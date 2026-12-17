@@ -263,7 +263,7 @@ jobs:
           if not token:
               raise SystemExit("NAMED_QA_ADMIN_PRIVATE_SOURCE_UNAVAILABLE")
           url=f"https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/admin-proof/{run}-{attempt}.b64?ref=qa%2Fdeda-admin-proof-envelope"
-          end=time.monotonic()+170
+          end=time.monotonic()+230
           try:
               while time.monotonic()<end:
                   req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json"})
