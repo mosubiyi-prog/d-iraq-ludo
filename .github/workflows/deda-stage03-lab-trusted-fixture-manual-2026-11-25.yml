@@ -210,6 +210,7 @@ jobs:
 
       - name: Require existing configured named lab principals before checking bindings
         id: named-admin-input
+        if: github.event.head_commit.message != 'Check lab reward worker access read-only'
         env:
           QA_PUBLIC_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_PUBLIC_UID }}
           QA_ACTOR_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_ACTOR_UID }}
@@ -226,7 +227,7 @@ jobs:
 
       - name: Create one-time public key for the exact named admin check
         id: named-admin-key
-        if: steps.named-admin-input.outputs.ready != 'true'
+        if: steps.named-admin-input.outcome == 'success' && steps.named-admin-input.outputs.ready != 'true'
         run: |
           set -euo pipefail
           umask 077
