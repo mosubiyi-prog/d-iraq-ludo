@@ -252,11 +252,18 @@ jobs:
           if not isinstance(identity, dict) or identity.get("users"):
               raise SystemExit("LAB_SERVICE_AUTH_EXPECTED_EMPTY_PROBE")
           print("PASS_LAB_REWARD_AUTH_ENDPOINT_EMPTY_LOOKUP",flush=True)
-          expected=f"projects/{project}/databases/(default)"
-          db = call("FIRESTORE","https://firestore.googleapis.com/v1/"+expected)
-          if db.get("name")!=expected:
-              raise SystemExit("LAB_SERVICE_DATABASE_SCOPE_MISMATCH")
-          print("PASS_LAB_REWARD_DB_METADATA_NO_DATA_WRITES",flush=True)
+          # Use the actual document-read API. Administrative database metadata
+          # is a separate permission this worker deliberately does not need.
+          path=f"projects/{project}/databases/(default)/documents/deda_sessions/{uid}"
+          req=urllib.request.Request("https://firestore.googleapis.com/v1/"+path,
+                                     headers={"Authorization":"Bearer " + access_token})
+          try:
+              with opener.open(req,timeout=15):
+                  raise SystemExit("LAB_SERVICE_FIRESTORE_EXPECTED_MISSING_PROBE")
+          except urllib.error.HTTPError as error:
+              if error.code!=404 or json.loads(error.read(4096)).get("error",{}).get("status")!="NOT_FOUND":
+                  raise SystemExit(f"LAB_SERVICE_FIRESTORE_HTTP_{error.code}") from None
+          print("PASS_LAB_REWARD_FIRESTORE_MISSING_DOC_NO_DATA_WRITES",flush=True)
           PY
 
       - name: Require existing configured named lab principals before checking bindings
