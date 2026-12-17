@@ -317,6 +317,7 @@ jobs:
       - name: Check only existing named binding role and gateway without writes
         if: steps.named-admin-input.outputs.ready == 'true' || steps.named-admin-envelope.outputs.ready == 'true'
         env:
+          QA_TIMED_LEASE_APPROVED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.run_attempt == 1 && github.event.head_commit.message == 'Activate authorized timed lab admin lease' && steps.named-admin-envelope.outputs.ready == 'true' }}
           QA_PUBLIC_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_PUBLIC_UID }}
           QA_ACTOR_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_ACTOR_UID }}
           QA_DATA_TOKEN: ${{ steps.named-admin-auth.outputs.access_token }}
@@ -330,7 +331,8 @@ jobs:
           sealed=Path(os.environ["RUNNER_TEMP"])/"deda-admin-envelope"/"inputs.json"
           if sealed.is_file():
               ids=json.loads(sealed.read_text())
-              sealed.unlink()
+              if os.environ.get('QA_TIMED_LEASE_APPROVED')!='true':
+                  sealed.unlink()
               public,actor=ids["public"],ids["actor"]
           token = os.environ.pop("QA_DATA_TOKEN", "")
           if (not token or public == actor or
@@ -380,3 +382,178 @@ jobs:
           print("NAMED_QA_ADMIN_PASSWORD_CHANGE_" + ("CLEAR" if role.get("mustChangePassword", False) is False else "REQUIRED"))
           print("PASS_EXACT_LAB_ADMIN_BINDINGS_READ_ONLY_NO_WRITES")
           PY
+
+      - name: Use the existing isolated rules publisher for the authorized timed lease
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.run_attempt == 1 && github.event.head_commit.message == 'Activate authorized timed lab admin lease' && steps.named-admin-envelope.outputs.ready == 'true' }}
+        id: qa-lease-publish-auth
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase
+          create_credentials_file: false
+      - name: Activate only the verified three existing lab records with a server-side expiry
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.run_attempt == 1 && github.event.head_commit.message == 'Activate authorized timed lab admin lease' && steps.named-admin-envelope.outputs.ready == 'true' }}
+        env:
+          QA_RULE_TOKEN: ${{ steps.qa-lease-publish-auth.outputs.access_token }}
+          QA_DATA_TOKEN: ${{ steps.named-admin-auth.outputs.access_token }}
+          QA_EXACT_LEASE_APPROVAL: activate-exact-lab-admin-until-2026-12-20-1519Z
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, pathlib, re, sys, urllib.error, urllib.parse, urllib.request
+          PROJ='projects/deda-qa-uid-lab-20261108'
+          DB=f'{PROJ}/databases/(default)'
+          RELEASE=f'{PROJ}/releases/cloud.firestore'
+          OLD='ffdc98f5488a75ec418d150e090d99cb9f03716eb802826e49891fb40c539b5d'
+          END='2026-12-20T15:19:00Z'
+          MSEC=1797779940000
+          UTC=datetime.timezone.utc
+          assert int(datetime.datetime.fromisoformat(END).timestamp()*1000)==MSEC
+          NAME=re.compile(re.escape(PROJ)+r'/rulesets/[A-Za-z0-9_-]+')
+          UID=re.compile('[A-Za-z0-9_-]{6,128}')
+          KEY=re.compile('9647[0-9]{9}')
+          FIELDS=('active','status','qaLeaseExpiresAt')
+          class Halt(Exception): pass
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kw): return None
+          def need(test, reason):
+              if not test: raise Halt(reason)
+          def api(host,token,method,path,body=None):
+              need(host in ('firebaserules.googleapis.com','firestore.googleapis.com'),'HOST_HOLD')
+              need(path.startswith(PROJ+'/'),'PROJECT_HOLD')
+              headers={'Authorization':'Bearer '+token,'Accept':'application/json'}
+              if body is not None: headers['Content-Type']='application/json'
+              op=urllib.request.build_opener(NoRedirect)
+              req=urllib.request.Request(f'https://{host}/v1/{path}',headers=headers,method=method,
+                  data=json.dumps(body).encode() if body is not None else None)
+              try:
+                  with op.open(req,timeout=20) as r:return json.load(r)
+              except urllib.error.HTTPError as err:raise Halt(f'QA_LEASE_{method}_HTTP_{err.code}') from None
+              except (OSError,ValueError):raise Halt(f'QA_LEASE_{method}_RESPONSE_UNCONFIRMED') from None
+          def sha(s):return hashlib.sha256(s.encode()).hexdigest()
+          def render(source,pub,actor):
+              need(bool(UID.fullmatch(pub) and UID.fullmatch(actor) and pub!=actor),'PAIR_HOLD')
+              need(sha(source)==OLD,'ACTIVE_BASELINE_CHANGED')
+              marker='match /databases/{database}/documents {'
+              need(source.count(marker)==1 and 'function admittedOrdinaryGoogleHome(' in source
+                   and 'function qaTimedAdminAuthorized(' not in source,'BASELINE_LAYOUT_HOLD')
+              overlay='''
+              // Narrow existing QA admin admission. No client grants or writes.
+              function qaTimedAdminPublic() { return "__PUBLIC__"; }
+              function qaTimedAdminActor() { return "__ACTOR__"; }
+              function qaTimedAdminEnd() { return timestamp.value(__END__); }
+              function qaTimedAdminRole() {
+                return get(/databases/$(database)/documents/admins/$(qaTimedAdminActor())).data;
+              }
+              function qaTimedAdminAuthorized() {
+                let link=get(/databases/$(database)/documents/admin_entry_access/$(qaTimedAdminPublic())).data;
+                let role=qaTimedAdminRole();
+                let k=role.accountKey;
+                let gateway=get(/databases/$(database)/documents/admin_entry_access/$(k)).data;
+                return request.time < qaTimedAdminEnd() &&
+                  link.qaLeaseExpiresAt == qaTimedAdminEnd() &&
+                  role.qaLeaseExpiresAt == qaTimedAdminEnd() &&
+                  gateway.qaLeaseExpiresAt == qaTimedAdminEnd() &&
+                  link.googleUid==qaTimedAdminPublic() && link.adminUid==qaTimedAdminActor() &&
+                  link.accessType=='google_admin_qa_binding' && link.allowedRole=='general_manager' &&
+                  link.active==true && link.status=='active' && link.accountKey==k &&
+                  role.uid==qaTimedAdminActor() && role.role=='general_manager' &&
+                  role.active==true && role.status=='active' && role.get('mustChangePassword',false)==false &&
+                  role.email is string && role.email.size()>0 &&
+                  role.displayName is string && role.displayName.size()>0 && role.displayName.size()<=120 &&
+                  k.matches('^9647[0-9]{9}$') && gateway.accountKey==k && gateway.adminUid==qaTimedAdminActor() &&
+                  gateway.active==true && gateway.status=='active' &&
+                  gateway.accessType=='general_manager_gateway' && gateway.allowedRole=='general_manager';
+              }
+              function qaTimedAdminActorSession() {
+                return request.auth != null && request.auth.uid==qaTimedAdminActor() &&
+                  request.auth.token.firebase.sign_in_provider=='password' &&
+                  request.auth.token.email==qaTimedAdminRole().email && qaTimedAdminAuthorized();
+              }
+              match /admin_entry_access/{key} {
+                allow get: if key==qaTimedAdminPublic() &&
+                  admittedOrdinaryGoogleHome(qaTimedAdminPublic()) && qaTimedAdminAuthorized();
+                allow get: if qaTimedAdminActorSession() && key==qaTimedAdminRole().accountKey;
+              }
+              match /admins/{id} {
+                allow get: if id==qaTimedAdminActor() && qaTimedAdminActorSession();
+              }
+          '''
+              return source.replace(marker,marker+overlay.replace('__PUBLIC__',pub).replace('__ACTOR__',actor).replace('__END__',str(MSEC)),1)
+          def active_read(rule_token):
+              release=api('firebaserules.googleapis.com',rule_token,'GET',RELEASE)
+              name=release.get('rulesetName','')
+              need(release.get('name') in (RELEASE,RELEASE+'/(default)') and NAME.fullmatch(name),'RELEASE_SCOPE_HOLD')
+              need(bool(release.get('updateTime')),'RELEASE_UPDATE_TIME_HOLD')
+              return name,release['updateTime']
+          def rule_source(tok,name):
+              need(bool(NAME.fullmatch(name)),'RULESET_SCOPE_HOLD')
+              d=api('firebaserules.googleapis.com',tok,'GET',name)
+              fs=d.get('source',{}).get('files',[])
+              need(d.get('name')==name and len(fs)==1 and isinstance(fs[0].get('content'),str),'RULE_SOURCE_HOLD')
+              return fs[0]['content']
+          def read_doc(tok,collection,key):
+              doc=f'{DB}/documents/{collection}/{key}'
+              d=api('firestore.googleapis.com',tok,'GET',doc)
+              need(d.get('name')==doc and bool(d.get('updateTime')),'EXACT_EXISTING_RECORD_REQUIRED')
+              return d
+          def value(d,k):
+              f=d.get('fields',{}).get(k,{})
+              return f.get('stringValue',f.get('booleanValue'))
+          def structure(l,r,g,p,a,k):
+              def has(d,**vals):return all(value(d,key)==v for key,v in vals.items())
+              return (has(l,googleUid=p,adminUid=a,accountKey=k,accessType='google_admin_qa_binding',allowedRole='general_manager')
+                  and has(r,uid=a,accountKey=k,role='general_manager')
+                  and value(r,'mustChangePassword') in (False,None) and isinstance(value(r,'email'),str)
+                  and bool(value(r,'email')) and isinstance(value(r,'displayName'),str) and 0<len(value(r,'displayName'))<=120
+                  and has(g,adminUid=a,accountKey=k,accessType='general_manager_gateway',allowedRole='general_manager'))
+          def within():
+              need(datetime.datetime.now(UTC)<datetime.datetime.fromisoformat(END),'APPROVAL_WINDOW_ENDED')
+          def run(pub,actor,rule_token,data_token,approval):
+              need(approval=='activate-exact-lab-admin-until-2026-12-20-1519Z','EXPLICIT_QA_LEASE_REQUIRED')
+              need(bool(rule_token and data_token and UID.fullmatch(pub) and UID.fullmatch(actor) and pub!=actor),'INPUTS_NOT_READY')
+              within()
+              conf=active_read(rule_token)
+              old_content=rule_source(rule_token,conf[0])
+              source=render(old_content,pub,actor)
+              link=read_doc(data_token,'admin_entry_access',pub)
+              role=read_doc(data_token,'admins',actor)
+              key=value(role,'accountKey')
+              need(isinstance(key,str) and KEY.fullmatch(key),'GATEWAY_KEY_HOLD')
+              gate=read_doc(data_token,'admin_entry_access',key)
+              docs=[link,role,gate]
+              need(structure(*docs,pub,actor,key),'EXACT_ADMIN_TOPOLOGY_HOLD')
+              need(all(value(d,'active') is False and value(d,'status')=='inactive' and 'qaLeaseExpiresAt' not in d.get('fields',{}) for d in docs),'ADMIN_PREVIOUS_STATE_CHANGED')
+              staged=api('firebaserules.googleapis.com',rule_token,'POST',PROJ+'/rulesets',{'source':{'files':[{'name':'firestore.rules','content':source}]}}).get('name','')
+              need(staged!=conf[0] and bool(NAME.fullmatch(staged)) and rule_source(rule_token,staged)==source,'STAGED_RULES_NOT_VERIFIED')
+              within()
+              need(active_read(rule_token)==conf,'RELEASE_CHANGED_BEFORE_PATCH')
+              api('firebaserules.googleapis.com',rule_token,'PATCH',RELEASE,{'release':{'name':RELEASE,'rulesetName':staged},'updateMask':'rulesetName'})
+              need(active_read(rule_token)[0]==staged and rule_source(rule_token,staged)==source,'RULE_RELEASE_NOT_VERIFIED')
+              print('PASS_QA_ADMIN_TIMED_RULES_LIVE',sha(source),flush=True)
+              within()
+              update={'active':{'booleanValue':True},'status':{'stringValue':'active'},'qaLeaseExpiresAt':{'timestampValue':END}}
+              writes=[{'update':{'name':d['name'],'fields':update},'updateMask':{'fieldPaths':list(FIELDS)},'currentDocument':{'updateTime':d['updateTime']}} for d in docs]
+              # Firestore Commit is atomic. Every write is pinned to the prior snapshot.
+              # If it fails, unchanged inactive records remain closed under the live rule.
+              api('firestore.googleapis.com',data_token,'POST',DB+'/documents:commit',{'writes':writes})
+              now=[read_doc(data_token,'admin_entry_access',pub),read_doc(data_token,'admins',actor),read_doc(data_token,'admin_entry_access',key)]
+              need(structure(*now,pub,actor,key) and all(all(d.get('fields',{}).get(k)==v for k,v in update.items()) for d in now),'LEASE_READBACK_UNCONFIRMED')
+              need(active_read(rule_token)[0]==staged,'RULE_RELEASE_CHANGED_DURING_LEASE')
+              print('PASS_QA_ADMIN_TIMED_LEASE_ACTIVE_UNTIL',END,flush=True)
+          path=pathlib.Path(os.environ['RUNNER_TEMP'])/'deda-admin-envelope'/'inputs.json'
+          try:
+              ids=json.loads(path.read_text())
+              path.unlink()
+              run(ids['public'],ids['actor'],os.environ.pop('QA_RULE_TOKEN',''),
+                  os.environ.pop('QA_DATA_TOKEN',''),os.environ.pop('QA_EXACT_LEASE_APPROVAL',''))
+          except Halt as error:
+              raise SystemExit(str(error)) from None
+          PY
+      - name: Remove one-run local identity inputs
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/deda-admin-envelope/inputs.json" "$RUNNER_TEMP/deda-admin-envelope/private.pem"
