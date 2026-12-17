@@ -61,7 +61,7 @@ jobs:
     # No account mutations, deployments, private document reads or fixture execution.
     if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 6
     steps:
       - name: Existing lab-only keyless identity
         id: lab-auth
@@ -223,8 +223,88 @@ jobs:
             echo 'ready=false' >> "$GITHUB_OUTPUT"
             echo 'NAMED_QA_ADMIN_INPUTS_NOT_CONFIGURED'
           fi
+
+      - name: Create one-time public key for the exact named admin check
+        id: named-admin-key
+        if: steps.named-admin-input.outputs.ready != 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/deda-admin-envelope"
+          openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/deda-admin-envelope/private.pem"
+          openssl pkey -in "$RUNNER_TEMP/deda-admin-envelope/private.pem" -pubout -out "$RUNNER_TEMP/deda-admin-envelope/public.pem"
+      - name: Make public key available for this one run
+        if: steps.named-admin-key.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: deda-admin-proof-public-key
+          path: ${{ runner.temp }}/deda-admin-envelope/public.pem
+          retention-days: 1
+          if-no-files-found: error
+      - name: Accept only a sealed input matching the previously reviewed lab pair
+        id: named-admin-envelope
+        if: steps.named-admin-key.outcome == 'success'
+        env:
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, hashlib, json, os, pathlib, re, subprocess, time, urllib.error, urllib.request
+          run, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
+          if not all(re.fullmatch(r"[0-9]+", x) for x in (run,attempt)):
+              raise SystemExit("NAMED_QA_ADMIN_RUN_NOT_CONFIRMED")
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"deda-admin-envelope"
+          key=root/"private.pem"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener=urllib.request.build_opener(NoRedirect)
+          token=os.environ.pop("DEDA_QA_SOURCE_READ_TOKEN","")
+          if not token:
+              raise SystemExit("NAMED_QA_ADMIN_PRIVATE_SOURCE_UNAVAILABLE")
+          url=f"https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/admin-proof/{run}-{attempt}.b64?ref=qa%2Fdeda-admin-proof-envelope"
+          end=time.monotonic()+170
+          try:
+              while time.monotonic()<end:
+                  req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json"})
+                  try:
+                      with opener.open(req,timeout=8) as response:
+                          file=json.loads(response.read(4096))
+                  except urllib.error.HTTPError as err:
+                      if err.code!=404:
+                          raise SystemExit(f"NAMED_QA_ADMIN_ENVELOPE_HTTP_{err.code}") from None
+                      time.sleep(4)
+                      continue
+                  if file.get("encoding")!="base64" or file.get("size",0)>600:
+                      raise SystemExit("NAMED_QA_ADMIN_ENVELOPE_INVALID")
+                  ciphertext=base64.b64decode(base64.b64decode(file["content"]).strip(),validate=True)
+                  if len(ciphertext)!=384:
+                      raise SystemExit("NAMED_QA_ADMIN_ENVELOPE_INVALID")
+                  proc=subprocess.run(["openssl","pkeyutl","-decrypt","-inkey",str(key),
+                      "-pkeyopt","rsa_padding_mode:oaep","-pkeyopt","rsa_oaep_md:sha256","-pkeyopt","rsa_mgf1_md:sha256"],
+                      input=ciphertext,capture_output=True,check=True)
+                  ids=json.loads(proc.stdout)
+                  public,actor=ids.get("public"),ids.get("actor")
+                  if (not all(isinstance(x,str) and re.fullmatch(r"[A-Za-z0-9_-]{6,128}",x) for x in (public,actor)) or public==actor):
+                      raise SystemExit("NAMED_QA_ADMIN_ENVELOPE_INVALID")
+                  if hashlib.sha256(("ee517dedd0f89617ba39fbc030886359:"+public+":"+actor).encode()).hexdigest()!="1e06484b4fa5376eace23f98cd2911b2a82b8c7305080ac6f8d4a19387538b52":
+                      raise SystemExit("NAMED_QA_ADMIN_ENVELOPE_WRONG_PAIR")
+                  print("::add-mask::"+public)
+                  print("::add-mask::"+actor)
+                  os.chmod(root,0o700)
+                  with (root/"inputs.json").open("w",opener=lambda p,f: os.open(p,f,0o600)) as out:
+                      json.dump({"public":public,"actor":actor},out)
+                  with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+                      out.write("ready=true\n")
+                  print("PASS_NAMED_QA_ADMIN_ENVELOPE_EXACT_PAIR")
+                  break
+              else:
+                  raise SystemExit("NAMED_QA_ADMIN_ENVELOPE_NOT_RECEIVED")
+          finally:
+              key.unlink(missing_ok=True)
+          PY
       - name: Authenticate existing isolated reader for exact admin records
-        if: steps.named-admin-input.outputs.ready == 'true'
+        if: steps.named-admin-input.outputs.ready == 'true' || steps.named-admin-envelope.outputs.ready == 'true'
         id: named-admin-auth
         uses: google-github-actions/auth@v2
         with:
@@ -235,7 +315,7 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/datastore
           create_credentials_file: false
       - name: Check only existing named binding role and gateway without writes
-        if: steps.named-admin-input.outputs.ready == 'true'
+        if: steps.named-admin-input.outputs.ready == 'true' || steps.named-admin-envelope.outputs.ready == 'true'
         env:
           QA_PUBLIC_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_PUBLIC_UID }}
           QA_ACTOR_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_ACTOR_UID }}
@@ -246,6 +326,12 @@ jobs:
           import json, os, re, urllib.error, urllib.parse, urllib.request
           project = "deda-qa-uid-lab-20261108"
           public, actor = os.environ["QA_PUBLIC_UID"], os.environ["QA_ACTOR_UID"]
+          from pathlib import Path
+          sealed=Path(os.environ["RUNNER_TEMP"])/"deda-admin-envelope"/"inputs.json"
+          if sealed.is_file():
+              ids=json.loads(sealed.read_text())
+              sealed.unlink()
+              public,actor=ids["public"],ids["actor"]
           token = os.environ.pop("QA_DATA_TOKEN", "")
           if (not token or public == actor or
               not all(re.fullmatch(r"[A-Za-z0-9_-]{6,128}", x) for x in (public, actor))):
