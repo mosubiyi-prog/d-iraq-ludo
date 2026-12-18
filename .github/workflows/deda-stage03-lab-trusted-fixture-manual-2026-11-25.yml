@@ -389,6 +389,7 @@ jobs:
           email = user.get('email','').strip().lower()
           data = {
               'email_sha256': hashlib.sha256(email.encode()).hexdigest() if email else '',
+              'email_hint': (email.split('@', 1)[0][:2] + '…' + email.split('@', 1)[0][-3:] + '@' + email.split('@', 1)[1]) if '@' in email else '',
               'account_enabled': user.get('disabled',False) is False,
               'password_provider': any(v.get('providerId') == 'password' for v in user.get('providerUserInfo', [])),
               'email_agrees_with_role': bool(email) and user.get('email') == role.get('email'),
