@@ -169,7 +169,7 @@ jobs:
                   data=json.dumps({"permissions":sorted(federation)}).encode(),
                   headers={"Authorization":"Bearer " + token,"Content-Type":"application/json"})
               try:
-                  with opener.open(inquiry, timeout=20) as resp:
+                  with urllib.request.build_opener(NoRedirect).open(inquiry, timeout=20) as resp:
                       grants = set(json.load(resp).get("permissions", [])) & federation
               except urllib.error.HTTPError as e:
                   print(f"QA_FEDERATION_PERMISSION_QUERY_HTTP_{e.code}",flush=True)
