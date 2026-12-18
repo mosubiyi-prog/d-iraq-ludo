@@ -160,6 +160,24 @@ jobs:
           if permissions != wanted:
               raise SystemExit("LAB_RULE_PERMISSIONS_NOT_CONFIRMED")
           print("PASS_ACTIVE_TEMPORARY_LAB_RULE_PERMISSIONS_NO_WRITES")
+          # Test the existing identity only; this is an IAM permission query, not a grant.
+          if os.environ.get("GITHUB_EVENT_NAME") == "push":
+              federation = {"iam.workloadIdentityPools.get", "iam.workloadIdentityPoolProviders.get",
+                            "iam.workloadIdentityPools.create", "iam.workloadIdentityPoolProviders.create",
+                            "iam.serviceAccounts.getIamPolicy", "iam.serviceAccounts.setIamPolicy"}
+              inquiry = urllib.request.Request(url, method="POST",
+                  data=json.dumps({"permissions":sorted(federation)}).encode(),
+                  headers={"Authorization":"Bearer " + token,"Content-Type":"application/json"})
+              try:
+                  with opener.open(inquiry, timeout=20) as resp:
+                      grants = set(json.load(resp).get("permissions", [])) & federation
+              except urllib.error.HTTPError as e:
+                  print(f"QA_FEDERATION_PERMISSION_QUERY_HTTP_{e.code}",flush=True)
+              else:
+                  read = {"iam.workloadIdentityPools.get","iam.workloadIdentityPoolProviders.get","iam.serviceAccounts.getIamPolicy"}
+                  print("QA_FEDERATION_READ_PERMISSIONS", len(grants & read), "of", len(read),flush=True)
+                  write = federation - read
+                  print("QA_FEDERATION_SETUP_PERMISSIONS", len(grants & write), "of", len(write),flush=True)
           PY
 
       - name: Check isolated reward worker federation
