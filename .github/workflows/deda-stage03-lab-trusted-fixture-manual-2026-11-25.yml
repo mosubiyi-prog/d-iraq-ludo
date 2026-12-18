@@ -60,7 +60,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100467 lab Account ID and Admin entry test'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100468 integrated profile and authorized admin QA'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -636,7 +636,7 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/deda-admin-envelope/inputs.json" "$RUNNER_TEMP/deda-admin-envelope/private.pem"
   lab-admin-entry-read-only:
-    if: github.event.head_commit.message == 'Build signed DEDA 100467 lab Account ID and Admin entry test' && github.event_name == 'push' && github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.event.head_commit.message == 'Build signed DEDA 100468 integrated profile and authorized admin QA' && github.event_name == 'push' && github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     permissions:
       contents: read
       id-token: write
@@ -699,7 +699,7 @@ jobs:
   actual-source-safety:
     permissions:
       contents: read
-    if: github.event.head_commit.message == 'Build signed DEDA 100467 lab Account ID and Admin entry test' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.event.head_commit.message == 'Build signed DEDA 100468 integrated profile and authorized admin QA' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -710,13 +710,14 @@ jobs:
           fetch-depth: 0
       - name: Check and apply pinned private source
         env:
-          DEDA_QA_PINNED_PRIVATE_REV: 'dea80cc75243d7c9d644583da7966e4606551b78'
+          DEDA_QA_PINNED_PRIVATE_REV: '4b7596733855e872c7711b2b9a699c7507fd421a'
           DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY_INTAKE'
           """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
           import gzip
           import hashlib
           import io
@@ -732,10 +733,10 @@ jobs:
           REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
           if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
               sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
-          PATCH_HASH = 'a1c9cdafe6ee317412905c0dd938c07031f06f22a964c4af4773082d8ef4876c'
-          LIMIT = 1126407
+          PATCH_HASH = '09f19cff5056555d0866c4ece298c1d3e7c581ed1eca680ef60c9f3666c75019'
+          LIMIT = 1141181
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
-                 'contents/qa/deda-100467-combined-source.patch.gz?ref=' + REV)
+                 'contents/qa/deda-100468-combined-source.patch.gz.b64?ref=' + REV)
 
           class NoRedirect(HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -751,7 +752,7 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      return result.read(274481)
+                      return base64.b64decode(result.read(373217), validate=True)
               except (OSError, HTTPError):
                   sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
 
@@ -766,10 +767,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(274481)
+                      body = f.read(279911)
               else:
                   body = fetch()
-              if len(body) != 274480:
+              if len(body) != 279910:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
@@ -837,7 +838,7 @@ jobs:
   assembled-full-app-source:
     permissions:
       contents: read
-    if: github.event.head_commit.message == 'Build signed DEDA 100467 lab Account ID and Admin entry test' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.event.head_commit.message == 'Build signed DEDA 100468 integrated profile and authorized admin QA' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     needs: [actual-source-safety, lab-admin-entry-read-only]
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -851,13 +852,14 @@ jobs:
           fetch-depth: 0
       - name: Check and apply pinned private source
         env:
-          DEDA_QA_PINNED_PRIVATE_REV: 'dea80cc75243d7c9d644583da7966e4606551b78'
+          DEDA_QA_PINNED_PRIVATE_REV: '4b7596733855e872c7711b2b9a699c7507fd421a'
           DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY_INTAKE'
           """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
           import gzip
           import hashlib
           import io
@@ -873,10 +875,10 @@ jobs:
           REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
           if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
               sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
-          PATCH_HASH = 'a1c9cdafe6ee317412905c0dd938c07031f06f22a964c4af4773082d8ef4876c'
-          LIMIT = 1126407
+          PATCH_HASH = '09f19cff5056555d0866c4ece298c1d3e7c581ed1eca680ef60c9f3666c75019'
+          LIMIT = 1141181
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
-                 'contents/qa/deda-100467-combined-source.patch.gz?ref=' + REV)
+                 'contents/qa/deda-100468-combined-source.patch.gz.b64?ref=' + REV)
 
           class NoRedirect(HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -892,7 +894,7 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      return result.read(274481)
+                      return base64.b64decode(result.read(373217), validate=True)
               except (OSError, HTTPError):
                   sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
 
@@ -907,10 +909,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(274481)
+                      body = f.read(279911)
               else:
                   body = fetch()
-              if len(body) != 274480:
+              if len(body) != 279910:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
@@ -937,6 +939,7 @@ jobs:
           test "$GITHUB_REF" = 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
           {
             echo 'DEDA_PHONE_VERSION=100467'
+            echo 'DEDA_PHONE_BUILD_NUMBER=100468'
             echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings'
             echo 'DEDA_PHONE_SEPARATE=true'
             echo 'DEDA_PHONE_PRIVATE_DELIVERY=true'
@@ -944,7 +947,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Verify exact source and recipient for completed-work QA only
         env:
-          DEDA_SECTIONS_APPROVED_COMMIT: 'dea80cc75243d7c9d644583da7966e4606551b78'
+          DEDA_SECTIONS_APPROVED_COMMIT: '4b7596733855e872c7711b2b9a699c7507fd421a'
           DEDA_SECTIONS_REVIEWED_RULES_SHA256: '37877f49f945f360a3d56c754f8ac0fbb7a6d95b827339135eaa4d001a298c48'
           DEDA_SECTIONS_RECIPIENT_CERT_SHA256: '946415f14e26abd4c13bc20b0eebf17b4a9ce18d9f9cb0104390397da4c99207'
           DEDA_SECTIONS_DIRECT_PROFILE: ''
@@ -989,7 +992,7 @@ jobs:
             -----END CERTIFICATE-----
         run: |
           set -euo pipefail
-          GITHUB_SHA='dea80cc75243d7c9d644583da7966e4606551b78' python3 tools/app_stability/app_package/prepare_ordinary_sections_qa_delivery.py \
+          GITHUB_SHA='4b7596733855e872c7711b2b9a699c7507fd421a' python3 tools/app_stability/app_package/prepare_ordinary_sections_qa_delivery.py \
             --output "$RUNNER_TEMP/deda-sections-review-recipient.pem" --github-env "$GITHUB_ENV"
       - name: Verify Google registration before compiling phone QA
         if: env.DEDA_PHONE_SCOPE == 'ordinary-google-home-settings'
@@ -2170,7 +2173,7 @@ jobs:
             --dart-define=DEDA_SIGNED_QA_ADMIN_ACTOR_SHA256="$admin_actor"
           )
           echo 'PASS_ACCOUNT_AND_TIMED_ADMIN_ENTRY_ONLY_NOT_DEVICE_PROOF'
-          flutter build apk --release --no-pub --build-number="$DEDA_PHONE_VERSION" "${extra_defines[@]}" --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
+          flutter build apk --release --no-pub --build-number="$DEDA_PHONE_BUILD_NUMBER" "${extra_defines[@]}" --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
           apk="$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-release.apk"
           test -s "$apk"
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
@@ -2232,7 +2235,7 @@ jobs:
           separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
           package = 'com.deda.qa.uiddevice' if separate else 'com.diraq.ludo.d_iraq_ludo'
           assert root.get('package')==package
-          assert root.get(ns+'versionCode')==os.environ['DEDA_PHONE_VERSION']
+          assert root.get(ns+'versionCode')==os.environ['DEDA_PHONE_BUILD_NUMBER']=='100468'
           app=root.find('application')
           assert app.get(ns+'allowBackup')=='false'
           assert app.get(ns+'debuggable','false')=='false'
@@ -2252,7 +2255,7 @@ jobs:
           sha256sum "$apk" | cut -d ' ' -f 1 > "$RUNNER_TEMP/deda-owner-package-proof/apk.sha256"
           cp "$RUNNER_TEMP/deda-owner-cert.txt" "$RUNNER_TEMP/deda-owner-package-proof/cert.txt"
           if [[ "${DEDA_PHONE_SECTIONS_QA:-}" == 'true' ]]; then
-            printf '%s\n' 'lab-account-id-admin-entry-only; no reward hosting; no Play or full section acceptance' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
+            printf '%s\n' 'lab-account-id-settings-session-authorized-admin-100468; no Play or full section acceptance' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
           else
             printf '%s\n' "$DEDA_PHONE_SCOPE; phone QA only; no Play or full section acceptance" > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
           fi
@@ -2411,8 +2414,39 @@ jobs:
             fi
             recipients+=("$RUNNER_TEMP/deda-private-chat-recipient.pem")
           fi
-          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_VERSION}-CANDIDATE.apk.cms" "${recipients[@]}"
-          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_VERSION}-CANDIDATE.apk.cms"
+          # Keep the owner recipient and add this run’s private workspace envelope.
+          test "$DEDA_PHONE_BUILD_NUMBER" = 100468
+          cat > "$RUNNER_TEMP/deda-workspace-transfer-public.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEaDCCAtCgAwIBAgIUKHN/gjT7LsGcnppNng8jsJCWKGgwDQYJKoZIhvcNAQEL
+          BQAwMTEvMC0GA1UEAwwmREVEQSAxMDA0NjggcHJpdmF0ZSB3b3Jrc3BhY2UgZGVs
+          aXZlcnkwHhcNMjYxMjE4MTMwODUwWhcNMjYxMjI1MTMwODUwWjAxMS8wLQYDVQQD
+          DCZERURBIDEwMDQ2OCBwcml2YXRlIHdvcmtzcGFjZSBkZWxpdmVyeTCCAaIwDQYJ
+          KoZIhvcNAQEBBQADggGPADCCAYoCggGBAILorDNjuhQC7qPMvgJBtx8i9lC/E0H7
+          XtKP/y6JlyagewR0fhg2TamAcTHih5XbXL8mPNq1tCvEgBXdyPt5JEUN2r7ATEgE
+          bWI8cDhZ3kMh1i9rG4u7YKmiJqGaWuqZnbPIBLwReLSaTxMEU3W0MJJUXyHR4MiZ
+          ns8rg55jM70AjR6sEmlXiZHoG9LXSs6CudeHlpONLF7YM8deNlejwk7W/3IwvHof
+          eiTymTBaBQ3uWpaUAWwPD818kWyxyKosMFLs1bKf61l/atx2vEtByZPAq7m7CZTE
+          4cHH2eveHQ5ION05yLpRmCUTav97qX7kcjCQyghb3ymB8Mg2xNfB8q9bNl5JYJdo
+          MX4c3sUw9Ou7QucyA6XjBEj4WEGfooBDsY2VxDiBpd+rseXwHxUs/hnTk2s1810u
+          GMM6oz9cjCyPlXQCzeiRHrFS0JrcTb26TxF74dQpB3h3fyBDpVx8aIMHBrdQA062
+          UjEBaf6gOjd/zfiZesOGBJfwSIsnMgMCIwIDAQABo3gwdjAdBgNVHQ4EFgQUkyGV
+          wjLHnugpzXiTCOUm3jWOGoAwHwYDVR0jBBgwFoAUkyGVwjLHnugpzXiTCOUm3jWO
+          GoAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCBSAwEwYDVR0lBAwwCgYI
+          KwYBBQUHAwQwDQYJKoZIhvcNAQELBQADggGBAElZhYT8tuYG+7bHxenFyVMiSvb7
+          kp2c7s1kg2uewwxjqAVZlnLWKPwdfKSkPag5eFc05/nIjF9S9SqeU6Jet8L5A0Bw
+          oTabuFLpBtam/2/pSb1bVrDFT+UQawT9QpodKtxDg4XeTcA/zpdcnzReZ5Vw3oBA
+          Bd3XTrc8yp+QlEmIOSlHJnUJbe9ryYQBkB2AT3kk14g1QjMNrvizNgIlr9iKIm3v
+          bpprxUCTmxe4nAzaP0+Wgn8px2KttrAdRBVllUFquGXnxo4Cd3jujsGfahNw8Ht9
+          hHI1NaFgVDs9fdW3ZzgVaoz3ccVxoB4iNCG8lRt+xh66rHYI0ynuX46hBWnNcSMD
+          9sNq4ZOCSGjCVmJKf4ZADzPYzZo59pcXfITFDQUBWA4jWpzOlGgSiUN1MDDQyy94
+          2Xw8HYo2TyFJWHJCrAhXSCwYszNyqjSEWtDf2n/8lcuSg/dmo3G33x58CPngz4vd
+          39GzE1GTO14gjKE1IkzAp7Xmn4/V2ZMOEZlZ+w==
+          -----END CERTIFICATE-----
+          PEM
+          recipients+=("$RUNNER_TEMP/deda-workspace-transfer-public.pem")
+          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_BUILD_NUMBER}-CANDIDATE.apk.cms" "${recipients[@]}"
+          test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_BUILD_NUMBER}-CANDIDATE.apk.cms"
           echo 'PASS_PRIVATE_ENCRYPTED_OWNER_TRANSFER_PREPARED'
       - name: Enable KVM for exact owner release APK
         run: |
@@ -2497,7 +2531,7 @@ jobs:
       - name: Upload encrypted owner candidate with verified package evidence
         uses: actions/upload-artifact@v4
         with:
-          name: DEDA-${{ env.DEDA_PHONE_VERSION }}-account-admin-entry-private-phone
+          name: DEDA-${{ env.DEDA_PHONE_BUILD_NUMBER }}-account-admin-entry-private-phone
           path: ${{ runner.temp }}/deda-owner-package-proof/*
           if-no-files-found: error
           retention-days: 3
@@ -2511,7 +2545,7 @@ jobs:
   android-runtime-proof:
     permissions:
       contents: read
-    if: github.event.head_commit.message == 'Build signed DEDA 100467 lab Account ID and Admin entry test' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.event.head_commit.message == 'Build signed DEDA 100468 integrated profile and authorized admin QA' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     needs: assembled-full-app-source
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -2523,13 +2557,14 @@ jobs:
           fetch-depth: 0
       - name: Check and apply pinned private source
         env:
-          DEDA_QA_PINNED_PRIVATE_REV: 'dea80cc75243d7c9d644583da7966e4606551b78'
+          DEDA_QA_PINNED_PRIVATE_REV: '4b7596733855e872c7711b2b9a699c7507fd421a'
           DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY_INTAKE'
           """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
           import gzip
           import hashlib
           import io
@@ -2545,10 +2580,10 @@ jobs:
           REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
           if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
               sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
-          PATCH_HASH = 'a1c9cdafe6ee317412905c0dd938c07031f06f22a964c4af4773082d8ef4876c'
-          LIMIT = 1126407
+          PATCH_HASH = '09f19cff5056555d0866c4ece298c1d3e7c581ed1eca680ef60c9f3666c75019'
+          LIMIT = 1141181
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
-                 'contents/qa/deda-100467-combined-source.patch.gz?ref=' + REV)
+                 'contents/qa/deda-100468-combined-source.patch.gz.b64?ref=' + REV)
 
           class NoRedirect(HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -2564,7 +2599,7 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      return result.read(274481)
+                      return base64.b64decode(result.read(373217), validate=True)
               except (OSError, HTTPError):
                   sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
 
@@ -2579,10 +2614,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(274481)
+                      body = f.read(279911)
               else:
                   body = fetch()
-              if len(body) != 274480:
+              if len(body) != 279910:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
