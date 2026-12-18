@@ -1,3 +1,4 @@
+# Read-only check of the isolated laboratory before the next phone candidate.
 name: DEDA Stage03 MANUAL trusted synthetic fixture lab WIF ONLY
 on:
   push:
