@@ -285,6 +285,134 @@ jobs:
           print("PASS_LAB_REWARD_FIRESTORE_MISSING_DOC_NO_DATA_WRITES",flush=True)
           PY
 
+      - name: Verify the already authorized lab administrator read-only
+        if: github.event.head_commit.message == 'Check lab reward worker access read-only'
+        env:
+          LAB_RULES_TOKEN: ${{ steps.lab-auth.outputs.access_token }}
+          LAB_DATA_TOKEN: ${{ steps.reward-worker-service-probe.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > "$RUNNER_TEMP/deda-admin-probe-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEaDCCAtCgAwIBAgIUKHN/gjT7LsGcnppNng8jsJCWKGgwDQYJKoZIhvcNAQEL
+          BQAwMTEvMC0GA1UEAwwmREVEQSAxMDA0NjggcHJpdmF0ZSB3b3Jrc3BhY2UgZGVs
+          aXZlcnkwHhcNMjYxMjE4MTMwODUwWhcNMjYxMjI1MTMwODUwWjAxMS8wLQYDVQQD
+          DCZERURBIDEwMDQ2OCBwcml2YXRlIHdvcmtzcGFjZSBkZWxpdmVyeTCCAaIwDQYJ
+          KoZIhvcNAQEBBQADggGPADCCAYoCggGBAILorDNjuhQC7qPMvgJBtx8i9lC/E0H7
+          XtKP/y6JlyagewR0fhg2TamAcTHih5XbXL8mPNq1tCvEgBXdyPt5JEUN2r7ATEgE
+          bWI8cDhZ3kMh1i9rG4u7YKmiJqGaWuqZnbPIBLwReLSaTxMEU3W0MJJUXyHR4MiZ
+          ns8rg55jM70AjR6sEmlXiZHoG9LXSs6CudeHlpONLF7YM8deNlejwk7W/3IwvHof
+          eiTymTBaBQ3uWpaUAWwPD818kWyxyKosMFLs1bKf61l/atx2vEtByZPAq7m7CZTE
+          4cHH2eveHQ5ION05yLpRmCUTav97qX7kcjCQyghb3ymB8Mg2xNfB8q9bNl5JYJdo
+          MX4c3sUw9Ou7QucyA6XjBEj4WEGfooBDsY2VxDiBpd+rseXwHxUs/hnTk2s1810u
+          GMM6oz9cjCyPlXQCzeiRHrFS0JrcTb26TxF74dQpB3h3fyBDpVx8aIMHBrdQA062
+          UjEBaf6gOjd/zfiZesOGBJfwSIsnMgMCIwIDAQABo3gwdjAdBgNVHQ4EFgQUkyGV
+          wjLHnugpzXiTCOUm3jWOGoAwHwYDVR0jBBgwFoAUkyGVwjLHnugpzXiTCOUm3jWO
+          GoAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCBSAwEwYDVR0lBAwwCgYI
+          KwYBBQUHAwQwDQYJKoZIhvcNAQELBQADggGBAElZhYT8tuYG+7bHxenFyVMiSvb7
+          kp2c7s1kg2uewwxjqAVZlnLWKPwdfKSkPag5eFc05/nIjF9S9SqeU6Jet8L5A0Bw
+          oTabuFLpBtam/2/pSb1bVrDFT+UQawT9QpodKtxDg4XeTcA/zpdcnzReZ5Vw3oBA
+          Bd3XTrc8yp+QlEmIOSlHJnUJbe9ryYQBkB2AT3kk14g1QjMNrvizNgIlr9iKIm3v
+          bpprxUCTmxe4nAzaP0+Wgn8px2KttrAdRBVllUFquGXnxo4Cd3jujsGfahNw8Ht9
+          hHI1NaFgVDs9fdW3ZzgVaoz3ccVxoB4iNCG8lRt+xh66rHYI0ynuX46hBWnNcSMD
+          9sNq4ZOCSGjCVmJKf4ZADzPYzZo59pcXfITFDQUBWA4jWpzOlGgSiUN1MDDQyy94
+          2Xw8HYo2TyFJWHJCrAhXSCwYszNyqjSEWtDf2n/8lcuSg/dmo3G33x58CPngz4vd
+          39GzE1GTO14gjKE1IkzAp7Xmn4/V2ZMOEZlZ+w==
+          -----END CERTIFICATE-----
+          PEM
+          python3 - <<'PY_PROBE' | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$RUNNER_TEMP/deda-admin-probe.cms" "$RUNNER_TEMP/deda-admin-probe-recipient.pem"
+          import hashlib
+          import json
+          import os
+          import re
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          project = 'deda-qa-uid-lab-20261108'
+          reviewed_sha = '852f769c16ae79ecd3bca68111a9d9df2f14d6365457a577530ba7be53b07925'
+          rules_token = os.environ.pop('LAB_RULES_TOKEN')
+          data_token = os.environ.pop('LAB_DATA_TOKEN')
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+
+          def read(label, url, token, body=None, fields=None):
+              if fields:
+                  url += '?' + urllib.parse.urlencode(fields)
+              headers = {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}
+              payload = None if body is None else json.dumps(body).encode()
+              try:
+                  with opener.open(urllib.request.Request(url, headers=headers, data=payload), timeout=15) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f'ADMIN_PROBE_{label}_HTTP_{error.code}') from None
+
+          def require(value, label):
+              if not value:
+                  raise SystemExit('ADMIN_PROBE_' + label)
+
+          rules_api = 'https://firebaserules.googleapis.com/v1/'
+          release = f'projects/{project}/releases/cloud.firestore'
+          ruleset = read('RELEASE', rules_api + release, rules_token).get('rulesetName', '')
+          require(re.fullmatch(rf'projects/{project}/rulesets/[A-Za-z0-9_-]+', ruleset), 'UNEXPECTED_RULESET')
+          source = read('RULESET', rules_api + ruleset, rules_token)['source']['files'][0]['content']
+          require(hashlib.sha256(source.encode()).hexdigest() == reviewed_sha, 'RULES_CHANGED')
+
+          def named(function):
+              matches = re.findall(rf'function\s+{function}\(\)\s*\{{\s*return\s+"([A-Za-z0-9_-]{{6,128}})";\s*\}}', source)
+              require(len(matches) == 1, 'AMBIGUOUS_PRINCIPAL')
+              return matches[0]
+
+          actor = named('qaTimedAdminActor')
+          public = named('qaTimedAdminPublic')
+          require(actor != public, 'PRINCIPALS_NOT_ISOLATED')
+
+          firestore = f'https://firestore.googleapis.com/v1/projects/{project}/databases/(default)/documents/'
+          def doc(label, path, names):
+              row = read(label, firestore + path, data_token, fields=[('mask.fieldPaths', n) for n in names])['fields']
+              return {key: next(iter(value.values())) for key,value in row.items()}
+
+          role = doc('ROLE', 'admins/' + actor, ('email','uid','role','status','active','mustChangePassword','accountKey','qaLeaseExpiresAt'))
+          gateway_id = role.get('accountKey','')
+          require(re.fullmatch(r'9647[0-9]{9}', gateway_id), 'INVALID_GATEWAY')
+          gateway = doc('GATEWAY', 'admin_entry_access/' + gateway_id, ('adminUid','accountKey','accessType','allowedRole','status','active','qaLeaseExpiresAt'))
+          link = doc('LINK', 'admin_entry_access/' + public, ('adminUid','googleUid','accountKey','accessType','allowedRole','status','active','qaLeaseExpiresAt'))
+          user = read('ACTOR_AUTH', f'https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:lookup', data_token,
+                      {'localId':[actor]}, {'fields':'users(localId,email,disabled,lastLoginAt,providerUserInfo(providerId))'}).get('users', [])
+          require(len(user) == 1 and user[0].get('localId') == actor, 'EXISTING_AUTH_ACCOUNT_NOT_FOUND')
+          user = user[0]
+          email = user.get('email','').strip().lower()
+          data = {
+              'email_sha256': hashlib.sha256(email.encode()).hexdigest() if email else '',
+              'email_hint': (email.split('@', 1)[0][:2] + '…' + email.split('@', 1)[0][-3:] + '@' + email.split('@', 1)[1]) if '@' in email else '',
+              'account_enabled': user.get('disabled',False) is False,
+              'last_successful_auth_ms': user.get('lastLoginAt'),
+              'password_provider': any(v.get('providerId') == 'password' for v in user.get('providerUserInfo', [])),
+              'email_agrees_with_role': bool(email) and user.get('email') == role.get('email'),
+              'role_active': role.get('active') is True and role.get('status') == 'active' and role.get('role') == 'general_manager' and role.get('uid') == actor,
+              'password_change_required': role.get('mustChangePassword',False) is True,
+              'gateway_and_link_active': (
+                  all(row.get('active') is True and row.get('status') == 'active' and row.get('adminUid') == actor and row.get('accountKey') == gateway_id and row.get('allowedRole') == 'general_manager' for row in (link,gateway))
+                  and link.get('googleUid') == public and link.get('accessType') == 'google_admin_qa_binding'
+                  and gateway.get('accessType') == 'general_manager_gateway'
+                  and gateway.get('qaLeaseExpiresAt') == role.get('qaLeaseExpiresAt') == link.get('qaLeaseExpiresAt') == '2026-12-20T15:19:00Z'
+              ),
+          }
+          print(json.dumps(data))
+          PY_PROBE
+      - name: Upload only encrypted owner diagnostic
+        if: github.event.head_commit.message == 'Check lab reward worker access read-only'
+        uses: actions/upload-artifact@v4
+        with:
+          name: deda-qa-existing-admin-read-only-proof
+          path: ${{ runner.temp }}/deda-admin-probe.cms
+          retention-days: 1
+
       - name: Require existing configured named lab principals before checking bindings
         id: named-admin-input
         if: github.event.head_commit.message != 'Check lab reward worker access read-only'
