@@ -1,4 +1,5 @@
-# Read-only check of the isolated laboratory before the next phone candidate.
+# Read-only isolated lab checks for the unified-identity update candidate.
+# Keep the existing workflow path so the configured Google identity provider can authorize the probe.
 name: DEDA Stage03 MANUAL trusted synthetic fixture lab WIF ONLY
 on:
   push:
