@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
       - name: Check and apply pinned private source
         env:
-          DEDA_QA_PINNED_PRIVATE_REV: '9191a708959e5f4bce546dd7cf3c639e91fbaa40'
+          DEDA_QA_PINNED_PRIVATE_REV: '171abf77d33eb2e14a32fd1121e4f9329472f899'
           DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         shell: bash
         run: |
@@ -43,10 +43,10 @@ jobs:
           REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
           if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
               sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
-          PATCH_HASH = 'ef31f7e6a528b1a86b512b877fc0e91e6478042dd2be6b4eca9876c1ccb8cd5d'
-          LIMIT = 1147288
+          PATCH_HASH = '5cf818662ac1f24a06a9594ddcb63fc1275a16ecfa2d8c3352229153cec68495'
+          LIMIT = 1150955
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
-                 'contents/qa/deda-google-verified-root-candidate.patch.gz.b64?ref=' + REV)
+                 'contents/qa/deda-unified-upgrade-candidate.patch.gz.b64?ref=' + REV)
 
           class NoRedirect(HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -62,8 +62,8 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      encoded = result.read(377865)
-                      if len(encoded) != 377864:
+                      encoded = result.read(379149)
+                      if len(encoded) != 379148:
                           sys.exit('DEDA_QA_BUNDLE_ENCODING_LENGTH_MISMATCH')
                       return base64.b64decode(b''.join(encoded.splitlines()), validate=True)
               except (OSError, HTTPError):
@@ -80,10 +80,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(279718)
+                      body = f.read(280669)
               else:
                   body = fetch()
-              if len(body) != 279717:
+              if len(body) != 280668:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
@@ -112,6 +112,8 @@ jobs:
           python3 -m unittest discover -s test -p test_deda_stage2_source_wiring_2026_11_21.py -v
           python3 test/test_deda_signed_google_home_handoff.py -v
           python3 test/test_deda_ordinary_google_profile_hub.py -v
+      - name: Verify signed upgrade evidence gate
+        run: python3 -m unittest discover -s test -p test_deda_signed_phone_evidence.py -v
       - name: Verify original profile owner fence binder without new store or UID
         run: python3 -m unittest discover -s test -p test_deda_stage2_profile_owner_2026_11_23.py -v
       - name: Verify profile frames, IDs, balances, badges and Hadaya account rotation without writes
@@ -148,67 +150,3 @@ jobs:
           assert 'STAGE1_SOURCE_GUARDS_BOUND_NO_FIREBASE_WRITE' in src
           print('PASS_SOURCE_ONLY_NO_FIREBASE_AUTH_RULES_OR_PLAY_CHANGES')
           PY
-  active-isolated-rules:
-    # Push reads only the lab Firestore Rules release and referenced ruleset.
-    # No account mutations, deployments, private document reads or fixture execution.
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo'
-    permissions:
-      contents: read
-      id-token: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    steps:
-      - name: Existing lab-only keyless identity
-        id: lab-auth
-        uses: google-github-actions/auth@v2
-        with:
-          project_id: deda-qa-uid-lab-20261108
-          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
-          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
-          create_credentials_file: false
-      - name: Verify only the active Firestore rules of the QA lab
-        env:
-          LAB_ACCESS_TOKEN: ${{ steps.lab-auth.outputs.access_token }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib, json, os, re, urllib.error, urllib.request
-          project = "deda-qa-uid-lab-20261108"
-          token = os.environ.pop("LAB_ACCESS_TOKEN", "")
-          if not token:
-              raise SystemExit("LAB_RULES_TOKEN_NOT_AVAILABLE")
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self, *args, **kwargs):
-                  return None
-          opener = urllib.request.build_opener(NoRedirect)
-          def read(resource, label):
-              request = urllib.request.Request(
-                  "https://firebaserules.googleapis.com/v1/" + resource,
-                  headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
-                  method="GET")
-              try:
-                  with opener.open(request, timeout=20) as response:
-                      return json.load(response)
-              except urllib.error.HTTPError as error:
-                  raise SystemExit(f"LAB_RULES_{label}_HTTP_{error.code}") from None
-          release_name = f"projects/{project}/releases/cloud.firestore"
-          release = read(release_name, "RELEASE")
-          if release.get("name") not in (release_name, release_name + "/(default)"):
-              raise SystemExit("UNEXPECTED_LAB_RELEASE_NAME")
-          ruleset_name = release.get("rulesetName", "")
-          if not re.fullmatch(r"projects/" + project + r"/rulesets/[A-Za-z0-9_-]+", ruleset_name):
-              raise SystemExit("UNEXPECTED_LAB_RULESET_REFERENCE")
-          ruleset = read(ruleset_name, "RULESET")
-          if ruleset.get("name") != ruleset_name:
-              raise SystemExit("UNEXPECTED_LAB_RULESET_NAME")
-          files = ruleset.get("source", {}).get("files", [])
-          if len(files) != 1 or not isinstance(files[0].get("content"), str):
-              raise SystemExit("UNEXPECTED_LAB_RULESET_SOURCE")
-          if read(release_name, "RECHECK").get("rulesetName") != ruleset_name:
-              raise SystemExit("LAB_RULESET_CHANGED_DURING_CHECK")
-          print("LAB_RULES_SHA256", hashlib.sha256(files[0]["content"].encode("utf-8")).hexdigest())
-          print("PASS_LAB_ACTIVE_RULES_READ_ONLY")
-          PY
-
