@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
       - name: Check and apply pinned private source
         env:
-          DEDA_QA_PINNED_PRIVATE_REV: '171abf77d33eb2e14a32fd1121e4f9329472f899'
+          DEDA_QA_PINNED_PRIVATE_REV: '28876fb65aa7b838e6f93a2134491a8bb668a2b9'
           DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         shell: bash
         run: |
@@ -43,10 +43,10 @@ jobs:
           REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
           if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
               sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
-          PATCH_HASH = '5cf818662ac1f24a06a9594ddcb63fc1275a16ecfa2d8c3352229153cec68495'
-          LIMIT = 1150955
+          PATCH_HASH = '94b985c721c05c0ead29bee69f254ea3cdeb3984e4458c2333cf7d640bb00dae'
+          LIMIT = 1249140
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
-                 'contents/qa/deda-unified-upgrade-candidate.patch.gz.b64?ref=' + REV)
+                 'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
 
           class NoRedirect(HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -62,8 +62,8 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      encoded = result.read(379149)
-                      if len(encoded) != 379148:
+                      encoded = result.read(409309)
+                      if len(encoded) != 409308:
                           sys.exit('DEDA_QA_BUNDLE_ENCODING_LENGTH_MISMATCH')
                       return base64.b64decode(b''.join(encoded.splitlines()), validate=True)
               except (OSError, HTTPError):
@@ -80,10 +80,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(280669)
+                      body = f.read(306982)
               else:
                   body = fetch()
-              if len(body) != 280668:
+              if len(body) != 306981:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
@@ -114,6 +114,21 @@ jobs:
           python3 test/test_deda_ordinary_google_profile_hub.py -v
       - name: Verify signed upgrade evidence gate
         run: python3 -m unittest discover -s test -p test_deda_signed_phone_evidence.py -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test isolated replacement tasks and optional advertising
+        run: |
+          set -euo pipefail
+          task_dir=qa/stage03/render-replacement
+          vercel_dir=qa/stage03/vercel-rewards
+          npm ci --prefix "$task_dir" --ignore-scripts --no-audit --no-fund
+          node "$task_dir/prepare-runtime.cjs"
+          node --test "$task_dir/render-http.test.cjs"
+          deployment="$RUNNER_TEMP/deda-qa-rewards"
+          node "$vercel_dir/prepare-deployment.cjs" "$deployment"
+          npm ci --prefix "$deployment" --ignore-scripts --no-audit --no-fund
+          node "$vercel_dir/vercel-worker.test.cjs" "$deployment"
       - name: Verify original profile owner fence binder without new store or UID
         run: python3 -m unittest discover -s test -p test_deda_stage2_profile_owner_2026_11_23.py -v
       - name: Verify profile frames, IDs, balances, badges and Hadaya account rotation without writes
