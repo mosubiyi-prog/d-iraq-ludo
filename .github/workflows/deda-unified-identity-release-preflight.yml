@@ -1,0 +1,214 @@
+name: DEDA unified identity release preflight
+on:
+  push:
+    branches: [deda-100451-owner-admin-session-safe-repair-2026-11-20]
+    paths: ['.github/workflows/deda-unified-identity-release-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  exact-candidate-source:
+    permissions:
+      contents: read
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check and apply pinned private source
+        env:
+          DEDA_QA_PINNED_PRIVATE_REV: '9191a708959e5f4bce546dd7cf3c639e91fbaa40'
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_INTAKE'
+          """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
+          import gzip
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
+          REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
+          if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
+              sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
+          PATCH_HASH = 'ef31f7e6a528b1a86b512b877fc0e91e6478042dd2be6b4eca9876c1ccb8cd5d'
+          LIMIT = 1147288
+          URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
+                 'contents/qa/deda-google-verified-root-candidate.patch.gz.b64?ref=' + REV)
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def fetch():
+              token = os.environ.pop('DEDA_QA_SOURCE_READ_TOKEN', '')
+              if not token:
+                  sys.exit('DEDA_QA_SOURCE_READ_PERMISSION_NOT_CONFIGURED')
+              try:
+                  request = Request(URL, headers={
+                      'Authorization': 'Bearer ' + token,
+                      'Accept': 'application/vnd.github.raw+json',
+                      'User-Agent': 'deda-pinned-qa-build'})
+                  with build_opener(NoRedirect).open(request, timeout=30) as result:
+                      encoded = result.read(377865)
+                      if len(encoded) != 377864:
+                          sys.exit('DEDA_QA_BUNDLE_ENCODING_LENGTH_MISMATCH')
+                      return base64.b64decode(b''.join(encoded.splitlines()), validate=True)
+              except (OSError, HTTPError):
+                  sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
+
+          def git(*args):
+              return subprocess.run(['git', *args], check=True, capture_output=True).stdout
+
+          def main():
+              mode = sys.argv[1:]
+              if mode and not (len(mode) == 2 and mode[0] == '--local-test'):
+                  sys.exit('USAGE: verify_and_apply.py [--local-test path]')
+              if git('rev-parse', 'HEAD').decode().strip() != BASE or git('status', '--porcelain'):
+                  sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
+              if mode:
+                  with Path(mode[1]).open('rb') as f:
+                      body = f.read(279718)
+              else:
+                  body = fetch()
+              if len(body) != 279717:
+                  sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
+              with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                  data = stream.read(LIMIT + 1)
+              if len(data) != LIMIT or hashlib.sha256(data).hexdigest() != PATCH_HASH:
+                  sys.exit('DEDA_QA_BUNDLE_DIGEST_MISMATCH')
+              with tempfile.TemporaryDirectory() as folder:
+                  patch = Path(folder) / 'input.patch'
+                  patch.write_bytes(data)
+                  git('apply', '--check', str(patch))
+                  git('apply', str(patch))
+                  git('diff', '--check')
+              print('PASS_DEDA_UNIFIED_IDENTITY_PINNED_PRIVATE_SOURCE')
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (subprocess.CalledProcessError, OSError):
+                  sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
+          PY_INTAKE
+
+      - name: Test exact current Flutter sources, reject drift and forbidden repository edits
+        run: python3 -m unittest discover -s test -p test_deda_stability_stage1_bind_2026_11_21.py -v
+      - name: Verify Stage2 DEDA Settings/Google/Admin source integration without repository mutation
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s test -p test_deda_stage2_source_wiring_2026_11_21.py -v
+          python3 test/test_deda_signed_google_home_handoff.py -v
+          python3 test/test_deda_ordinary_google_profile_hub.py -v
+      - name: Verify original profile owner fence binder without new store or UID
+        run: python3 -m unittest discover -s test -p test_deda_stage2_profile_owner_2026_11_23.py -v
+      - name: Verify profile frames, IDs, balances, badges and Hadaya account rotation without writes
+        run: python3 -m unittest discover -s test -p test_deda_stage2_profile_assets_2026_11_24.py -v
+      - name: Verify complete original profile card, route and duplicate-safety audit
+        run: python3 -m unittest discover -s test -p test_deda_stage2_profile_full_audit_2026_11_24.py -v
+      - name: Protect 13 paid and 3 free frame labels, owner IDs, balances and six level badges
+        run: python3 -m unittest discover -s test -p test_deda_stage2_profile_entitlement_parity_2026_11_24.py -v
+      - name: Protect six original profile colors, royal backgrounds, frames and owner avatar hashes
+        run: python3 -m unittest discover -s test -p test_deda_stage2_profile_visual_parity_2026_11_24.py -v
+      - name: Verify original friends keys, readers and UI source guards
+        run: python3 -m unittest discover -s test -p test_deda_stage2_friends_2026_11_24.py -v
+      - name: Verify weekly source owner, clock, ranking and prize readers
+        run: python3 -m unittest discover -s test -p test_deda_stage2_weekly_league_2026_11_24.py -v
+      - name: Verify original tasks, quiz, ledger and friend signal source
+        run: python3 -m unittest discover -s test -p test_deda_stage2_tasks_quiz_2026_11_24.py -v
+      - name: Verify original home source routes and visual parity
+        run: python3 -m unittest discover -s test -p test_deda_stage2_home_2026_11_24.py -v
+      - name: Verify original five bottom destinations and gift badge lifecycle
+        run: python3 -m unittest discover -s test -p test_deda_stage2_bottom_navigation_2026_11_24.py -v
+      - name: Verify protected settings and original preference keys
+        run: python3 -m unittest discover -s test -p test_deda_stage2_settings_2026_11_24.py -v
+      - name: Verify map foundation and inventory of all five protected parts
+        run: python3 -m unittest discover -s test -p test_deda_stage2_map_foundation_2026_11_24.py -v
+      - name: Ensure no production access, no Flutter APK or deploy in source binder
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path('tools/app_stability/app_package/bind_stable_single_session_stage1_2026_11_21.py').read_text()
+          for unsafe in ('firebase_admin', 'serviceAccountKey', 'firebase deploy',
+                         'createCustomToken', 'deleteUser(', 'updateUser('):
+              assert unsafe not in src, unsafe
+          assert 'STAGE1_DO_NOT_MODIFY_REPOSITORY' in src
+          assert 'STAGE1_SOURCE_GUARDS_BOUND_NO_FIREBASE_WRITE' in src
+          print('PASS_SOURCE_ONLY_NO_FIREBASE_AUTH_RULES_OR_PLAY_CHANGES')
+          PY
+  active-isolated-rules:
+    # Push reads only the lab Firestore Rules release and referenced ruleset.
+    # No account mutations, deployments, private document reads or fixture execution.
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Existing lab-only keyless identity
+        id: lab-auth
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
+          create_credentials_file: false
+      - name: Verify only the active Firestore rules of the QA lab
+        env:
+          LAB_ACCESS_TOKEN: ${{ steps.lab-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, re, urllib.error, urllib.request
+          project = "deda-qa-uid-lab-20261108"
+          token = os.environ.pop("LAB_ACCESS_TOKEN", "")
+          if not token:
+              raise SystemExit("LAB_RULES_TOKEN_NOT_AVAILABLE")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect)
+          def read(resource, label):
+              request = urllib.request.Request(
+                  "https://firebaserules.googleapis.com/v1/" + resource,
+                  headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+                  method="GET")
+              try:
+                  with opener.open(request, timeout=20) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"LAB_RULES_{label}_HTTP_{error.code}") from None
+          release_name = f"projects/{project}/releases/cloud.firestore"
+          release = read(release_name, "RELEASE")
+          if release.get("name") not in (release_name, release_name + "/(default)"):
+              raise SystemExit("UNEXPECTED_LAB_RELEASE_NAME")
+          ruleset_name = release.get("rulesetName", "")
+          if not re.fullmatch(r"projects/" + project + r"/rulesets/[A-Za-z0-9_-]+", ruleset_name):
+              raise SystemExit("UNEXPECTED_LAB_RULESET_REFERENCE")
+          ruleset = read(ruleset_name, "RULESET")
+          if ruleset.get("name") != ruleset_name:
+              raise SystemExit("UNEXPECTED_LAB_RULESET_NAME")
+          files = ruleset.get("source", {}).get("files", [])
+          if len(files) != 1 or not isinstance(files[0].get("content"), str):
+              raise SystemExit("UNEXPECTED_LAB_RULESET_SOURCE")
+          if read(release_name, "RECHECK").get("rulesetName") != ruleset_name:
+              raise SystemExit("LAB_RULESET_CHANGED_DURING_CHECK")
+          print("LAB_RULES_SHA256", hashlib.sha256(files[0]["content"].encode("utf-8")).hexdigest())
+          print("PASS_LAB_ACTIVE_RULES_READ_ONLY")
+          PY
+
