@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
       - name: Check and apply pinned private source
         env:
-          DEDA_QA_PINNED_PRIVATE_REV: '14911f7693157d308ac97b7f7ce29371c284a47e'
+          DEDA_QA_PINNED_PRIVATE_REV: '9dc32f709ad65c1b1ebb1f080f27dadb5d04c265'
           DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         shell: bash
         run: |
@@ -43,8 +43,8 @@ jobs:
           REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
           if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
               sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
-          PATCH_HASH = 'd6518a1728607eb6f1d7688f4711a5d5343b3ca48a4a65bc54ff1f58245f7322'
-          LIMIT = 1252018
+          PATCH_HASH = '4f754843cefb3140d35aab7f1b8550bf802489203bd91846da82efa9338a6b9c'
+          LIMIT = 1268577
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
                  'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
 
@@ -62,8 +62,8 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      encoded = result.read(410697)
-                      if len(encoded) != 410696:
+                      encoded = result.read(421662)
+                      if len(encoded) != 421661:
                           sys.exit('DEDA_QA_BUNDLE_ENCODING_LENGTH_MISMATCH')
                       return base64.b64decode(b''.join(encoded.splitlines()), validate=True)
               except (OSError, HTTPError):
@@ -80,10 +80,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(308023)
+                      body = f.read(312138)
               else:
                   body = fetch()
-              if len(body) != 308022:
+              if len(body) != 312137:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
@@ -129,6 +129,8 @@ jobs:
           node "$vercel_dir/prepare-deployment.cjs" "$deployment"
           npm ci --prefix "$deployment" --ignore-scripts --no-audit --no-fund
           node "$vercel_dir/vercel-worker.test.cjs" "$deployment"
+          node --test qa/stage03/named-qa-command-http.test.cjs
+          python3 test/test_deda_named_command_http_gate.py -v
       - name: Verify original profile owner fence binder without new store or UID
         run: python3 -m unittest discover -s test -p test_deda_stage2_profile_owner_2026_11_23.py -v
       - name: Verify profile frames, IDs, balances, badges and Hadaya account rotation without writes
