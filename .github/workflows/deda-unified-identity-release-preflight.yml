@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
       - name: Check and apply pinned private source
         env:
-          DEDA_QA_PINNED_PRIVATE_REV: '28876fb65aa7b838e6f93a2134491a8bb668a2b9'
+          DEDA_QA_PINNED_PRIVATE_REV: '14911f7693157d308ac97b7f7ce29371c284a47e'
           DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         shell: bash
         run: |
@@ -43,8 +43,8 @@ jobs:
           REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
           if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
               sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
-          PATCH_HASH = '94b985c721c05c0ead29bee69f254ea3cdeb3984e4458c2333cf7d640bb00dae'
-          LIMIT = 1249140
+          PATCH_HASH = 'd6518a1728607eb6f1d7688f4711a5d5343b3ca48a4a65bc54ff1f58245f7322'
+          LIMIT = 1252018
           URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
                  'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
 
@@ -62,8 +62,8 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      encoded = result.read(409309)
-                      if len(encoded) != 409308:
+                      encoded = result.read(410697)
+                      if len(encoded) != 410696:
                           sys.exit('DEDA_QA_BUNDLE_ENCODING_LENGTH_MISMATCH')
                       return base64.b64decode(b''.join(encoded.splitlines()), validate=True)
               except (OSError, HTTPError):
@@ -80,10 +80,10 @@ jobs:
                   sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
               if mode:
                   with Path(mode[1]).open('rb') as f:
-                      body = f.read(306982)
+                      body = f.read(308023)
               else:
                   body = fetch()
-              if len(body) != 306981:
+              if len(body) != 308022:
                   sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
               with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
                   data = stream.read(LIMIT + 1)
