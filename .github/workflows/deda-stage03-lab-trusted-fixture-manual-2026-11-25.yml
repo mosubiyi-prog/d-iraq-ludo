@@ -296,6 +296,7 @@ jobs:
           QA_TARGET_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_TARGET_UID }}
           QA_TARGET_ID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_TARGET_PUBLIC_ID }}
           QA_BUYER_UID: ${{ vars.DEDA_SECTIONS_QA_BUYER_UID }}
+          PRIVATE_PAIR_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -380,6 +381,38 @@ jobs:
               original=doc('deda_google_original_ids',target,('publicId',))
               need(target_ok and has(session,uid=target,accountKey='google:'+target) and has(original,publicId=public_id),'QA_EXISTING_ADMIN_TARGET_BINDING_HOLD')
               print('PASS_CONFIGURED_EXISTING_ADMIN_TARGET_BINDING')
+          # The owner supplied exactly these two existing Google accounts in
+          # the current QA review. Identifiers remain in the private QA repo.
+          private_token=os.environ.pop('PRIVATE_PAIR_TOKEN','')
+          need(bool(private_token),'OWNER_PRIVATE_PAIR_READ_HELD')
+          pair_url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-owner-confirmed-existing-google-pair.json?ref=98b5b8db9b2d99e18984a4923fb07b6bc49bf914'
+          try:
+              req=urllib.request.Request(pair_url,headers={'Authorization':'Bearer '+private_token,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-owner-pair-proof'})
+              with urllib.request.build_opener(NoRedirect()).open(req,timeout=20) as response:
+                  raw=response.read(126)
+          except (OSError,urllib.error.HTTPError):
+              raise SystemExit('OWNER_PRIVATE_PAIR_FETCH_HELD') from None
+          need(len(raw)==125 and hashlib.sha256(raw).hexdigest()=='4b898c62ddfed5f29855652ab55ee62dc8b3997a7d6d20c43bd50b49a2ba1111','OWNER_PRIVATE_PAIR_DIGEST_HOLD')
+          cfg=json.loads(raw)
+          pair=cfg.get('candidateGoogleUids',[])
+          need(cfg.get('project')==P and isinstance(pair,list) and len(pair)==2 and len(set(pair))==2 and all(isinstance(u,str) and UID.fullmatch(u) for u in pair),'OWNER_PRIVATE_PAIR_SHAPE_HOLD')
+          need(public in pair and actor not in pair,'OWNER_PAIR_NOT_PREVIOUS_ADMIN_AND_OTHER_GOOGLE')
+          for u in pair:
+              enabled,_=auth(u,'google.com')
+              need(enabled,'OWNER_GOOGLE_ACCOUNT_NOT_EXISTING_ENABLED')
+          selected_target=pair[1-pair.index(public)]
+          print('OWNER_CONFIRMED_PREVIOUS_ADMIN_PUBLIC_INDEX',pair.index(public)+1)
+          print('OWNER_CONFIRMED_EXISTING_TARGET_INDEX',pair.index(selected_target)+1)
+          target_session=doc('deda_sessions',selected_target,('uid','accountKey'))
+          target_id_doc=doc('deda_google_original_ids',selected_target,('publicId',))
+          target_public_id=target_id_doc.get('publicId','')
+          need(has(target_session,uid=selected_target,accountKey='google:'+selected_target) and bool(re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',target_public_id)),'OWNER_TARGET_EXISTING_DEDA_BINDING_HOLD')
+          print('PASS_OWNER_CONFIRMED_EXISTING_TARGET_SESSION_AND_PUBLIC_ID_NO_WRITES')
+          for i,u in enumerate(pair,1):
+              session=doc('deda_sessions',u,('uid','accountKey'))
+              original=doc('deda_google_original_ids',u,('publicId',))
+              valid=has(session,uid=u,accountKey='google:'+u) and bool(re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',original.get('publicId','')))
+              print('OWNER_EXISTING_GOOGLE_PAIR_DEDA_BINDING',i,'PRESENT' if valid else 'HELD')
           print('PASS_100470_READ_ONLY_PREREQUISITE_INVENTORY_NO_WRITES')
           PY
 
