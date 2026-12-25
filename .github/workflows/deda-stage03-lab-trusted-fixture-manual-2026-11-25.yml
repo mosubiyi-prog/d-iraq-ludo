@@ -3331,7 +3331,10 @@ jobs:
                       'Accept': 'application/vnd.github.raw+json',
                       'User-Agent': 'deda-pinned-qa-build'})
                   with build_opener(NoRedirect).open(request, timeout=30) as result:
-                      return base64.b64decode(result.read(416185), validate=True)
+                      raw = result.read(421662)
+                      if len(raw) != 421661:
+                          sys.exit('DEDA_QA_PRIVATE_SOURCE_TEXT_LENGTH_MISMATCH')
+                      return base64.b64decode(b''.join(raw.split()), validate=True)
               except (OSError, HTTPError):
                   sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
 
@@ -3376,7 +3379,7 @@ jobs:
       - name: Recheck transport and compile gate tests before obtaining live tokens
         run: |
           node --test qa/stage03/named-qa-command-http.test.cjs
-          python3 -m unittest test.test_deda_named_command_http_gate
+          python3 test/test_deda_named_command_http_gate.py
       - name: Existing QA worker only
         id: data
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
