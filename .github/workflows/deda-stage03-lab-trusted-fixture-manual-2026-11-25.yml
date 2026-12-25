@@ -3509,7 +3509,16 @@ jobs:
           request=urllib.request.Request('https://firebaserules.googleapis.com/v1/'+ROOT+'/releases/cloud.firestore',method='PATCH',headers={'Authorization':'Bearer '+RULE,'Content-Type':'application/json'},data=json.dumps({'release':{'name':ROOT+'/releases/cloud.firestore','rulesetName':staged},'updateMask':'rulesetName'}).encode())
           try:
               with opener.open(request,timeout=20) as r: json.load(r)
-          except urllib.error.HTTPError as e:raise SystemExit('QA_RULE_PUBLICATION_HTTP_'+str(e.code)) from None
+          except urllib.error.HTTPError as e:
+              try:
+                  error=json.loads(e.read(32768)).get('error',{})
+                  msg=str(error.get('message',''))
+                  for value in (public,uid,actor,target_id,key):msg=msg.replace(value,'[existing-id]')
+                  msg=re.sub(r'@[A-Za-z0-9_-]+','[public-id]',msg)
+                  msg=re.sub(r'[A-Za-z0-9_-]{20,}','[identifier]',msg)
+                  print('RULE_RELEASE_ERROR',error.get('status',''),msg[:1200],flush=True)
+              except (ValueError,OSError):pass
+              raise SystemExit('QA_RULE_PUBLICATION_HTTP_'+str(e.code)) from None
           need(rf(ROOT+'/releases/cloud.firestore')['rulesetName']==staged and rf(staged)['source']['files'][0]['content'].encode()==compiled,'ACTIVE_FULL_RULES_READBACK_HOLD')
           print('PASS_EXACT_FULL_ISOLATED_ACTIVE_RULES_READBACK',digest,flush=True)
           print('PASS_NO_AUTH_WRITES_NO_PRODUCTION_CHANGES_NO_PLAY',flush=True)
