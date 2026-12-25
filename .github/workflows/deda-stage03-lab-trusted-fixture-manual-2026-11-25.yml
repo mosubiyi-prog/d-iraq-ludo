@@ -302,11 +302,11 @@ jobs:
           import datetime as dt, hashlib, json, os, re, urllib.request, urllib.parse, urllib.error
           P='deda-qa-uid-lab-20261108'
           ROOT='projects/'+P
-          RULE_SHA='852f769c16ae79ecd3bca68111a9d9df2f14d6365457a577530ba7be53b07925'
+          RULE_SHA='a15e91efc75f8e658b5dcbcec11390aeb9b751b9edb75930bec40a9f2e942fc4'
           RULE=os.environ.pop('RULE_TOKEN')
           DATA=os.environ.pop('DATA_TOKEN')
           UID=re.compile(r'[A-Za-z0-9_-]{6,128}')
-          OLD='2026-12-20T15:19:00Z'
+          APPROVED_END='2026-12-25T20:00:00Z'
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
           def need(ok, label):
@@ -364,7 +364,7 @@ jobs:
           end=role.get('qaLeaseExpiresAt')
           need(end==link.get('qaLeaseExpiresAt')==gate.get('qaLeaseExpiresAt') and isinstance(end,str),'QA_LEASE_RECORDS_DIVERGED')
           print('QA_ADMIN_EXACT_ACTIVE_RECORDS_'+('YES' if all(has(x,active=True,status='active') for x in (role,link,gate)) else 'NO'))
-          print('QA_ADMIN_REVIEWED_OLD_LEASE_'+('YES' if end==OLD else 'NO'))
+          print('QA_ADMIN_REVIEWED_CURRENT_LEASE_'+('YES' if end==APPROVED_END else 'NO'))
           now=dt.datetime.now(dt.timezone.utc)
           print('QA_ADMIN_LEASE_'+('ACTIVE' if now<dt.datetime.fromisoformat(end.replace('Z','+00:00')) else 'EXPIRED'))
           selected=(os.environ.pop('QA_PUBLIC_UID',''),os.environ.pop('QA_ACTOR_UID',''))
@@ -429,7 +429,7 @@ jobs:
           import urllib.request
 
           project = 'deda-qa-uid-lab-20261108'
-          reviewed_sha = '852f769c16ae79ecd3bca68111a9d9df2f14d6365457a577530ba7be53b07925'
+          reviewed_sha = 'a15e91efc75f8e658b5dcbcec11390aeb9b751b9edb75930bec40a9f2e942fc4'
           rules_token = os.environ.pop('LAB_RULES_TOKEN')
           data_token = os.environ.pop('LAB_DATA_TOKEN')
 
@@ -498,7 +498,7 @@ jobs:
                   all(row.get('active') is True and row.get('status') == 'active' and row.get('adminUid') == actor and row.get('accountKey') == gateway_id and row.get('allowedRole') == 'general_manager' for row in (link,gateway))
                   and link.get('googleUid') == public and link.get('accessType') == 'google_admin_qa_binding'
                   and gateway.get('accessType') == 'general_manager_gateway'
-                  and gateway.get('qaLeaseExpiresAt') == role.get('qaLeaseExpiresAt') == link.get('qaLeaseExpiresAt') == '2026-12-20T15:19:00Z'
+                  and gateway.get('qaLeaseExpiresAt') == role.get('qaLeaseExpiresAt') == link.get('qaLeaseExpiresAt') == '2026-12-25T20:00:00Z'
               ),
           }
           print(json.dumps(data))
