@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -3525,7 +3525,7 @@ jobs:
           PY
 
   compact-full-rules-offline-100470:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.event.head_commit.message == 'Recheck 100470 compact rules with correct isolated test projects'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.event.head_commit.message == 'Recheck remaining seven 100470 rules tests with resolved test dependencies'
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -3673,8 +3673,10 @@ jobs:
           cat > "$RUNNER_TEMP/deda-correct-test-projects.sh" <<'SH'
           set -uo pipefail
           export DEDA_FIRESTORE_RULES_ONLY=true
+          export NODE_PATH="$GITHUB_WORKSPACE/tests/firestore-rules/node_modules"
+          node -e "require('firebase-admin/firestore'); console.log('PASS_FIREBASE_ADMIN_RESOLUTION_FOR_WORKER')" || exit 1
           status=0
-          for test in tests/firestore-rules/google-*.test.mjs; do
+          for test in tests/firestore-rules/google-{ordinary-verified-replacement-tasks,spark-admin-gift-task-batch,spark-full-weekly-schedule,spark-offline-ad-proof,spark-task-commands,spark-task-publication-no-recipient,spark-weekly-hadaya-integration}.test.mjs; do
               case "$test" in
                 *admin-gift-task-batch*|*full-weekly-schedule*|*task-publication-no-recipient*|*weekly-hadaya-integration*) project=demo-deda-stage03-uid ;;
                 *) project=demo-deda-same-home ;;
