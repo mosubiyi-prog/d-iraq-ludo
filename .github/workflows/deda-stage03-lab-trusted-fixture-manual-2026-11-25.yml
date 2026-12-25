@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -3272,4 +3272,242 @@ jobs:
           auth(uid,'google.com')
           print('PASS_INITIALIZED_APPROVED_EXISTING_GOOGLE_PROFILE_AND_EMPTY_COMPANIONS',len(docs),flush=True)
           print('PASS_EXISTING_FIREBASE_UID_UNCHANGED_NO_AUTH_WRITES_NO_PREVIOUS_DATA_OVERWRITTEN',flush=True)
+          PY
+
+  publish-reviewed-full-lab-rules-100470:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish exact existing-account full isolated QA rules 100470'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check and apply pinned private source
+        env:
+          DEDA_QA_PINNED_PRIVATE_REV: '9dc32f709ad65c1b1ebb1f080f27dadb5d04c265'
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_INTAKE'
+          """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
+          import gzip
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
+          REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
+          if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
+              sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
+          PATCH_HASH = '4f754843cefb3140d35aab7f1b8550bf802489203bd91846da82efa9338a6b9c'
+          LIMIT = 1268577
+          URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
+                 'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def fetch():
+              token = os.environ.pop('DEDA_QA_SOURCE_READ_TOKEN', '')
+              if not token:
+                  sys.exit('DEDA_QA_SOURCE_READ_PERMISSION_NOT_CONFIGURED')
+              try:
+                  request = Request(URL, headers={
+                      'Authorization': 'Bearer ' + token,
+                      'Accept': 'application/vnd.github.raw+json',
+                      'User-Agent': 'deda-pinned-qa-build'})
+                  with build_opener(NoRedirect).open(request, timeout=30) as result:
+                      return base64.b64decode(result.read(416185), validate=True)
+              except (OSError, HTTPError):
+                  sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
+
+          def git(*args):
+              return subprocess.run(['git', *args], check=True, capture_output=True).stdout
+
+          def main():
+              mode = sys.argv[1:]
+              if mode and not (len(mode) == 2 and mode[0] == '--local-test'):
+                  sys.exit('USAGE: verify_and_apply.py [--local-test path]')
+              if git('rev-parse', 'HEAD').decode().strip() != BASE or git('status', '--porcelain'):
+                  sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
+              if mode:
+                  with Path(mode[1]).open('rb') as f:
+                      body = f.read(312138)
+              else:
+                  body = fetch()
+              if len(body) != 312137:
+                  sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
+              with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                  data = stream.read(LIMIT + 1)
+              if len(data) != LIMIT or hashlib.sha256(data).hexdigest() != PATCH_HASH:
+                  sys.exit('DEDA_QA_BUNDLE_DIGEST_MISMATCH')
+              with tempfile.TemporaryDirectory() as folder:
+                  patch = Path(folder) / 'input.patch'
+                  patch.write_bytes(data)
+                  git('apply', '--check', str(patch))
+                  git('apply', str(patch))
+                  git('diff', '--check')
+              print('PASS_DEDA_100470_PINNED_PRIVATE_SOURCE')
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (subprocess.CalledProcessError, OSError):
+                  sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
+          PY_INTAKE
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Recheck transport and compile gate tests before obtaining live tokens
+        run: |
+          node --test qa/stage03/named-qa-command-http.test.cjs
+          python3 -m unittest test.test_deda_named_command_http_gate
+      - name: Existing QA worker only
+        id: data
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore,https://www.googleapis.com/auth/identitytoolkit
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Existing QA rules reader only
+        id: rules
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Compose reviewed full QA rules for verified existing profiles and publish only isolated release
+        env:
+          DATA: ${{ steps.data.outputs.access_token }}
+          RULE: ${{ steps.rules.outputs.access_token }}
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt, hashlib, json, os, re, secrets, urllib.request, urllib.error, urllib.parse, subprocess, sys
+          from pathlib import Path
+          P='deda-qa-uid-lab-20261108'
+          ROOT='projects/'+P
+          DB=ROOT+'/databases/(default)'
+          DOC=DB+'/documents'
+          END=dt.datetime.fromisoformat('2026-12-25T20:00:00+00:00')
+          DATA,RULE,PRIVATE=(os.environ.pop(k) for k in ('DATA','RULE','PRIVATE'))
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def need(ok,label):
+              if not ok: raise SystemExit(label)
+          def within(): need(dt.datetime.now(dt.timezone.utc)<END,'APPROVED_QA_WINDOW_ENDED')
+          def call(host,path,token,body=None,query=(),allow_missing=False):
+              need(host in ('firestore.googleapis.com','firebaserules.googleapis.com','identitytoolkit.googleapis.com') and path.startswith(ROOT+'/'),'PROJECT_SCOPE_HOLD')
+              url='https://'+host+'/v1/'+path
+              if query: url+='?'+urllib.parse.urlencode(query)
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+              try:
+                  with opener.open(req,timeout=20) as r: return json.load(r)
+              except urllib.error.HTTPError as e:
+                  if allow_missing and e.code==404:return None
+                  raise SystemExit('QA_PROFILE_HTTP_'+str(e.code)) from None
+              except (OSError,ValueError): raise SystemExit('QA_PROFILE_RESPONSE_UNCONFIRMED') from None
+          def fs(path,body=None,**kw): return call('firestore.googleapis.com',path,DATA,body,**kw)
+          def rf(path): return call('firebaserules.googleapis.com',path,RULE)
+          def decode(doc): return {k:next(iter(v.values())) for k,v in doc.get('fields',{}).items()}
+          def get(path): return fs(DOC+'/'+path,allow_missing=True)
+          def same(obj,**kv):return all(obj.get(k)==v for k,v in kv.items())
+          within()
+          rel=rf(ROOT+'/releases/cloud.firestore')['rulesetName']
+          need(bool(re.fullmatch(re.escape(ROOT)+r'/rulesets/[A-Za-z0-9_-]+',rel)),'RULE_SCOPE_HOLD')
+          files=rf(rel).get('source',{}).get('files',[])
+          need(len(files)==1,'RULE_FILE_HOLD')
+          source=files[0]['content']
+          need(hashlib.sha256(source.encode()).hexdigest()=='a15e91efc75f8e658b5dcbcec11390aeb9b751b9edb75930bec40a9f2e942fc4','LIVE_RULES_CHANGED_HOLD')
+          def principal(fn):
+              hits=re.findall(r'function\s+'+fn+r'\(\)\s*\{\s*return\s+"([A-Za-z0-9_-]{6,128})";\s*\}',source)
+              need(len(hits)==1,'PREVIOUS_PRINCIPAL_HOLD')
+              return hits[0]
+          public,actor=principal('qaTimedAdminPublic'),principal('qaTimedAdminActor')
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-owner-confirmed-existing-google-pair.json?ref=98b5b8db9b2d99e18984a4923fb07b6bc49bf914'
+          try:
+              with opener.open(urllib.request.Request(url,headers={'Authorization':'Bearer '+PRIVATE,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-approved-profile'}),timeout=20) as r: raw=r.read(126)
+          except (OSError,urllib.error.HTTPError):raise SystemExit('PRIVATE_PAIR_READ_HOLD') from None
+          need(len(raw)==125 and hashlib.sha256(raw).hexdigest()=='4b898c62ddfed5f29855652ab55ee62dc8b3997a7d6d20c43bd50b49a2ba1111','PRIVATE_PAIR_DIGEST_HOLD')
+          cfg=json.loads(raw);pair=cfg.get('candidateGoogleUids',[])
+          need(cfg.get('project')==P and len(pair)==2 and len(set(pair))==2 and all(re.fullmatch(r'[A-Za-z0-9_-]{6,128}',u) for u in pair) and public==pair[1] and actor not in pair,'EXACT_OWNER_PAIR_HOLD')
+          uid=pair[0]; account='google:'+uid
+          def auth(u,provider):
+              rows=call('identitytoolkit.googleapis.com',ROOT+'/accounts:lookup',DATA,{'localId':[u]},query=[('fields','users(localId,disabled,displayName,providerUserInfo(providerId,displayName))')]).get('users',[])
+              need(len(rows)==1 and rows[0].get('localId')==u and rows[0].get('disabled',False) is False and any(p.get('providerId')==provider for p in rows[0].get('providerUserInfo',[])),'EXISTING_AUTH_REQUIRED')
+              return rows[0]
+          auth(public,'google.com');auth(actor,'password');actual=auth(uid,'google.com')
+          name=(actual.get('displayName') or next((p.get('displayName','') for p in actual.get('providerUserInfo',[]) if p.get('providerId')=='google.com'),'')).strip()
+          need(2<=len(name)<=60 and not re.search(r'[\x00-\x1f\x7f]',name),'EXISTING_GOOGLE_DISPLAY_NAME_REQUIRED')
+          link=decode(get('admin_entry_access/'+public));role=decode(get('admins/'+actor));key=role.get('accountKey','')
+          need(bool(re.fullmatch(r'9647[0-9]{9}',key)),'EXISTING_ADMIN_KEY_HOLD')
+          gate=decode(get('admin_entry_access/'+key))
+          need(same(role,uid=actor,accountKey=key,role='general_manager',active=True,status='active') and same(link,googleUid=public,adminUid=actor,accountKey=key,allowedRole='general_manager',active=True,status='active') and same(gate,adminUid=actor,accountKey=key,allowedRole='general_manager',active=True,status='active') and all(x.get('qaLeaseExpiresAt')=='2026-12-25T20:00:00Z' for x in (link,role,gate)),'EXISTING_ADMIN_LEASE_HOLD')
+          existing=decode(get('deda_google_original_ids/'+uid))
+          target_id=existing.get('publicId','')
+          need(bool(re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',target_id)),'VERIFIED_EXISTING_TARGET_ID_REQUIRED')
+          need(same(decode(get('deda_sessions/'+uid)),uid=uid,accountKey=account) and same(decode(get('users/'+uid)),accountKey=account,sharePersonalId=target_id,authMethod='google.com') and same(decode(get('deda_share_ids/'+target_id)),publicId=target_id,ownerUid=uid,active=True),'TARGET_BINDING_READBACK_HOLD')
+          need(same(decode(get('deda_lab_uid_authority/'+uid)),accountKey=uid) and same(decode(get('deda_lab_uid_authority/'+uid+'/account/current')),uid=uid),'TARGET_AUTHORITY_READBACK_HOLD')
+          for u in (uid,public):
+              orig=decode(get('deda_google_original_ids/'+u)).get('publicId','')
+              need(bool(re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',orig)) and same(decode(get('deda_sessions/'+u)),uid=u,accountKey='google:'+u) and same(decode(get('users/'+u)),accountKey='google:'+u,sharePersonalId=orig,authMethod='google.com') and same(decode(get('deda_share_ids/'+orig)),ownerUid=u,publicId=orig,active=True),'EXACT_GOOGLE_IDENTITY_READBACK_HOLD')
+          print('PASS_TWO_EXISTING_GOOGLE_PROFILE_BINDINGS_AND_ADMIN_LEASE',flush=True)
+          root=Path.cwd()
+          sys.path.insert(0,str(root/'tools/app_stability/app_package'))
+          from prepare_ordinary_sections_qa_delivery import extended_rules, extended_inputs, acknowledgement_digest, replacement_tasks_fingerprint, named_command_http_fingerprint
+          origin='https://deda-qa-rewards-100467.vercel.app'
+          env={'DEDA_SECTIONS_QA_BUYER_UID':public,'DEDA_SECTIONS_QA_ADMIN_PUBLIC_UID':public,'DEDA_SECTIONS_QA_ADMIN_ACTOR_UID':actor,'DEDA_SECTIONS_QA_ADMIN_TARGET_UID':uid,'DEDA_SECTIONS_QA_ADMIN_TARGET_PUBLIC_ID':target_id,'DEDA_SECTIONS_QA_ADMIN_APPROVAL':'verified-existing-role-and-gateway','DEDA_SECTIONS_QA_REPLACEMENT_TASKS_HTTPS_ORIGIN':origin}
+          need(acknowledgement_digest(root)=='37877f49f945f360a3d56c754f8ac0fbb7a6d95b827339135eaa4d001a298c48','REVIEWED_SOURCE_ACK_HOLD')
+          compiled=extended_rules(root,env)
+          digest,_,quiz=extended_inputs(root,env)
+          need(hashlib.sha256(compiled).hexdigest()==digest and len(compiled)<256*1024 and b'namedQaTargetIdentity()' in compiled,'COMPILED_RULES_SHAPE_OR_SIZE_HOLD')
+          need(public.encode() in compiled and uid.encode() in compiled and actor.encode() in compiled and target_id.encode() in compiled,'COMPILED_RULES_PRINCIPAL_HOLD')
+          # Verify deployed service boundary, not an authenticated reward claim.
+          for route,body,expected in (('/healthz',None,200),('/deda-qa/tasks/v1/named-command',None,405),('/deda-qa/tasks/v1/named-command',b'{}',401)):
+              req=urllib.request.Request(origin+route,data=body,headers={'Content-Type':'application/json'})
+              try:
+                  with opener.open(req,timeout=20) as response: status=response.status
+              except urllib.error.HTTPError as e:status=e.code
+              need(status==expected,'QA_WORKER_ENDPOINT_NOT_READY')
+          print('PASS_REVIEWED_FULL_RULES_COMPOSED_AND_LIVE_WORKER_BOUNDARY',digest,len(compiled),flush=True)
+          within()
+          need(rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel,'ACTIVE_RULES_CHANGED_BEFORE_PUBLISH')
+          staged=call('firebaserules.googleapis.com',ROOT+'/rulesets',RULE,{'source':{'files':[{'name':'firestore.rules','content':compiled.decode()}]}}).get('name','')
+          need(bool(re.fullmatch(re.escape(ROOT)+r'/rulesets/[A-Za-z0-9_-]+',staged)) and staged!=rel,'STAGED_RULESET_SCOPE_HOLD')
+          read=rf(staged).get('source',{}).get('files',[])
+          need(len(read)==1 and read[0]['content'].encode()==compiled,'COMPILED_RULESET_READBACK_HOLD')
+          within()
+          need(rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel,'RULE_RELEASE_CHANGED_BEFORE_UPDATE')
+          request=urllib.request.Request('https://firebaserules.googleapis.com/v1/'+ROOT+'/releases/cloud.firestore',method='PATCH',headers={'Authorization':'Bearer '+RULE,'Content-Type':'application/json'},data=json.dumps({'release':{'name':ROOT+'/releases/cloud.firestore','rulesetName':staged},'updateMask':'rulesetName'}).encode())
+          try:
+              with opener.open(request,timeout=20) as r: json.load(r)
+          except urllib.error.HTTPError as e:raise SystemExit('QA_RULE_PUBLICATION_HTTP_'+str(e.code)) from None
+          need(rf(ROOT+'/releases/cloud.firestore')['rulesetName']==staged and rf(staged)['source']['files'][0]['content'].encode()==compiled,'ACTIVE_FULL_RULES_READBACK_HOLD')
+          print('PASS_EXACT_FULL_ISOLATED_ACTIVE_RULES_READBACK',digest,flush=True)
+          print('PASS_NO_AUTH_WRITES_NO_PRODUCTION_CHANGES_NO_PLAY',flush=True)
           PY
