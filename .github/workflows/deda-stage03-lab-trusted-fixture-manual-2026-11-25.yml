@@ -286,6 +286,103 @@ jobs:
           print("PASS_LAB_REWARD_FIRESTORE_MISSING_DOC_NO_DATA_WRITES",flush=True)
           PY
 
+      - name: Check exact existing administrator, lease, and preconfigured named target without disclosing identities
+        if: github.event.head_commit.message == 'Check lab reward worker access read-only'
+        env:
+          RULE_TOKEN: ${{ steps.lab-auth.outputs.access_token }}
+          DATA_TOKEN: ${{ steps.reward-worker-service-probe.outputs.access_token }}
+          QA_PUBLIC_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_PUBLIC_UID }}
+          QA_ACTOR_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_ACTOR_UID }}
+          QA_TARGET_UID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_TARGET_UID }}
+          QA_TARGET_ID: ${{ vars.DEDA_SECTIONS_QA_ADMIN_TARGET_PUBLIC_ID }}
+          QA_BUYER_UID: ${{ vars.DEDA_SECTIONS_QA_BUYER_UID }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt, hashlib, json, os, re, urllib.request, urllib.parse, urllib.error
+          P='deda-qa-uid-lab-20261108'
+          ROOT='projects/'+P
+          RULE_SHA='852f769c16ae79ecd3bca68111a9d9df2f14d6365457a577530ba7be53b07925'
+          RULE=os.environ.pop('RULE_TOKEN')
+          DATA=os.environ.pop('DATA_TOKEN')
+          UID=re.compile(r'[A-Za-z0-9_-]{6,128}')
+          OLD='2026-12-20T15:19:00Z'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          def need(ok, label):
+              if not ok: raise SystemExit(label)
+          def request(host,path,token,body=None,query=()):
+              need(host in ('firebaserules.googleapis.com','firestore.googleapis.com','identitytoolkit.googleapis.com') and path.startswith(ROOT+'/'), 'QA_SCOPE_HOLD')
+              url='https://'+host+'/v1/'+path
+              if query: url+='?'+urllib.parse.urlencode(query)
+              headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'}
+              req=urllib.request.Request(url,headers=headers,data=None if body is None else json.dumps(body).encode())
+              try:
+                  with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as e:
+                  raise SystemExit('QA_READ_HTTP_'+str(e.code)) from None
+              except (OSError,ValueError):
+                  raise SystemExit('QA_READ_RESPONSE_UNCONFIRMED') from None
+          def rf(path): return request('firebaserules.googleapis.com',path,RULE)
+          release=ROOT+'/releases/cloud.firestore'
+          ref=rf(release).get('rulesetName','')
+          need(bool(re.fullmatch(re.escape(ROOT)+r'/rulesets/[A-Za-z0-9_-]+',ref)), 'QA_RULE_SCOPE_HOLD')
+          files=rf(ref).get('source',{}).get('files',[])
+          need(len(files)==1 and isinstance(files[0].get('content'),str), 'QA_RULE_SOURCE_HOLD')
+          source=files[0]['content']
+          need(hashlib.sha256(source.encode()).hexdigest()==RULE_SHA and rf(release).get('rulesetName')==ref, 'QA_RULE_BASELINE_CHANGED')
+          def named(fn):
+              matches=re.findall(r'function\s+'+fn+r'\(\)\s*\{\s*return\s+"([A-Za-z0-9_-]{6,128})";\s*\}',source)
+              need(len(matches)==1,'QA_RULE_PRINCIPAL_SHAPE_HOLD')
+              return matches[0]
+          public,actor=named('qaTimedAdminPublic'),named('qaTimedAdminActor')
+          need(public!=actor,'QA_PRINCIPAL_COLLISION')
+          def doc(collection,key,fields):
+              name=f'{ROOT}/databases/(default)/documents/{collection}/{key}'
+              row=request('firestore.googleapis.com',name,DATA,query=[('mask.fieldPaths',v) for v in fields])
+              need(row.get('name')==name,'QA_DOC_SCOPE_HOLD')
+              return {k:next(iter(v.values())) for k,v in row.get('fields',{}).items()}
+          role=doc('admins',actor,('uid','accountKey','role','active','status','email','displayName','mustChangePassword','qaLeaseExpiresAt'))
+          key=role.get('accountKey','')
+          need(bool(re.fullmatch(r'9647[0-9]{9}',key)),'QA_GATEWAY_KEY_HOLD')
+          link=doc('admin_entry_access',public,('googleUid','adminUid','accountKey','active','status','allowedRole','accessType','qaLeaseExpiresAt'))
+          gate=doc('admin_entry_access',key,('adminUid','accountKey','active','status','allowedRole','accessType','qaLeaseExpiresAt'))
+          def has(d,**values): return all(d.get(k)==v for k,v in values.items())
+          structure=(has(role,uid=actor,accountKey=key,role='general_manager') and has(link,googleUid=public,adminUid=actor,accountKey=key,allowedRole='general_manager',accessType='google_admin_qa_binding') and has(gate,adminUid=actor,accountKey=key,allowedRole='general_manager',accessType='general_manager_gateway'))
+          need(structure,'QA_ADMIN_TOPOLOGY_HOLD')
+          print('PASS_EXACT_EXISTING_ADMIN_TOPOLOGY')
+          def auth(uid,provider):
+              rows=request('identitytoolkit.googleapis.com',ROOT+'/accounts:lookup',DATA,{'localId':[uid]},[('fields','users(localId,email,disabled,providerUserInfo(providerId))')]).get('users',[])
+              need(len(rows)==1 and rows[0].get('localId')==uid,'QA_EXISTING_AUTH_RECORD_HOLD')
+              return rows[0].get('disabled',False) is False and any(p.get('providerId')==provider for p in rows[0].get('providerUserInfo',[])),rows[0]
+          actor_ok,ar=auth(actor,'password')
+          public_ok,_=auth(public,'google.com')
+          ready=actor_ok and public_ok and ar.get('email')==role.get('email') and bool(role.get('email')) and bool(role.get('displayName')) and role.get('mustChangePassword',False) is False
+          need(ready,'QA_EXISTING_ADMIN_AUTH_OR_ROLE_HOLD')
+          print('PASS_EXISTING_GOOGLE_AND_ADMIN_AUTH_RECORDS_NO_WRITES')
+          end=role.get('qaLeaseExpiresAt')
+          need(end==link.get('qaLeaseExpiresAt')==gate.get('qaLeaseExpiresAt') and isinstance(end,str),'QA_LEASE_RECORDS_DIVERGED')
+          print('QA_ADMIN_EXACT_ACTIVE_RECORDS_'+('YES' if all(has(x,active=True,status='active') for x in (role,link,gate)) else 'NO'))
+          print('QA_ADMIN_REVIEWED_OLD_LEASE_'+('YES' if end==OLD else 'NO'))
+          now=dt.datetime.now(dt.timezone.utc)
+          print('QA_ADMIN_LEASE_'+('ACTIVE' if now<dt.datetime.fromisoformat(end.replace('Z','+00:00')) else 'EXPIRED'))
+          selected=(os.environ.pop('QA_PUBLIC_UID',''),os.environ.pop('QA_ACTOR_UID',''))
+          print('QA_CONFIGURED_ADMIN_PAIR_'+('MATCHES' if selected==(public,actor) else 'MISSING_OR_DIFFERENT'))
+          target,public_id=os.environ.pop('QA_TARGET_UID',''),os.environ.pop('QA_TARGET_ID','')
+          buyer=os.environ.pop('QA_BUYER_UID','')
+          print('QA_CONFIGURED_NAMED_QUIZ_UID_'+('PRESENT' if UID.fullmatch(buyer) else 'MISSING'))
+          if not UID.fullmatch(target) or not re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',public_id) or target in (public,actor):
+              print('QA_CONFIGURED_EXISTING_ADMIN_TARGET_MISSING_OR_DIFFERENT')
+          else:
+              target_ok,_=auth(target,'google.com')
+              session=doc('deda_sessions',target,('uid','accountKey'))
+              original=doc('deda_google_original_ids',target,('publicId',))
+              need(target_ok and has(session,uid=target,accountKey='google:'+target) and has(original,publicId=public_id),'QA_EXISTING_ADMIN_TARGET_BINDING_HOLD')
+              print('PASS_CONFIGURED_EXISTING_ADMIN_TARGET_BINDING')
+          print('PASS_100470_READ_ONLY_PREREQUISITE_INVENTORY_NO_WRITES')
+          PY
+
       - name: Verify the already authorized lab administrator read-only
         if: github.event.head_commit.message == 'Check lab reward worker access read-only'
         env:
