@@ -3109,3 +3109,167 @@ jobs:
           require(active()[0]==staged and content(staged)==candidate,'QA_RULES_CHANGED_DURING_RENEWAL')
           print('PASS_QA_EXISTING_ADMIN_THREE_LEASES_ONLY',END,flush=True)
           PY
+
+  initialize-owner-confirmed-existing-google-profile-100470:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Initialize only approved existing Google DEDA profile 100470'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Existing QA worker only
+        id: data
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore,https://www.googleapis.com/auth/identitytoolkit
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Existing QA rules reader only
+        id: rules
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Check old identity and create only missing first profile on the existing approved UID
+        env:
+          DATA: ${{ steps.data.outputs.access_token }}
+          RULE: ${{ steps.rules.outputs.access_token }}
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt, hashlib, json, os, re, secrets, urllib.request, urllib.error, urllib.parse
+          P='deda-qa-uid-lab-20261108'
+          ROOT='projects/'+P
+          DB=ROOT+'/databases/(default)'
+          DOC=DB+'/documents'
+          END=dt.datetime.fromisoformat('2026-12-25T20:00:00+00:00')
+          DATA,RULE,PRIVATE=(os.environ.pop(k) for k in ('DATA','RULE','PRIVATE'))
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def need(ok,label):
+              if not ok: raise SystemExit(label)
+          def within(): need(dt.datetime.now(dt.timezone.utc)<END,'APPROVED_QA_WINDOW_ENDED')
+          def call(host,path,token,body=None,query=(),allow_missing=False):
+              need(host in ('firestore.googleapis.com','firebaserules.googleapis.com','identitytoolkit.googleapis.com') and path.startswith(ROOT+'/'),'PROJECT_SCOPE_HOLD')
+              url='https://'+host+'/v1/'+path
+              if query: url+='?'+urllib.parse.urlencode(query)
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+              try:
+                  with opener.open(req,timeout=20) as r: return json.load(r)
+              except urllib.error.HTTPError as e:
+                  if allow_missing and e.code==404:return None
+                  raise SystemExit('QA_PROFILE_HTTP_'+str(e.code)) from None
+              except (OSError,ValueError): raise SystemExit('QA_PROFILE_RESPONSE_UNCONFIRMED') from None
+          def fs(path,body=None,**kw): return call('firestore.googleapis.com',path,DATA,body,**kw)
+          def rf(path): return call('firebaserules.googleapis.com',path,RULE)
+          def decode(doc): return {k:next(iter(v.values())) for k,v in doc.get('fields',{}).items()}
+          def get(path): return fs(DOC+'/'+path,allow_missing=True)
+          def same(obj,**kv):return all(obj.get(k)==v for k,v in kv.items())
+          within()
+          rel=rf(ROOT+'/releases/cloud.firestore')['rulesetName']
+          need(bool(re.fullmatch(re.escape(ROOT)+r'/rulesets/[A-Za-z0-9_-]+',rel)),'RULE_SCOPE_HOLD')
+          files=rf(rel).get('source',{}).get('files',[])
+          need(len(files)==1,'RULE_FILE_HOLD')
+          source=files[0]['content']
+          need(hashlib.sha256(source.encode()).hexdigest()=='a15e91efc75f8e658b5dcbcec11390aeb9b751b9edb75930bec40a9f2e942fc4','LIVE_RULES_CHANGED_HOLD')
+          def principal(fn):
+              hits=re.findall(r'function\s+'+fn+r'\(\)\s*\{\s*return\s+"([A-Za-z0-9_-]{6,128})";\s*\}',source)
+              need(len(hits)==1,'PREVIOUS_PRINCIPAL_HOLD')
+              return hits[0]
+          public,actor=principal('qaTimedAdminPublic'),principal('qaTimedAdminActor')
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-owner-confirmed-existing-google-pair.json?ref=98b5b8db9b2d99e18984a4923fb07b6bc49bf914'
+          try:
+              with opener.open(urllib.request.Request(url,headers={'Authorization':'Bearer '+PRIVATE,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-approved-profile'}),timeout=20) as r: raw=r.read(126)
+          except (OSError,urllib.error.HTTPError):raise SystemExit('PRIVATE_PAIR_READ_HOLD') from None
+          need(len(raw)==125 and hashlib.sha256(raw).hexdigest()=='4b898c62ddfed5f29855652ab55ee62dc8b3997a7d6d20c43bd50b49a2ba1111','PRIVATE_PAIR_DIGEST_HOLD')
+          cfg=json.loads(raw);pair=cfg.get('candidateGoogleUids',[])
+          need(cfg.get('project')==P and len(pair)==2 and len(set(pair))==2 and all(re.fullmatch(r'[A-Za-z0-9_-]{6,128}',u) for u in pair) and public==pair[1] and actor not in pair,'EXACT_OWNER_PAIR_HOLD')
+          uid=pair[0]; account='google:'+uid
+          def auth(u,provider):
+              rows=call('identitytoolkit.googleapis.com',ROOT+'/accounts:lookup',DATA,{'localId':[u]},query=[('fields','users(localId,disabled,displayName,providerUserInfo(providerId,displayName))')]).get('users',[])
+              need(len(rows)==1 and rows[0].get('localId')==u and rows[0].get('disabled',False) is False and any(p.get('providerId')==provider for p in rows[0].get('providerUserInfo',[])),'EXISTING_AUTH_REQUIRED')
+              return rows[0]
+          auth(public,'google.com');auth(actor,'password');actual=auth(uid,'google.com')
+          name=(actual.get('displayName') or next((p.get('displayName','') for p in actual.get('providerUserInfo',[]) if p.get('providerId')=='google.com'),'')).strip()
+          need(2<=len(name)<=60 and not re.search(r'[\x00-\x1f\x7f]',name),'EXISTING_GOOGLE_DISPLAY_NAME_REQUIRED')
+          link=decode(get('admin_entry_access/'+public));role=decode(get('admins/'+actor));key=role.get('accountKey','')
+          need(bool(re.fullmatch(r'9647[0-9]{9}',key)),'EXISTING_ADMIN_KEY_HOLD')
+          gate=decode(get('admin_entry_access/'+key))
+          need(same(role,uid=actor,accountKey=key,role='general_manager',active=True,status='active') and same(link,googleUid=public,adminUid=actor,accountKey=key,allowedRole='general_manager',active=True,status='active') and same(gate,adminUid=actor,accountKey=key,allowedRole='general_manager',active=True,status='active') and all(x.get('qaLeaseExpiresAt')=='2026-12-25T20:00:00Z' for x in (link,role,gate)),'EXISTING_ADMIN_LEASE_HOLD')
+          base='deda_lab_uid_authority/'+uid
+          old_paths=['deda_sessions/'+uid,'deda_google_original_ids/'+uid,'users/'+uid,'deda_lab_uid_private/'+uid,base,base+'/inventory/current',base+'/account/current',base+'/inventorySources/current',base+'/inventoryHistory/1','admin_entry_access/'+uid,'admins/'+uid]
+          # Reject existing profile state rather than reset it, including orphaned subcollections.
+          need(all(get(p) is None for p in old_paths),'OLD_PROFILE_OR_AUTHORITY_EXISTS_REVIEW_REQUIRED')
+          for path in (base,'deda_lab_uid_private/'+uid):
+              children=fs(DOC+'/'+path+':listCollectionIds',{'pageSize':100})
+              need(not children.get('collectionIds') and not children.get('nextPageToken'),'OLD_SUBCOLLECTION_EXISTS_REVIEW_REQUIRED')
+          tr=fs(DB+'/documents:beginTransaction',{'options':{'readWrite':{}}})['transaction']
+          def batch(paths):
+              result=fs(DB+'/documents:batchGet',{'documents':[DOC+'/'+p for p in paths],'transaction':tr})
+              need(isinstance(result,list) and len(result)==len(paths),'TRANSACTION_READ_SHAPE_HOLD')
+              need(all('missing' in row for row in result),'OLD_PROFILE_OR_ID_PRESENT_HOLD')
+          def no_old(collection,field,value):
+              body={'structuredQuery':{'select':{'fields':[{'fieldPath':'__name__'}]},'from':[{'collectionId':collection}],'where':{'fieldFilter':{'field':{'fieldPath':field},'op':'EQUAL','value':{'stringValue':value}}},'limit':1},'transaction':tr}
+              rows=fs(DOC+':runQuery',body)
+              need(isinstance(rows,list) and not any('document' in row for row in rows),'LEGACY_OWNERSHIP_RECORD_EXISTS_REVIEW_REQUIRED')
+          batch(old_paths)
+          for coll,field,value in (('deda_share_ids','ownerUid',uid),('users','accountKey',account),('users','accountKey',uid),('deda_sessions','accountKey',account),('deda_owned_identifier_registry','ownerUid',uid),('deda_public_alias_routes','ownerUid',uid),('deda_public_active_aliases','ownerUid',uid),('deda_diamond_gift_balances','ownerUid',uid),('published_places','ownerUid',uid),('support_requests','ownerUid',uid)):
+              no_old(coll,field,value)
+          print('PASS_NO_PREVIOUS_PROFILE_ID_OR_OWNERSHIP_FOR_APPROVED_UID',flush=True)
+          alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+          public_id='@DEDA-'+''.join(secrets.choice(alphabet) for _ in range(6))
+          ids=['deda_share_ids','deda_stage71_admin_catalog','deda_stage71_granted_registry','deda_owned_identifier_registry','deda_public_alias_routes','deda_public_active_aliases','deda_native_account_cosmetics','deda_diamond_gift_balances']
+          batch([p+'/'+public_id for p in ids])
+          def val(v):
+              if v is None:return {'nullValue':None}
+              if isinstance(v,bool):return {'booleanValue':v}
+              if isinstance(v,int):return {'integerValue':str(v)}
+              if isinstance(v,str):return {'stringValue':v}
+              if isinstance(v,list):return {'arrayValue':{'values':[val(a) for a in v]}}
+              if isinstance(v,dict):return {'mapValue':{'fields':{k:val(x) for k,x in v.items()}}}
+              raise ValueError('unsupported')
+          inventory={'format':1,'uid':uid,'revision':1,'complete':True,'frames':[],'idGifts':[],'diamondGifts':[]}
+          docs={
+            'deda_sessions/'+uid:({'uid':uid,'accountKey':account},['signedInAt','lastSeenAt']),
+            'deda_google_original_ids/'+uid:({'publicId':public_id},[]),
+            'users/'+uid:({'accountKey':account,'accountType':'user','name':name,'sharePersonalId':public_id,'authMethod':'google.com'},['createdAt','updatedAt']),
+            'deda_share_ids/'+public_id:({'publicId':public_id,'kind':'personal','displayName':name,'ownerUid':uid,'active':True},['createdAt','updatedAt']),
+            base:({'format':1,'accountKey':uid,'version':1,'initializedBy':'7883987d19faf24a2b35f3c162b4efcc98ab4da068b1ecb23a12659d5c9ab42e','balances':{'points':0,'coins':0,'xp':0,'earnedDiamonds':0}},[]),
+            base+'/inventory/current':(inventory,[]),
+            base+'/inventorySources/current':(inventory,[]),
+            base+'/inventoryHistory/1':(inventory,[]),
+            base+'/account/current':({'format':1,'uid':uid,'revision':1,'complete':True,'friends':[],'tasks':[],'league':[],'profile':{'displayName':name,'originalId':public_id,'activeId':public_id,'fixedColor':None}},[]),
+            'deda_diamond_gift_balances/'+public_id:({'publicId':public_id,'ownerUid':uid,'balance':0},['createdAt','updatedAt']),
+            'deda_native_account_cosmetics/'+public_id:({'originalId':public_id,'ownedFrames':[],'pendingFrames':[]},[])
+          }
+          writes=[]
+          for path,(data,stamp) in docs.items():
+              write={'update':{'name':DOC+'/'+path,'fields':{k:val(v) for k,v in data.items()}},'currentDocument':{'exists':False}}
+              if stamp:write['updateTransforms']=[{'fieldPath':k,'setToServerValue':'REQUEST_TIME'} for k in stamp]
+              writes.append(write)
+          within()
+          need(rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel,'RULE_RELEASE_CHANGED_HOLD')
+          auth(uid,'google.com')
+          result=fs(DB+'/documents:commit',{'transaction':tr,'writes':writes})
+          need(len(result.get('writeResults',[]))==len(docs),'COMMIT_READBACK_REQUIRED')
+          for path,(data,stamp) in docs.items():
+              row=get(path)
+              need(row is not None and row.get('name')==DOC+'/'+path,'CREATED_PROFILE_READBACK_HOLD')
+              fields=row['fields']
+              need(all(fields.get(k)==val(v) or (isinstance(v,(list,dict)) and fields.get(k)==val(v)) for k,v in data.items() if not isinstance(v,(list,dict))) and all(k in fields for k in stamp),'CREATED_PROFILE_READBACK_MISMATCH')
+          auth(uid,'google.com')
+          print('PASS_INITIALIZED_APPROVED_EXISTING_GOOGLE_PROFILE_AND_EMPTY_COMPANIONS',len(docs),flush=True)
+          print('PASS_EXISTING_FIREBASE_UID_UNCHANGED_NO_AUTH_WRITES_NO_PREVIOUS_DATA_OVERWRITTEN',flush=True)
+          PY
