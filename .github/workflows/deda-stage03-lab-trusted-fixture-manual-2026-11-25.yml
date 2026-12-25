@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -3525,7 +3525,7 @@ jobs:
           PY
 
   compact-full-rules-offline-100470:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.event.head_commit.message == 'Recheck remaining seven 100470 rules tests with resolved test dependencies'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.event.head_commit.message == 'Verify final two 100470 tests with independent clean emulators'
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -3670,20 +3670,13 @@ jobs:
           from prepare_ordinary_sections_qa_delivery import direct_rules
           Path(os.environ['DEDA_HANDOFF_RULES']).write_bytes(direct_rules(Path.cwd()))
           PY
-          cat > "$RUNNER_TEMP/deda-correct-test-projects.sh" <<'SH'
-          set -uo pipefail
-          export DEDA_FIRESTORE_RULES_ONLY=true
           export NODE_PATH="$GITHUB_WORKSPACE/tests/firestore-rules/node_modules"
-          node -e "require('firebase-admin/firestore'); console.log('PASS_FIREBASE_ADMIN_RESOLUTION_FOR_WORKER')" || exit 1
+          export DEDA_FIRESTORE_RULES_ONLY=true
+          node -e "require('firebase-admin/firestore'); console.log('PASS_WORKER_DEPENDENCIES')"
+          emulator="$RUNNER_TEMP/deda-compact-emulator/node_modules/.bin/firebase"
+          config="$RUNNER_TEMP/deda-compact-emulator/firebase.json"
           status=0
-          for test in tests/firestore-rules/google-{ordinary-verified-replacement-tasks,spark-admin-gift-task-batch,spark-full-weekly-schedule,spark-offline-ad-proof,spark-task-commands,spark-task-publication-no-recipient,spark-weekly-hadaya-integration}.test.mjs; do
-              case "$test" in
-                *admin-gift-task-batch*|*full-weekly-schedule*|*task-publication-no-recipient*|*weekly-hadaya-integration*) project=demo-deda-stage03-uid ;;
-                *) project=demo-deda-same-home ;;
-              esac
-              echo "EXACT_TEST_PROJECT $project $(basename "$test")"
-              GCLOUD_PROJECT="$project" GOOGLE_CLOUD_PROJECT="$project" node --test "$test" || status=1
-          done
+          # Both tests use an independent process and empty Firestore.
+          GCLOUD_PROJECT=demo-deda-stage03-uid GOOGLE_CLOUD_PROJECT=demo-deda-stage03-uid "$emulator" emulators:exec --only firestore --project demo-deda-stage03-uid --config "$config" --non-interactive 'node --test tests/firestore-rules/google-spark-full-weekly-schedule.test.mjs' || status=1
+          GCLOUD_PROJECT=demo-deda-same-home GOOGLE_CLOUD_PROJECT=demo-deda-same-home "$emulator" emulators:exec --only firestore --project demo-deda-same-home --config "$config" --non-interactive 'node --test tests/firestore-rules/google-spark-task-commands.test.mjs' || status=1
           exit "$status"
-          SH
-          "$RUNNER_TEMP/deda-compact-emulator/node_modules/.bin/firebase" emulators:exec --only firestore --project demo-deda-same-home --config "$RUNNER_TEMP/deda-compact-emulator/firebase.json" --non-interactive "bash $RUNNER_TEMP/deda-correct-test-projects.sh"
