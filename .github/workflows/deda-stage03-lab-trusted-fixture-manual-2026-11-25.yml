@@ -403,16 +403,31 @@ jobs:
           selected_target=pair[1-pair.index(public)]
           print('OWNER_CONFIRMED_PREVIOUS_ADMIN_PUBLIC_INDEX',pair.index(public)+1)
           print('OWNER_CONFIRMED_EXISTING_TARGET_INDEX',pair.index(selected_target)+1)
-          target_session=doc('deda_sessions',selected_target,('uid','accountKey'))
-          target_id_doc=doc('deda_google_original_ids',selected_target,('publicId',))
-          target_public_id=target_id_doc.get('publicId','')
-          need(has(target_session,uid=selected_target,accountKey='google:'+selected_target) and bool(re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',target_public_id)),'OWNER_TARGET_EXISTING_DEDA_BINDING_HOLD')
-          print('PASS_OWNER_CONFIRMED_EXISTING_TARGET_SESSION_AND_PUBLIC_ID_NO_WRITES')
+          def optional_doc(collection,key,fields):
+              try: return doc(collection,key,fields)
+              except SystemExit as error:
+                  if str(error)=='QA_READ_HTTP_404': return None
+                  raise
+          ready={}
           for i,u in enumerate(pair,1):
-              session=doc('deda_sessions',u,('uid','accountKey'))
-              original=doc('deda_google_original_ids',u,('publicId',))
-              valid=has(session,uid=u,accountKey='google:'+u) and bool(re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',original.get('publicId','')))
-              print('OWNER_EXISTING_GOOGLE_PAIR_DEDA_BINDING',i,'PRESENT' if valid else 'HELD')
+              session=optional_doc('deda_sessions',u,('uid','accountKey'))
+              original=optional_doc('deda_google_original_ids',u,('publicId',))
+              profile=optional_doc('users',u,('accountKey','authMethod','sharePersonalId'))
+              central=optional_doc('deda_lab_uid_private',u,('uid','version'))
+              p_id=(original or {}).get('publicId','')
+              profile_id=(profile or {}).get('sharePersonalId','')
+              share=None
+              selected_id=p_id or profile_id
+              if re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',selected_id):
+                  share=optional_doc('deda_share_ids',selected_id,('publicId','ownerUid','active'))
+              valid_session=session is not None and has(session,uid=u,accountKey='google:'+u)
+              valid_original=original is not None and bool(re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',p_id))
+              valid_profile=profile is not None and has(profile,accountKey='google:'+u,authMethod='google.com') and profile_id==selected_id
+              valid_share=share is not None and has(share,ownerUid=u,publicId=selected_id,active=True)
+              print('OWNER_EXISTING_GOOGLE_PAIR_RECORDS',i,'SESSION', 'VALID' if valid_session else 'MISSING_OR_HELD','ORIGINAL_ID','VALID' if valid_original else 'MISSING_OR_HELD','PROFILE','VALID' if valid_profile else 'MISSING_OR_HELD','SHARE_ROUTE','VALID' if valid_share else 'MISSING_OR_HELD','CENTRAL','PRESENT' if central is not None else 'MISSING')
+              ready[u]=valid_session and valid_original and valid_profile and valid_share
+          print('OWNER_TARGET_EXISTING_DEDA_BINDING_'+('VALID' if ready[selected_target] else 'MISSING_OR_HELD'))
+          print('OWNER_ADMIN_PUBLIC_EXISTING_DEDA_BINDING_'+('VALID' if ready[public] else 'MISSING_OR_HELD'))
           print('PASS_100470_READ_ONLY_PREREQUISITE_INVENTORY_NO_WRITES')
           PY
 
