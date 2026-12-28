@@ -1,0 +1,360 @@
+name: DEDA 100470 named admin V2 transport source check (offline QA only)
+on:
+  push:
+    branches:
+      - deda-100451-owner-admin-session-safe-repair-2026-11-20
+    paths:
+      - '.github/workflows/deda-100470-named-admin-v2-transport-offline.yml'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Verify 100470 combined named admin V2 offline'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check and apply pinned private source
+        env:
+          DEDA_QA_PINNED_PRIVATE_REV: '9dc32f709ad65c1b1ebb1f080f27dadb5d04c265'
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_INTAKE'
+          """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
+          import gzip
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
+          REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
+          if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
+              sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
+          PATCH_HASH = '4f754843cefb3140d35aab7f1b8550bf802489203bd91846da82efa9338a6b9c'
+          LIMIT = 1268577
+          URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
+                 'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def fetch():
+              token = os.environ.pop('DEDA_QA_SOURCE_READ_TOKEN', '')
+              if not token:
+                  sys.exit('DEDA_QA_SOURCE_READ_PERMISSION_NOT_CONFIGURED')
+              try:
+                  request = Request(URL, headers={
+                      'Authorization': 'Bearer ' + token,
+                      'Accept': 'application/vnd.github.raw+json',
+                      'User-Agent': 'deda-pinned-qa-build'})
+                  with build_opener(NoRedirect).open(request, timeout=30) as result:
+                      raw = result.read(421662)
+                      if len(raw) != 421661:
+                          sys.exit('DEDA_QA_PRIVATE_SOURCE_TEXT_LENGTH_MISMATCH')
+                      return base64.b64decode(b''.join(raw.split()), validate=True)
+              except (OSError, HTTPError):
+                  sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
+
+          def git(*args):
+              return subprocess.run(['git', *args], check=True, capture_output=True).stdout
+
+          def main():
+              mode = sys.argv[1:]
+              if mode and not (len(mode) == 2 and mode[0] == '--local-test'):
+                  sys.exit('USAGE: verify_and_apply.py [--local-test path]')
+              if git('rev-parse', 'HEAD').decode().strip() != BASE or git('status', '--porcelain'):
+                  sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
+              if mode:
+                  with Path(mode[1]).open('rb') as f:
+                      body = f.read(312138)
+              else:
+                  body = fetch()
+              if len(body) != 312137:
+                  sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
+              with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                  data = stream.read(LIMIT + 1)
+              if len(data) != LIMIT or hashlib.sha256(data).hexdigest() != PATCH_HASH:
+                  sys.exit('DEDA_QA_BUNDLE_DIGEST_MISMATCH')
+              with tempfile.TemporaryDirectory() as folder:
+                  patch = Path(folder) / 'input.patch'
+                  patch.write_bytes(data)
+                  git('apply', '--check', str(patch))
+                  git('apply', str(patch))
+                  git('diff', '--check')
+              print('PASS_DEDA_100470_PINNED_PRIVATE_SOURCE')
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (subprocess.CalledProcessError, OSError):
+                  sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
+          PY_INTAKE
+
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply exact private candidate only in ephemeral checkout
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/deda-named-admin"
+          python3 - <<'PY'
+          import hashlib,os,urllib.request
+          from pathlib import Path
+          base='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'
+          headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-named-admin-offline'}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          out=Path(os.environ['RUNNER_TEMP'])/'deda-named-admin'
+          for path,rev,size,digest in [
+              ('deda-100470-wire-named-admin-transactions-v2.py','b4a1ced37b7afa1605fe6d0bee1f95d8eb8a806a',21702,'1dc4b0b842b569575f5c3a2e476d51101a06e92c6efc1bab6e2a0d7260161ce4'),
+              ('qa/deda-100470-named-place-worker-candidate.cjs','c3b1ef46db983e880cc9419f80f37e17b04dbf66',14827,'996ad7a6673bf69e06ff59df1e6f9c257ab5e9fb75c054120f0e90623a2fdfe8'),
+              ('qa/deda-100470-named-support-worker-candidate.cjs','7fdcb2a4f2d10d3a50d46bed93ebe58c35c7d383',6827,'d9102030e5facfa1dd4459c479b45880fa61a5e0086163ec8a9e01eb17b04c6e'),
+              ('qa/deda-100470-named-admin-transactions-v2-http.cjs','cba72d12f0e2436104c8a199189fd70e8b4747a7',5194,'ffccdb6fb5fc471f2c4642ead79c9c99dc32a3a9f7f0439e61ce5e11728571b9'),
+              ('qa/deda-100470-named-admin-transactions-v2-http.test.cjs','7046c5da593d5f798418691a8c7a3c3f1e4f715b',10861,'81466d264c66a48c9ec9db9287525110d81f7dfcb4d9eb8177ab72469bfcf5b1'),
+              ('qa/deda-100470-named-gift-worker-candidate.cjs','cb20328813c662049a43013c522d66cfdbaf914f',9632,'d1dbc812b8817fdab269b1f992ae27012d7d8fd2da0ff9f89f918e89937110f3'),
+              ('qa/deda-100470-named-task-worker-candidate.cjs','a37c868bf546d0217a6715e95dbdcf86ad85671a',10169,'8f2984f0adba89203dda8ca410dbf72e921a5c878828a2f031b3e219953f8173'),
+          ]:
+              with opener.open(urllib.request.Request(base+path+'?ref='+rev,headers=headers),timeout=30) as r:
+                  data=r.read(size+1)
+              assert len(data)==size and hashlib.sha256(data).hexdigest()==digest,path
+              (out/Path(path).name).write_bytes(data)
+          print('PASS_PINNED_NAMED_ADMIN_TRANSPORT_INPUTS')
+          PY
+          node --test "$RUNNER_TEMP/deda-named-admin/deda-100470-named-admin-transactions-v2-http.test.cjs"
+          python3 "$RUNNER_TEMP/deda-named-admin/deda-100470-wire-named-admin-transactions-v2.py" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/deda-named-admin"
+          git diff --check
+          node --check qa/stage03/vercel-rewards/vercel-worker.cjs
+          node --check qa/stage03/vercel-rewards/prepare-deployment.cjs
+      - name: Assemble existing Vercel package without deployment
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/deda-named-admin-bundle"
+          node qa/stage03/vercel-rewards/prepare-deployment.cjs "$bundle"
+          npm ci --prefix "$bundle" --ignore-scripts --no-audit --no-fund
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('qa/stage03/vercel-rewards/vercel-worker.test.cjs')
+          s=p.read_text()
+          a="    assert.equal(exchanges,1);"
+          assert s.count(a)==2
+          p.write_text(s.replace(a,"    assert.equal((await fetch(base+'/deda-qa/admin/v1/transaction',{method:'POST',body:'{}'})).status,503);\n"+a,1))
+          PY
+          node qa/stage03/vercel-rewards/vercel-worker.test.cjs "$bundle"
+          echo PASS_NAMED_ADMIN_ROUTE_DISABLED_AND_LEGACY_ENDPOINTS_UNCHANGED
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: false
+      - name: Reconstruct exact signed 100450 source for read-only comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/deda-reference-100450-checkout"
+          git worktree add --detach "$baseline" 2c14c5e23fcca50312289697043b03ffe094dc43
+          (
+            cd "$baseline"
+            export GITHUB_WORKSPACE="$baseline"
+            project="$RUNNER_TEMP/deda-reference-100450-source"
+            flutter create --platforms=android --org com.diraq.ludo --project-name d_iraq_ludo "$project"
+            python3 tools/app_stability/app_package/prepare.py "$project" --variant candidate
+            for script in \
+              bind_weekly_stage13.py \
+              bind_active_id_boot_prewarm_stage14.py \
+              bind_active_id_measured_startup_stage16.py \
+              bind_weekly_private_trial_stage17.py \
+              bind_weekly_full_qa_stage18.py \
+              verify_rank_card_tap_stage19.py \
+              bind_weekly_admin_league_stage27.py \
+              bind_weekly_tasks_cta_stage28.py \
+              bind_weekly_100397_owner_real_scores.py \
+              bind_weekly_100398_after_level_xp.py \
+              bind_weekly_100399_community_bridge.py \
+              bind_weekly_100400_safe_score_retry.py \
+              bind_weekly_100402_firestore_direct.py \
+              bind_weekly_100403_first_open_gate.py \
+              bind_weekly_100404_inline_clock_and_freeze.py \
+              bind_weekly_100405_admin_live_read_only.py \
+              bind_weekly_100406_league_display_fixes.py \
+              bind_weekly_100407_full_avatar_shared_identity.py \
+              bind_weekly_100408_seven_owner_points.py \
+              bind_weekly_100409_single_verified_identity.py \
+              bind_weekly_100410_unified_active_id.py \
+              bind_weekly_100411_friend_copy_share.py \
+              bind_weekly_100413_owner_id_admin_response.py \
+              bind_weekly_100414_last_three.py \
+              bind_weekly_100418_legacy340_friend_active_compat.py; do
+              python3 "tools/app_stability/app_package/$script" "$project"
+            done
+            python3 tools/app_stability/app_package/guard_100436_parity_before_recovery.py "$project"
+            shopt -s nullglob
+            count=0
+            for source in "$GITHUB_WORKSPACE"/lib/deda_step2_*.dart "$GITHUB_WORKSPACE"/lib/deda_100429*.dart "$GITHUB_WORKSPACE"/lib/deda_100430*.dart "$GITHUB_WORKSPACE"/lib/deda_100431*.dart "$GITHUB_WORKSPACE"/lib/deda_100432*.dart "$GITHUB_WORKSPACE"/lib/deda_100433*.dart; do
+              target="$project/lib/$(basename "$source")"
+              test ! -e "$target" || { echo "BLOCK_SOURCE_OVERWRITE:$target"; exit 1; }
+              cp "$source" "$target"
+              count=$((count+1))
+            done
+            test "$count" -ge 30
+            python3 tools/app_stability/app_package/guard_100436_parity_before_recovery.py "$project" --staged-recovery
+            python3 tools/app_stability/app_package/merge_stage2_into_protected_100436.py "$project"
+            python3 tools/app_stability/app_package/merge_stage2_into_protected_100436.py "$project" --verify-only
+            python3 tools/app_stability/app_package/bind_admin_league_winners_prizes_100439.py "$project"
+            echo 'PASS_PRESERVED_OWNER_LOGIN_NOT_LOGGED'
+            python3 tools/app_stability/app_package/bind_smart_second_stage_account_100439.py "$project"
+            echo 'PASS_ORIGINAL_WALLET_SOURCE_UNMODIFIED'
+            python3 tools/app_stability/app_package/bind_gm_compensation_100m_100439.py "$project"
+            python3 tools/app_stability/app_package/bind_session_rescue_stage3_100441.py "$project"
+            test ! -e "$project/lib/deda_step1_google_settings_link_100439.dart"
+            python3 tools/app_stability/app_package/bind_session_rescue_friends_retry_100441.py "$project"
+            python3 tools/app_stability/app_package/bind_session_missing_owner_entry_100441.py "$project"
+            python3 qa/point1_existing_account_no_anonymous_uid_source_test.py
+            python3 tools/app_stability/app_package/bind_point2_section_session_guards_2026_11_17.py "$project"
+            python3 tools/app_stability/app_package/bind_unified_room_runtime_readonly_2026_11_17.py "$project"
+          )
+          echo "DEDA_REFERENCE_100450=$RUNNER_TEMP/deda-reference-100450-source" >> "$GITHUB_ENV"
+      - name: Reconstruct the complete protected DEDA app from existing branch recipe
+        shell: bash
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/deda-stage1-complete-source"
+          flutter create --platforms=android --org com.diraq.ludo --project-name d_iraq_ludo "$project"
+          python3 tools/app_stability/app_package/prepare.py "$project" --variant candidate
+          for script in \
+            bind_weekly_stage13.py \
+            bind_active_id_boot_prewarm_stage14.py \
+            bind_active_id_measured_startup_stage16.py \
+            bind_weekly_private_trial_stage17.py \
+            bind_weekly_full_qa_stage18.py \
+            verify_rank_card_tap_stage19.py \
+            bind_weekly_admin_league_stage27.py \
+            bind_weekly_tasks_cta_stage28.py \
+            bind_weekly_100397_owner_real_scores.py \
+            bind_weekly_100398_after_level_xp.py \
+            bind_weekly_100399_community_bridge.py \
+            bind_weekly_100400_safe_score_retry.py \
+            bind_weekly_100402_firestore_direct.py \
+            bind_weekly_100403_first_open_gate.py \
+            bind_weekly_100404_inline_clock_and_freeze.py \
+            bind_weekly_100405_admin_live_read_only.py \
+            bind_weekly_100406_league_display_fixes.py \
+            bind_weekly_100407_full_avatar_shared_identity.py \
+            bind_weekly_100408_seven_owner_points.py \
+            bind_weekly_100409_single_verified_identity.py \
+            bind_weekly_100410_unified_active_id.py \
+            bind_weekly_100411_friend_copy_share.py \
+            bind_weekly_100413_owner_id_admin_response.py \
+            bind_weekly_100414_last_three.py \
+            bind_weekly_100418_legacy340_friend_active_compat.py; do
+            python3 "tools/app_stability/app_package/$script" "$project"
+          done
+          python3 tools/app_stability/app_package/guard_100436_parity_before_recovery.py "$project"
+          shopt -s nullglob
+          count=0
+          for source in "$GITHUB_WORKSPACE"/lib/deda_step2_*.dart "$GITHUB_WORKSPACE"/lib/deda_100429*.dart "$GITHUB_WORKSPACE"/lib/deda_100430*.dart "$GITHUB_WORKSPACE"/lib/deda_100431*.dart "$GITHUB_WORKSPACE"/lib/deda_100432*.dart "$GITHUB_WORKSPACE"/lib/deda_100433*.dart; do
+            target="$project/lib/$(basename "$source")"
+            test ! -e "$target" || { echo "BLOCK_SOURCE_OVERWRITE:$target"; exit 1; }
+            cp "$source" "$target"
+            count=$((count+1))
+          done
+          test "$count" -ge 30
+          python3 tools/app_stability/app_package/guard_100436_parity_before_recovery.py "$project" --staged-recovery
+          python3 tools/app_stability/app_package/merge_stage2_into_protected_100436.py "$project"
+          python3 tools/app_stability/app_package/merge_stage2_into_protected_100436.py "$project" --verify-only
+          for script in bind_admin_league_winners_prizes_100439.py bind_smart_second_stage_account_100439.py bind_gm_compensation_100m_100439.py bind_session_rescue_stage3_100441.py bind_session_rescue_friends_retry_100441.py bind_session_missing_owner_entry_100441.py bind_point2_section_session_guards_2026_11_17.py bind_unified_room_runtime_readonly_2026_11_17.py; do
+            python3 "tools/app_stability/app_package/$script" "$project"
+          done
+          python3 tools/app_stability/app_package/bind_stable_single_session_stage1_2026_11_21.py "$project"
+          python3 tools/app_stability/app_package/bind_stable_single_session_stage1_2026_11_21.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_google_admin_isolation_2026_11_21.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_google_admin_isolation_2026_11_21.py "$project" --verify-only
+          # Admin 04/12 imports the existing UID guardian. Install the exact
+          # repository dependency before the read-only inventory, not after it.
+          for dependency in deda_stage02_lab_single_uid_2026_11_25.dart deda_stage03_lab_uid_storage_2026_11_25.dart deda_private_data_sync.dart deda_step2_local_places_settings_evidence.dart deda_admin_league_live_data.dart; do
+            if test -e "$project/lib/$dependency"; then
+              cmp "$GITHUB_WORKSPACE/lib/$dependency" "$project/lib/$dependency"
+            else
+              cp "$GITHUB_WORKSPACE/lib/$dependency" "$project/lib/$dependency"
+            fi
+            cmp "$GITHUB_WORKSPACE/lib/$dependency" "$project/lib/$dependency"
+          done
+          python3 tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_friends_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_friends_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_weekly_league_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_weekly_league_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_tasks_quiz_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_tasks_quiz_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_home_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_home_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_bottom_navigation_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_bottom_navigation_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_settings_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_settings_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/audit_stage2_map_foundation_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section gifts
+          python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section assistant
+          python3 tools/app_stability/app_package/bind_stage2_contact_draft_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section support
+          python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section login
+          # Read-only: examine the real reconstructed profile, never checked-in raw main.dart.
+          python3 tools/app_stability/app_package/audit_stage2_profile_full_2026_11_24.py "$project"
+          # Read-only check against the actual reconstructed profile appearance and bundled art.
+          python3 tools/app_stability/app_package/audit_stage2_profile_visual_parity_2026_11_24.py "$project"
+          echo "DEDA_STAGE1_SOURCE=$project" >> "$GITHUB_ENV"
+          echo 'PASS_PROTECTED_FULL_APPLICATION_SOURCE_SESSION_PATCH_APPLIED'
+      - name: Read-only comprehensive three-way source inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/audit_full_inventory_2026_11_24.py "$DEDA_REFERENCE_100450" "$DEDA_STAGE1_SOURCE" "$RUNNER_TEMP/deda-inventory" --baseline 2c14c5e23fcca50312289697043b03ffe094dc43 --head "$GITHUB_SHA"
+      - name: Stage01 triage all duplicate fingerprints and quarantine production configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/review_unified_stage01_inventory_2026_11_24.py "$DEDA_REFERENCE_100450" "$DEDA_STAGE1_SOURCE" "$RUNNER_TEMP/deda-inventory/inventory.json"
+      - name: Run admin policy on fully assembled source offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$DEDA_STAGE1_SOURCE"
+          test ! -e android/app/google-services.json
+          flutter pub get
+          flutter precache --linux
+          export DEDA_QA_FLUTTER="$(command -v flutter)"
+          # Each Flutter test/analyze process runs without a network interface
+          # other than loopback. Package/tool downloads above are outside QA.
+          # Fail closed if the runner cannot establish a network namespace.
+          flutter() {
+            sudo -n unshare --net -- bash -c '
+              set -euo pipefail
+              ip link set lo up
+              test "$(ip -o link show | wc -l)" -eq 1
+              exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
+            ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$DEDA_QA_FLUTTER" "$@"
+          }
+          sudo -n unshare --net -- bash -c 'ip link set lo up; test "$(ip -o link show | wc -l)" -eq 1; test -z "$(ip route show default)"; test -z "$(ip -6 route show default)"'
+          echo 'STAGE01_OFFLINE_NETWORK_NAMESPACE_VERIFIED_NO_EXTERNAL_ROUTE'
+          cmp "$GITHUB_WORKSPACE/lib/deda_stage2_isolated_admin_identity_2026_11_21.dart" lib/deda_stage2_isolated_admin_identity_2026_11_21.dart
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_stage2_isolated_admin_identity_2026_11_21.dart
+          flutter test --no-pub --reporter expanded test/deda_stage2_google_and_admin_isolation_policy_test.dart
+          echo PASS_100470_NAMED_ADMIN_FULL_PROTECTED_ASSEMBLY_POLICY
