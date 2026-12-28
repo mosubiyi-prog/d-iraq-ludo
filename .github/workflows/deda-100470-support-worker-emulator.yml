@@ -1,0 +1,63 @@
+name: DEDA 100470 isolated support transaction worker emulator
+on:
+  push:
+    branches:
+      - deda-100451-owner-admin-session-safe-repair-2026-11-20
+    paths:
+      - '.github/workflows/deda-100470-support-worker-emulator.yml'
+permissions:
+  contents: read
+jobs:
+  worker:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Test isolated support worker with real demo transactions'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - name: Fetch pinned source and emulator test
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/deda-support-worker"
+          cd "$RUNNER_TEMP/deda-support-worker"
+          python3 - <<'PY'
+          import os,hashlib,urllib.request
+          from pathlib import Path
+          base='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/'
+          rev='527a5889aa588e8230cfe2b7a60f7a90565f94d5'
+          headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-support-worker-offline'}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          for name,size,digest in [
+              ('deda-100470-named-support-worker-candidate.cjs',6827,'d9102030e5facfa1dd4459c479b45880fa61a5e0086163ec8a9e01eb17b04c6e'),
+              ('deda-100470-named-support-worker-emulator.test.cjs',6253,'4a069b94af289314548c503eb64c70dfbce52a3df75c514d91d1d3b50e390118'),
+          ]:
+              with opener.open(urllib.request.Request(base+name+'?ref='+rev,headers=headers),timeout=30) as r:
+                  data=r.read(size+1)
+              assert len(data)==size and hashlib.sha256(data).hexdigest()==digest
+              Path(name).write_bytes(data)
+          print('PASS_PINNED_OFFLINE_SUPPORT_WORKER_AND_TEST')
+          PY
+      - name: Install emulator dependencies only
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/deda-support-worker"
+          npm install --no-audit --no-fund --ignore-scripts --no-package-lock firebase-admin@13.0.0 firebase-tools@13.35.1
+          printf '%s\n' '{"emulators":{"firestore":{"host":"127.0.0.1","port":8080},"singleProjectMode":true}}' > firebase.json
+      - name: Run real isolated Firestore transaction tests with mock tokens
+        env:
+          GCLOUD_PROJECT: demo-deda-support-worker
+          GOOGLE_CLOUD_PROJECT: demo-deda-support-worker
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/deda-support-worker"
+          test -z "${GOOGLE_APPLICATION_CREDENTIALS:-}"
+          ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-deda-support-worker --config firebase.json --non-interactive 'node --test deda-100470-named-support-worker-emulator.test.cjs'
