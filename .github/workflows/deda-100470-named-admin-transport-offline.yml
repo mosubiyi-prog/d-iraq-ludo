@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   candidate:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Check named admin transport with pinned assembled league module'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Check named admin policy with exact generated dependencies'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -168,6 +168,29 @@ jobs:
           test ! -e lib/deda_admin_league_winners_prizes.dart
           echo '3148e29e131dcf8b6a78a52185f8bc9b2c147af15c5ffe57e680c75f2c857140  lib/deda_admin_league_winners_prizes_100439.dart' | sha256sum -c -
           cp lib/deda_admin_league_winners_prizes_100439.dart lib/deda_admin_league_winners_prizes.dart
+          # Further imports normally materialized by the existing feature
+          # assembly. Use precisely its reviewed 100410 alias and 100408
+          # prize template, with the existing Stage2 prize transformation.
+          test ! -e lib/deda_admin_league_active_id.dart
+          test ! -e lib/deda_weekly_prize_plan.dart
+          echo '6168935436ac2e7edbe9ee7d4ba4aee8f4a7c377b0b4bea174dc217a246af158  lib/deda_admin_league_unified_id_100410.dart' | sha256sum -c -
+          echo 'd9856f30d634a4fb7ea288d78cb749584823f2a81e0fc850cfdf9973549c5bc3  lib/deda_weekly_prize_plan_100408.dart' | sha256sum -c -
+          echo 'd005c8cf98cb80c18c05bcd0c4b09774edd50b74a728179941aeb4af72902d89  tools/app_stability/app_package/bind_stage2_weekly_league_2026_11_24.py' | sha256sum -c -
+          cp lib/deda_admin_league_unified_id_100410.dart lib/deda_admin_league_active_id.dart
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,'tools/app_stability/app_package')
+          from bind_stage2_weekly_league_2026_11_24 import patch_prize
+          from bind_stage2_google_admin_isolation_2026_11_21 import GOOGLE_DEPENDENCY,CRYPTO_DEPENDENCY
+          p=Path('lib/deda_weekly_prize_plan_100408.dart')
+          Path('lib/deda_weekly_prize_plan.dart').write_text(patch_prize(p.read_text()))
+          p=Path('pubspec.yaml')
+          s=p.read_text()
+          anchor='  firebase_auth: ^5.3.3\n'
+          assert s.count(anchor)==1 and 'google_sign_in:' not in s and '  crypto:' not in s
+          p.write_text(s.replace(anchor,anchor+GOOGLE_DEPENDENCY+'\n'+CRYPTO_DEPENDENCY+'\n'))
+          PY
           flutter pub get
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_stage2_isolated_admin_identity_2026_11_21.dart
           flutter test --no-pub test/deda_stage2_google_and_admin_isolation_policy_test.dart
