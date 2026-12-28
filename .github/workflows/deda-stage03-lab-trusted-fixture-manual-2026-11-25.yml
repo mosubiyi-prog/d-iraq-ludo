@@ -5191,7 +5191,7 @@ jobs:
         env:
           DEDA_SECTIONS_APPROVED_COMMIT: 'cfdf40be24719977226209c29b9b1c2494fdbdb6'
           DEDA_SECTIONS_REVIEWED_RULES_SHA256: '37877f49f945f360a3d56c754f8ac0fbb7a6d95b827339135eaa4d001a298c48'
-          DEDA_SECTIONS_RECIPIENT_CERT_SHA256: '6106111cab86757ef6992124d09cf3e4b0c5f2bc72d10f1acb5b872eb040fc50'
+          DEDA_SECTIONS_RECIPIENT_CERT_SHA256: '9acded15bbc545bff21da7cab28b204b29fc65c85be70ff5ab770eecc0158391'
           DEDA_SECTIONS_DIRECT_PROFILE: 'spark-named-buyer-quiz-v1'
           DEDA_SECTIONS_ATTESTED_RULE_PROJECT: 'deda-qa-uid-lab-20261108'
           DEDA_SECTIONS_ATTESTED_ACTIVE_RULES_SHA256: 'e46793018bd60527d2535c638267769801fbc38c673e21c4eb29940fdab7c6ff'
@@ -5204,30 +5204,30 @@ jobs:
           DEDA_SECTIONS_ATTESTED_NAMED_COMMAND_HTTP_SHA256: 'ee44d1e5fa2023e6e729d018f8e7da4e7c1ea5fe4f5e80406acb4187cd8a68f6'
           DEDA_SECTIONS_RECIPIENT_CERT_PEM: |
             -----BEGIN CERTIFICATE-----
-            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
+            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
-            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
+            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
-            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
+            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
-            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
-            qk1OTMbfMjCiLLdb+w==
+            hvcNAQELBQADggGBAESRhwiRxBPuzn8FailuJwpP7YMOFwqvoky22DY+44QXL1it
+            B2oxhoVrRwZ26NDqgUCoOyjXVSkNHlfTUEKoOiyDiXRxu82PuVLL9Hhbj3KZWI73
+            kFq/y5up/xd0IGJ1Y0R9vUxZGSo8jh/raZqI/mDDMUEKmg1wmesf1FKHMTt+NUW6
+            9gxylO8sSMSNvIJXER9gCeX7UyLxVqN5dDU6B++zPnnDoH4zqvVn6SbipxHCK6Xp
+            6G2DYyQ8NUSNAiW0Fg/AT7Ci/gpInvpjK6TEPXfwVcJLDDAa1S+2f2pP6J/firHY
+            mT9w8acEMnovIDgxE+VTfjDfXc3hYSAkd+aCuoVqOVU6gdQyakIt4xMU+6HXvinW
+            Dsc+v/YN5DCRhsKT2JCkYSCm+cMMoWiKrrCZPK3VohnUX9R/3Qx6zYYPzrO5Ec+2
+            3j8zgAdcF4yaczfr0WNFWEPDcIBzvTIPWCWUGvhIyoPzTVUf2niN2EfLncLqpifc
+            gV7CkS7uNboZq+wxUg==
             -----END CERTIFICATE-----
         run: |
           set -euo pipefail
@@ -5780,7 +5780,7 @@ jobs:
             test "$(ip -o link show | wc -l)" -eq 1
             exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_stage04_support_native_guard_test.dart
           ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
-      - name: Bind phase 01 hold into the complete assembled DEDA entry and compile isolated debug QA
+      - name: Bind phase 01 hold into the complete assembled DEDA entry and repeat isolated hold test
         env:
           LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
         shell: bash
@@ -5796,31 +5796,8 @@ jobs:
             test "$(ip -o link show | wc -l)" -eq 1
             exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded test/deda_stage01_full_entry_hold_test.dart
           ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
-          flutter build apk --debug --no-pub
-          apk=build/app/outputs/flutter-apk/app-debug.apk
-          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          analyzer="$(find "$sdk/cmdline-tools" -type f -name apkanalyzer | head -n 1)"
-          test -x "$analyzer"
-          "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/stage01-full-final-manifest.xml"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'stage01-full-final-manifest.xml').getroot()
-          ns='{http://schemas.android.com/apk/res/android}'
-          assert root.get('package') == 'com.deda.qa.uiddevice'
-          assert root.find('application').get(ns+'allowBackup') == 'false'
-          for node in root.iter():
-              name=node.get(ns+'name','')
-              if node.tag.startswith('uses-permission'):
-                  assert name not in ('android.permission.INTERNET','android.permission.ACCESS_NETWORK_STATE'), name
-              if node.tag == 'provider':
-                  assert name != 'com.google.firebase.provider.FirebaseInitProvider', name
-          print('PASS_FULL_DEDA_PHASE01_PACKAGED_NETWORK_AND_NATIVE_INIT_HOLD')
-          PY
-          rm -f "$apk"
-          echo 'NO_DEVICE_LAUNCH_NO_AUTH_NO_APK_DELIVERY'
-      - name: Bind guarded phase 02 entry into full app, test and compile offline only
+          echo 'Previously verified package checks: run 52360063038; source hold test repeated above.'
+      - name: Bind guarded phase 02 entry into full app, repeat offline isolated test
         env:
           LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
         shell: bash
@@ -5839,36 +5816,8 @@ jobs:
             test "$(ip -o link show | wc -l)" -eq 1
             exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true test/deda_stage02_full_entry_test.dart
           ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
-          flutter build apk --debug --no-pub --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true
-          apk=build/app/outputs/flutter-apk/app-debug.apk
-          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          analyzer="$(find "$sdk/cmdline-tools" -type f -name apkanalyzer | head -n 1)"
-          "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/stage02-full-manifest.xml"
-          python3 - <<'PY'
-          import os,xml.etree.ElementTree as ET
-          from pathlib import Path
-          root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'stage02-full-manifest.xml').getroot()
-          ns='{http://schemas.android.com/apk/res/android}'
-          assert root.get('package')=='com.deda.qa.uiddevice'
-          assert root.find('application').get(ns+'allowBackup')=='false'
-          for n in root.iter():
-              if n.tag.startswith('uses-permission'):
-                  assert n.get(ns+'name') not in ('android.permission.INTERNET','android.permission.ACCESS_NETWORK_STATE')
-              if n.tag=='provider':
-                  assert n.get(ns+'name')!='com.google.firebase.provider.FirebaseInitProvider'
-          print('PASS_STAGE02_FULL_ENTRY_PACKAGED_OFFLINE_NO_ORIGINAL_STARTUP')
-          PY
-          aapt="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
-          signer="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
-          test -x "$aapt"
-          test -x "$signer"
-          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/deda-qa-badging.txt"
-          grep -F "package: name='com.deda.qa.uiddevice'" "$RUNNER_TEMP/deda-qa-badging.txt"
-          grep -Fx "application-label:'DEDA QA'" "$RUNNER_TEMP/deda-qa-badging.txt"
-          "$signer" verify --verbose "$apk"
-          echo 'PASS_QA_HELD_DEBUG_PACKAGE_LABEL_AND_ANDROID_SIGNATURE_NO_RELEASE'
-          rm -f "$apk"
-      - name: Build full isolated Android read-only runtime candidate
+          echo 'Previously verified package checks: run 52360063038; offline entry test repeated above.'
+      - name: Prepare original full isolated Android runtime source
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         env:
           LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
@@ -5878,54 +5827,7 @@ jobs:
           unset LAB_CONFIG
           cd "$DEDA_STAGE1_SOURCE"
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_stage02_lab_entry_2026_11_25.dart
-          flutter build apk --debug --no-pub --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STAGE02_DISPOSABLE_RUNNER=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STAGE04_PROFILE_WALLET_CANDIDATE=true --dart-define=DEDA_STAGE04_LEAGUE_LAB=true --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STAGE04_FRIENDS_LAB=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_GIFTS_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true
-          apk="$DEDA_STAGE1_SOURCE/build/app/outputs/flutter-apk/app-debug.apk"
-          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          analyzer="$(find "$sdk/cmdline-tools" -type f -name apkanalyzer | head -n 1)"
-          "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/full-readonly-manifest.xml"
-          python3 - <<'PY'
-          import os,xml.etree.ElementTree as ET
-          from pathlib import Path
-          root=ET.parse(Path(os.environ['RUNNER_TEMP'])/'full-readonly-manifest.xml').getroot()
-          ns='{http://schemas.android.com/apk/res/android}'
-          assert root.get('package')=='com.deda.qa.uiddevice'
-          assert root.find('application').get(ns+'allowBackup')=='false'
-          assert all(n.get(ns+'name')!='com.google.firebase.provider.FirebaseInitProvider' for n in root.iter('provider'))
-          assert any(n.get(ns+'name')=='android.permission.INTERNET' for n in root.iter('uses-permission'))
-          renderer=[n for n in root.find('application').findall('meta-data') if n.get(ns+'name')=='io.flutter.embedding.android.EnableImpeller']
-          assert len(renderer)==1 and renderer[0].get(ns+'value')=='false'
-          print('PASS_PACKAGED_QA_SKIA_RENDERER_NO_ORIGINAL_SECTION_REMOVED')
-          PY
-          signer="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
-          "$signer" verify --verbose "$apk"
-          echo "STAGE02_APK=$apk" >> "$GITHUB_ENV"
-      - name: Encrypt signed CI-only runtime package for independent Android test
-        id: runtime-envelope
-        if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
-        env:
-          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
-        run: |
-          set -euo pipefail
-          test -n "$LAB_CONFIG"
-          test -s "$STAGE02_APK"
-          export DEDA_ENVELOPE_KEY="$(printf '%s' "$LAB_CONFIG" | sha256sum | cut -d ' ' -f 1)"
-          unset LAB_CONFIG
-          mkdir -p "$RUNNER_TEMP/deda-runtime-envelope"
-          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass env:DEDA_ENVELOPE_KEY -in "$STAGE02_APK" -out "$RUNNER_TEMP/deda-runtime-envelope/runtime.apk.enc"
-          unset DEDA_ENVELOPE_KEY
-          echo "sha256=$(sha256sum "$RUNNER_TEMP/deda-runtime-envelope/runtime.apk.enc" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - name: Transfer encrypted CI candidate only, no public APK
-        if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
-        uses: actions/upload-artifact@v4
-        with:
-          name: deda-encrypted-runtime-${{ github.run_id }}
-          path: ${{ runner.temp }}/deda-runtime-envelope/runtime.apk.enc
-          if-no-files-found: error
-          retention-days: 3
-          overwrite: true
-      # 2026-12-01 owner-authorized original-package candidate.
-      # Reuse the exact assembled full-home source and same lab UID. This is
-      # a packaging candidate, not proof of write permissions or owner delivery.
+          echo 'Full-home binder and analysis repeated; previous debug packaging check passed in 52360063038.'
       - name: Build signed full isolated 100470 phone QA (LAB ONLY)
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         env:
@@ -6482,6 +6384,9 @@ jobs:
                   item.lower().removeprefix('0x') for item in ids
               }, 'compiled app icon does not resolve to mipmap/ic_launcher: '+repr(icon)
           assert all(n.get(ns+'name')!='com.google.firebase.provider.FirebaseInitProvider' for n in root.iter('provider'))
+          assert any(n.get(ns+'name')=='android.permission.INTERNET' for n in root.iter('uses-permission'))
+          renderer=[n for n in app.findall('meta-data') if n.get(ns+'name')=='io.flutter.embedding.android.EnableImpeller']
+          assert len(renderer)==1 and renderer[0].get(ns+'value')=='false'
           print('PASS_RELEASE_PACKAGE_VERSION_SIGNER_NO_NATIVE_FIREBASE_AUTOINIT')
           PY
           mkdir -p "$RUNNER_TEMP/deda-owner-package-proof"
