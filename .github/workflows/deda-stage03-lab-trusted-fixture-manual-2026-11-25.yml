@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -4239,3 +4239,109 @@ jobs:
           else:
               print('GOOGLE_INLINE_VALIDATION_UNAVAILABLE_WITH_EXISTING_READ_SCOPE_NO_RETRY')
           PY_CHECK
+
+  verify-v2-existing-scope-100470:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Existing QA worker read scope only
+        id: data
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore,https://www.googleapis.com/auth/identitytoolkit
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Existing QA rules reader
+        id: rules
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Verify exact approved prior scope and transfer ciphertext only; no mutation
+        env:
+          DATA: ${{ steps.data.outputs.access_token }}
+          RULE: ${{ steps.rules.outputs.access_token }}
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_SCOPE'
+          import json,os,re,hashlib,base64,subprocess,tempfile,urllib.request,urllib.parse,urllib.error,datetime
+          from pathlib import Path
+          P='deda-qa-uid-lab-20261108'; ROOT='projects/'+P; DOC=ROOT+'/databases/(default)/documents/'
+          end=datetime.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
+          assert datetime.datetime.now(datetime.timezone.utc)<end
+          DATA,RULE,PRIVATE=(os.environ.pop(k,'') for k in ('DATA','RULE','PRIVATE'))
+          assert DATA and RULE and PRIVATE
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def get(host,path,tok):
+              assert host in ('firebaserules.googleapis.com','firestore.googleapis.com') and path.startswith(ROOT+'/')
+              req=urllib.request.Request('https://'+host+'/v1/'+path,headers={'Authorization':'Bearer '+tok},method='GET')
+              try:
+                  with opener.open(req,timeout=20) as response:return json.load(response)
+              except urllib.error.HTTPError as err:raise SystemExit('EXISTING_SCOPE_READ_HTTP_'+str(err.code)) from None
+          def fs(path):
+              raw=get('firestore.googleapis.com',DOC+path,DATA)
+              return {k:next(iter(v.values())) for k,v in raw.get('fields',{}).items()}
+          def same(o,**kw):return all(o.get(k)==v for k,v in kw.items())
+          release=get('firebaserules.googleapis.com',ROOT+'/releases/cloud.firestore',RULE)['rulesetName']
+          assert re.fullmatch(ROOT+r'/rulesets/[A-Za-z0-9_-]+',release)
+          rules=get('firebaserules.googleapis.com',release,RULE)['source']['files'][0]['content']
+          assert hashlib.sha256(rules.encode()).hexdigest()=='2c0456f1bbf047226285bad9e609f3fbc905ccf3aa6afa458b260e3005363a99'
+          def principal(fn):
+              hits=re.findall(r'function\\s+'+fn+r'\\(\\)\\s*\\{\\s*return\\s+"([A-Za-z0-9_-]{6,128})";\\s*\\}',rules)
+              assert len(hits)==1
+              return hits[0]
+          public,actor=principal('qaTimedAdminPublic'),principal('qaTimedAdminActor')
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-owner-confirmed-existing-google-pair.json?ref=98b5b8db9b2d99e18984a4923fb07b6bc49bf914'
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+PRIVATE,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-existing-scope-read'})
+          with opener.open(req,timeout=20) as response:raw=response.read(126)
+          assert len(raw)==125 and hashlib.sha256(raw).hexdigest()=='4b898c62ddfed5f29855652ab55ee62dc8b3997a7d6d20c43bd50b49a2ba1111'
+          pair=json.loads(raw);assert pair['project']==P and len(pair['candidateGoogleUids'])==2 and pair['candidateGoogleUids'][1]==public
+          uid=pair['candidateGoogleUids'][0];assert len({uid,public,actor})==3
+          assert all(re.fullmatch(r'[A-Za-z0-9_-]{6,128}',x) for x in (uid,public,actor))
+          role=fs('admins/'+actor);key=role.get('accountKey','');assert re.fullmatch(r'9647[0-9]{9}',key)
+          link=fs('admin_entry_access/'+public);gateway=fs('admin_entry_access/'+key)
+          assert same(role,uid=actor,accountKey=key,role='general_manager',active=True,status='active') and role.get('mustChangePassword',False) is False
+          assert same(link,googleUid=public,adminUid=actor,accountKey=key,accessType='google_admin_qa_binding',allowedRole='general_manager',active=True,status='active')
+          assert same(gateway,adminUid=actor,accountKey=key,accessType='general_manager_gateway',allowedRole='general_manager',active=True,status='active')
+          assert all(x.get('qaLeaseExpiresAt')=='2026-12-31T20:00:00Z' for x in (link,role,gateway))
+          target=fs('deda_google_original_ids/'+uid)['publicId'];assert re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',target)
+          assert same(fs('deda_sessions/'+uid),uid=uid,accountKey='google:'+uid)
+          assert same(fs('users/'+uid),accountKey='google:'+uid,sharePersonalId=target,authMethod='google.com',accountType='user')
+          assert same(fs('deda_share_ids/'+target),ownerUid=uid,publicId=target,kind='personal',active=True)
+          assert same(fs('deda_sessions/'+public),uid=public,accountKey='google:'+public)
+          # Verify release reference unchanged again. No write endpoints are used.
+          assert get('firebaserules.googleapis.com',ROOT+'/releases/cloud.firestore',RULE)['rulesetName']==release
+          scope={'actorUid':actor,'publicUid':public,'targetUid':uid,'targetPublicId':target}
+          plain=json.dumps(scope,sort_keys=True,separators=(',',':')).encode()
+          pub=b"""-----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0GhTf8nhXXsIAowBKTv/
+          Pu/nbQVhRlfGfaekKan3ZK3JKTzu9XIhUeet6UeUxBUoeIB0aPoAVWKAqNyxG95A
+          mXqUIVZn0a00vHNx20sBYcUCcN7aXo3bDCO6DH2ZteRMjF1mHSF6X9CyaVJOvzPZ
+          0fdO9i9pGz3QMzBVVYv5uDUD9k0Q6qAbgBxRnYKcTjpr5eTZHmZ6dEYM7bkMyJth
+          vW8jC4q96pkvmNmNAFDzuI3ykAjRNxyEvg0aJlklyV1uBrjZYNZBFo7QyONJ+bkD
+          UZg8MCbSr25IRu1Q2GhXEAXOfSVbyuVDh2BWDHLzjHsUOA6ZL++R5GloZ8C6H2rZ
+          LKBD2sPdY3rhcWckskmeRLwXSIfLp6QZE2HWQN+5ZE04xIfJfJPOk0SdfAvq5rKM
+          7NxrD3IZ44hychoLiCp1R+WBIJ845Q+ccgD0n1GavvxX9D57V35cSHrepjTtJcvq
+          5RHzUBZHrnQ5Vd9tC1D31MQdjbtzxE9aUkQgcviCmhhVAgMBAAE=
+          -----END PUBLIC KEY-----
+          """
+          with tempfile.TemporaryDirectory() as folder:
+              keyfile=Path(folder,'transfer.pub');keyfile.write_bytes(pub.replace(b'\\n          ',b'\\n'))
+              cipher=subprocess.run(['openssl','pkeyutl','-encrypt','-pubin','-inkey',str(keyfile),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=plain,check=True,capture_output=True).stdout
+          assert len(cipher)==384
+          print('PASS_EXISTING_BOUND_V2_SCOPE_READ_ONLY_NO_IDENTITY_CHANGE')
+          print('DEDA_V2_SCOPE_TRANSFER_CIPHERTEXT',base64.b64encode(cipher).decode())
+          PY_SCOPE
