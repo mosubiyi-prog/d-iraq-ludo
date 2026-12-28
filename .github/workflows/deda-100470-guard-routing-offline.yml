@@ -9,43 +9,19 @@ permissions:
   contents: read
 jobs:
   candidate:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Verify remaining affected 100470 sections with guarded routing candidate'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Recheck only two literal-ID fixture cases after safe parser correction'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: existing-home
-            project: demo-deda-same-home
-            file: google-existing-home-read.test.mjs
-          - name: first-session
-            project: demo-deda-live-handoff
-            file: google-first-session.test.mjs
-          - name: frame-store
-            project: demo-deda-same-home
-            file: google-spark-store.test.mjs
-          - name: quiz-commands
+          - name: pinned-quiz-commands
             project: demo-deda-same-home
             file: google-spark-task-commands.test.mjs
-          - name: full-weekly
-            project: demo-deda-stage03-uid
-            file: google-spark-full-weekly-schedule.test.mjs
-          - name: daily-login
-            project: demo-deda-spark-login-direct
-            file: google-spark-direct-daily-login.test.mjs
-          - name: friendship
+          - name: pinned-frame-store
             project: demo-deda-same-home
-            file: google-spark-friendship.test.mjs
-          - name: gift-claim
-            project: demo-deda-same-home
-            file: google-spark-gift-claim.test.mjs
-          - name: makani-owner
-            project: demo-deda-same-home
-            file: google-spark-makani-owner-requests.test.mjs
-          - name: verified-tasks
-            project: demo-deda-same-home
-            file: google-ordinary-verified-replacement-tasks.test.mjs
+            file: google-spark-store.test.mjs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -151,10 +127,10 @@ jobs:
           python3 - <<'PY'
           import os,urllib.request,hashlib,re
           from pathlib import Path
-          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-rules-guard-routing.py?ref=74e756078a5391ad6bc3707237c8eea735237b54'
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-rules-guard-routing.py?ref=7d38e50e0b3a192b415011a25c2597a6cb1f4716'
           headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-rules-optimizer-review'}
-          with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30) as r: b=r.read(14386)
-          assert len(b)==14385 and hashlib.sha256(b).hexdigest()=='7ab40762cd0fd80d92afafd3ca91b586e66f22fc6d640e41e656bf88769f605b'
+          with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30) as r: b=r.read(14716)
+          assert len(b)==14715 and hashlib.sha256(b).hexdigest()=='3f7f59d5572e4464e4a2d0b1ebb0cca60c6e9fda67e2a5cb6f9461bbbc7bde79'
           folder=Path('tests/firestore-rules')
           (folder/'offline_guard_routing.py').write_bytes(b)
           # Every ruleset passed by the chosen test is routed and independently
