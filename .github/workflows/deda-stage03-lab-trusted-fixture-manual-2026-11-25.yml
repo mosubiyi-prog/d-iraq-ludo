@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -2963,7 +2963,7 @@ jobs:
           echo 'NO_FIREBASE_PRODUCTION_MODIFICATIONS_NO_APP_DISTRIBUTION'
 
   renew-existing-lab-admin-lease-100470:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Renew exact existing admin lease to 31 Dec 2300 Baghdad'
     permissions:
       contents: read
       id-token: write
@@ -3004,11 +3004,11 @@ jobs:
           ROOT='projects/'+PROJECT
           DB=ROOT+'/databases/(default)'
           RELEASE=ROOT+'/releases/cloud.firestore'
-          PREVIOUS_SHA='852f769c16ae79ecd3bca68111a9d9df2f14d6365457a577530ba7be53b07925'
-          BEFORE='2026-12-20T15:19:00Z'
-          END='2026-12-25T20:00:00Z'
-          OLD_MS=1797779940000
-          NEW_MS=1798228800000
+          PREVIOUS_SHA='a15e91efc75f8e658b5dcbcec11390aeb9b751b9edb75930bec40a9f2e942fc4'
+          BEFORE='2026-12-25T20:00:00Z'
+          END='2026-12-31T20:00:00Z'
+          OLD_MS=1798228800000
+          NEW_MS=1798747200000
           RULE=os.environ.pop('RULE_TOKEN')
           DATA=os.environ.pop('DATA_TOKEN')
           RULE_HOST='firebaserules.googleapis.com'
