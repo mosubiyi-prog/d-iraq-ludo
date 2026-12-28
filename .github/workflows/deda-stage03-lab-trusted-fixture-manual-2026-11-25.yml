@@ -4300,7 +4300,7 @@ jobs:
           rules=get('firebaserules.googleapis.com',release,RULE)['source']['files'][0]['content']
           assert hashlib.sha256(rules.encode()).hexdigest()=='2c0456f1bbf047226285bad9e609f3fbc905ccf3aa6afa458b260e3005363a99'
           def principal(fn):
-              hits=re.findall(r'function\\s+'+fn+r'\\(\\)\\s*\\{\\s*return\\s+"([A-Za-z0-9_-]{6,128})";\\s*\\}',rules)
+              hits=re.findall(r'function\s+'+fn+r'\(\)\s*\{\s*return\s+"([A-Za-z0-9_-]{6,128})";\s*\}',rules)
               assert len(hits)==1
               return hits[0]
           public,actor=principal('qaTimedAdminPublic'),principal('qaTimedAdminActor')
