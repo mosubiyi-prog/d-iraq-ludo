@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   candidate:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Test 100470 shared authorization routing on isolated emulator only'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Recheck 100470 guard routing after removing empty match shells'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -133,10 +133,10 @@ jobs:
           python3 - <<'PY'
           import os,urllib.request,hashlib,re
           from pathlib import Path
-          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-rules-guard-routing.py?ref=44c3e488b65ceb418e29d64163aa8493730d9591'
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-rules-guard-routing.py?ref=74e756078a5391ad6bc3707237c8eea735237b54'
           headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-rules-optimizer-review'}
-          with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30) as r: b=r.read(13647)
-          assert len(b)==13646 and hashlib.sha256(b).hexdigest()=='2a8e8b40c1af67a8b40d78389a2ab603d8e4d281e16b7db333d6cb13a0366fd6'
+          with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30) as r: b=r.read(14386)
+          assert len(b)==14385 and hashlib.sha256(b).hexdigest()=='7ab40762cd0fd80d92afafd3ca91b586e66f22fc6d640e41e656bf88769f605b'
           folder=Path('tests/firestore-rules')
           (folder/'offline_guard_routing.py').write_bytes(b)
           # Every ruleset passed by the chosen test is routed and independently
