@@ -1,0 +1,159 @@
+name: DEDA 100470 named gift worker cutover (offline QA only)
+on:
+  push:
+    branches:
+      - deda-100451-owner-admin-session-safe-repair-2026-11-20
+    paths:
+      - '.github/workflows/deda-100470-named-gift-cutover-offline.yml'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Verify 100470 named gift worker cutover offline'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check and apply pinned private source
+        env:
+          DEDA_QA_PINNED_PRIVATE_REV: '9dc32f709ad65c1b1ebb1f080f27dadb5d04c265'
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_INTAKE'
+          """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
+          import gzip
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
+          REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
+          if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
+              sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
+          PATCH_HASH = '4f754843cefb3140d35aab7f1b8550bf802489203bd91846da82efa9338a6b9c'
+          LIMIT = 1268577
+          URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
+                 'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def fetch():
+              token = os.environ.pop('DEDA_QA_SOURCE_READ_TOKEN', '')
+              if not token:
+                  sys.exit('DEDA_QA_SOURCE_READ_PERMISSION_NOT_CONFIGURED')
+              try:
+                  request = Request(URL, headers={
+                      'Authorization': 'Bearer ' + token,
+                      'Accept': 'application/vnd.github.raw+json',
+                      'User-Agent': 'deda-pinned-qa-build'})
+                  with build_opener(NoRedirect).open(request, timeout=30) as result:
+                      raw = result.read(421662)
+                      if len(raw) != 421661:
+                          sys.exit('DEDA_QA_PRIVATE_SOURCE_TEXT_LENGTH_MISMATCH')
+                      return base64.b64decode(b''.join(raw.split()), validate=True)
+              except (OSError, HTTPError):
+                  sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
+
+          def git(*args):
+              return subprocess.run(['git', *args], check=True, capture_output=True).stdout
+
+          def main():
+              mode = sys.argv[1:]
+              if mode and not (len(mode) == 2 and mode[0] == '--local-test'):
+                  sys.exit('USAGE: verify_and_apply.py [--local-test path]')
+              if git('rev-parse', 'HEAD').decode().strip() != BASE or git('status', '--porcelain'):
+                  sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
+              if mode:
+                  with Path(mode[1]).open('rb') as f:
+                      body = f.read(312138)
+              else:
+                  body = fetch()
+              if len(body) != 312137:
+                  sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
+              with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                  data = stream.read(LIMIT + 1)
+              if len(data) != LIMIT or hashlib.sha256(data).hexdigest() != PATCH_HASH:
+                  sys.exit('DEDA_QA_BUNDLE_DIGEST_MISMATCH')
+              with tempfile.TemporaryDirectory() as folder:
+                  patch = Path(folder) / 'input.patch'
+                  patch.write_bytes(data)
+                  git('apply', '--check', str(patch))
+                  git('apply', str(patch))
+                  git('diff', '--check')
+              print('PASS_DEDA_100470_PINNED_PRIVATE_SOURCE')
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (subprocess.CalledProcessError, OSError):
+                  sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
+          PY_INTAKE
+
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Load exact pinned private worker, projection and tests
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_LOAD'
+          import hashlib,os,urllib.request
+          from pathlib import Path
+          base='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/'
+          rev='aa344ca5a50601adf732a9d4fb08e4e46143b614'
+          headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-gift-offline'}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args): return None
+          opener=urllib.request.build_opener(NoRedirect)
+          for name,save,size,digest in [
+              ('deda-100470-named-gift-worker-candidate.cjs','tests/firestore-rules/deda-100470-named-gift-worker-candidate.cjs',9632,'d1dbc812b8817fdab269b1f992ae27012d7d8fd2da0ff9f89f918e89937110f3'),
+              ('deda-100470-named-gift-worker-candidate.test.cjs','tests/firestore-rules/deda-100470-named-gift-worker-candidate.test.cjs',7893,'067090040787ea20443627975313bd899d2ad722a2037dc62faec4625cad204c'),
+              ('deda-100470-named-gift-worker-emulator.test.mjs','tests/firestore-rules/deda-100470-named-gift-worker-emulator.test.mjs',8886,'d572956a999c7670b69534b9bbbd6204ef967d49c4c39a0bd1d3d2e7baee60e4'),
+              ('deda-100470-retire-named-gift-writes.py','../deda-100470-retire-named-gift-writes.py',2960,'c6a0859b9e542805a05f59bb3f65cc8fbda9bf34975be5fedbbc5cd053b902d4'),
+              ('deda-100470-factor-validation.py','../factor_validation.py',8509,'08266b6b218aaf30f611fa4967f0a09b764cd43c539271c4665f1c93a5766f29'),
+              ('deda-100470-retire-named-place-support-writes.py','../deda-100470-retire-named-place-support-writes.py',6766,'cccd75d8fe7d3433d25f596519d31511a7750ff62997e789005b4b29cd8e0f8d'),
+          ]:
+              with opener.open(urllib.request.Request(base+name+'?ref='+rev,headers=headers),timeout=30) as response:
+                  data=response.read(size+1)
+              assert len(data)==size and hashlib.sha256(data).hexdigest()==digest
+              Path(save).write_bytes(data)
+          print('PASS_PINNED_GIFT_SOURCE_AND_RULE_PROJECTION')
+          PY_LOAD
+      - name: Test gift commands in memory
+        run: node --test tests/firestore-rules/deda-100470-named-gift-worker-candidate.test.cjs
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - name: Prepare isolated local emulator
+        run: |
+          set -euo pipefail
+          npm install --prefix tests/firestore-rules --no-audit --no-fund --ignore-scripts --no-package-lock firebase-admin@13.0.0
+          npm install --prefix "$RUNNER_TEMP/deda-gift-emulator" --no-audit --no-fund --ignore-scripts --no-package-lock firebase-tools@13.35.1
+          printf '%s\n' '{"emulators":{"firestore":{"host":"127.0.0.1","port":8080},"singleProjectMode":false,"ui":{"enabled":false}}}' > "$RUNNER_TEMP/deda-gift-emulator/firebase.json"
+      - name: Test direct entitlement denial, worker atomic issue and existing owner claim
+        env:
+          GCLOUD_PROJECT: demo-deda-gift-worker
+          GOOGLE_CLOUD_PROJECT: demo-deda-gift-worker
+          DEDA_TEST_NAMED_ADMIN: integrated-emulator
+          DEDA_FIRESTORE_RULES_ONLY: 'true'
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/deda-gift-emulator/node_modules/.bin/firebase" emulators:exec --only firestore --project "$GCLOUD_PROJECT" --config "$RUNNER_TEMP/deda-gift-emulator/firebase.json" --non-interactive "node --test tests/firestore-rules/deda-100470-named-gift-worker-emulator.test.mjs"
