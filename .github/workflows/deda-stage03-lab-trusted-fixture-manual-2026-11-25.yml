@@ -6712,8 +6712,8 @@ jobs:
           rm -f "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deda-stage1-complete-source/android/app/deda-release.jks"
           test ! -e "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk"
 
-  diagnose-existing-100470-phone-incident:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Read-only 100470 phone incident exact existing account checks'
+  recheck-100471-owner-phone-credit:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Verify 100471 owner phone account and apply one authorized QA test credit'
     permissions:
       contents: read
       id-token: write
@@ -6742,10 +6742,11 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
           access_token_lifetime: 600s
           create_credentials_file: false
-      - name: Compare actual admission data with client predicates; no credentials or PII in output
+      - name: Verify exact phone identifier and credit existing QA ledger once
         env:
           DATA: ${{ steps.data.outputs.access_token }}
           RULE: ${{ steps.rules.outputs.access_token }}
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -6760,7 +6761,7 @@ jobs:
           opener=urllib.request.build_opener(NoRedirect)
           def get(host,path,tok,body=None,query=(),missing=False):
               assert host in ('firebaserules.googleapis.com','firestore.googleapis.com','identitytoolkit.googleapis.com') and path.startswith(ROOT+'/')
-              assert body is None or (host=='identitytoolkit.googleapis.com' and path==ROOT+'/accounts:lookup')
+              assert body is None or (host=='identitytoolkit.googleapis.com' and path==ROOT+'/accounts:lookup') or (host=='firestore.googleapis.com' and path in (ROOT+'/databases/(default)/documents:beginTransaction',ROOT+'/databases/(default)/documents:batchGet',ROOT+'/databases/(default)/documents:commit'))
               url='https://'+host+'/v1/'+path
               if query:url+='?'+urllib.parse.urlencode(query)
               req=urllib.request.Request(url,headers={'Authorization':'Bearer '+tok,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
@@ -6811,8 +6812,90 @@ jobs:
               show(name+'_HOME_NAME_ID_MATCH',p.get('originalId')==v and isinstance(user.get('name'),str) and isinstance(p.get('displayName'),str) and user['name'].strip()==p['displayName'].strip())
               show(name+'_HOME_BASE_SHAPE',progress.get('format')==1 and progress.get('accountKey')==u and set(progress.get('balances',{}))=={'points','coins','xp','earnedDiamonds'} and account.get('uid')==u and account.get('complete') is True and inventory.get('uid')==u and inventory.get('complete') is True)
               show(name+'_SETTINGS_UID_SHAPE',settings.get('uid')==u and settings.get('format')==1 and isinstance(settings.get('version'),int) and isinstance(settings.get('payload'),str))
+          # Exact owner-reported phone ID and email are read from the private QA repo, not printed.
+          private=os.environ.pop('PRIVATE')
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100471-owner-phone-test-balance.json?ref=e98d9693d129b8ac7940797231628eda1a5c92b8'
+          with opener.open(urllib.request.Request(url,headers={'Authorization':'Bearer '+private,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-owner-acceptance'}),timeout=20) as response:
+              cfg=json.loads(response.read(2048))
+          assert cfg['project']==P and cfg['coins']==cfg['visibleDiamonds']==1000000 and cfg['source']=='owner-authorized-qa-check-2026-12-29'
+          assert re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',cfg['publicId'])
+          show('PHONE_ADMIN_ENTERED_EMAIL_MATCHES_EXISTING_AUTH',row.get('email','').lower()==cfg['shownAdminEmail'].lower())
+          assert all(x.get('qaLeaseExpiresAt')=='2026-12-31T20:00:00Z' for x in (link,role,gateway)) and role.get('active') is True and role.get('role')=='general_manager'
+          matches=[u for u in (public,target) if fs('deda_google_original_ids/'+u).get('publicId')==cfg['publicId']]
+          assert len(matches)==1,'PHONE_ID_NOT_EXACTLY_ONE_APPROVED_ACCOUNT'
+          uid=matches[0]; oid=cfg['publicId']
+          acct='google:'+uid
+          assert any(y.get('providerId')=='google.com' for y in auth(uid).get('providerUserInfo',[]))
+          B=ROOT+'/databases/(default)'
+          root='deda_lab_uid_authority/'+uid
+          receiptid=hashlib.sha256(('deda-qa-owner-test-credit-v1|2026-12-29|'+uid).encode()).hexdigest()
+          receiptpath=root+'/receipts/'+receiptid
+          eventpath=root+'/events/'+receiptid
+          giftpath='deda_diamond_gift_balances/'+oid
+          paths=[root,root+'/account/current',root+'/inventory/current',root+'/wallet/current',giftpath,'deda_gm_personal_diamond_wallets/'+uid,'deda_google_original_ids/'+uid,'deda_share_ids/'+oid,'users/'+uid,'deda_sessions/'+uid,receiptpath,eventpath]
+          def rpc(s,body):return get('firestore.googleapis.com',B+'/documents:'+s,DATA,body)
+          assert dt.datetime.now(dt.timezone.utc)<end
+          tr=rpc('beginTransaction',{'options':{'readWrite':{}}})['transaction']
+          batch=rpc('batchGet',{'documents':[DOC+p for p in paths],'transaction':tr})
+          assert isinstance(batch,list)
+          rows={}
+          for item in batch:
+              if 'found' in item:
+                  d=item['found'];rows[d['name'][len(DOC):]]=d
+              elif 'missing' in item:rows[item['missing'][len(DOC):]]=None
+          assert set(rows)==set(paths),'TRANSACTION_READ_SHAPE_HOLD'
+          def dec(p):return {k:val(v) for k,v in (rows[p] or {}).get('fields',{}).items()}
+          def same(d,**fields):return all(d.get(k)==v for k,v in fields.items())
+          assert same(dec(paths[6]),publicId=oid) and same(dec(paths[7]),ownerUid=uid,publicId=oid,active=True)
+          assert same(dec(paths[8]),accountKey=acct,sharePersonalId=oid,authMethod='google.com') and same(dec(paths[9]),uid=uid,accountKey=acct)
+          account=dec(paths[1]); inventory=dec(paths[2]); progress=dec(root); wallet=dec(paths[3]);gift=dec(giftpath)
+          assert same(account,uid=uid,format=1,complete=True) and account['profile']['originalId']==oid and same(inventory,uid=uid,format=1,complete=True)
+          assert same(progress,format=1,accountKey=uid) and set(progress)=={'format','accountKey','version','balances','initializedBy'}
+          assert same(gift,ownerUid=uid,publicId=oid) and isinstance(gift.get('balance'),int) and gift['balance']>=0
+          assert rows[paths[5]] is None,'MANAGER_PERSONAL_WALLET_REVIEW_REQUIRED'
+          before=progress['balances'];version=progress['version'];limit=9007199254740990
+          assert set(before)=={'points','coins','xp','earnedDiamonds'} and all(type(v)==int and 0<=v<=limit for v in before.values()) and type(version)==int and 1<=version<limit
+          visible=before['earnedDiamonds']+gift['balance']
+          assert (rows[receiptpath] is None)==(rows[eventpath] is None),'QA_CREDIT_RECEIPT_PAIR_HOLD'
+          if rows[receiptpath] is not None:
+              assert same(dec(receiptpath),accountKey=uid,source='qa-owner-test-credit-v1') and same(dec(eventpath),accountKey=uid,eventKey=receiptid)
+              print('QA_CREDIT_ALREADY_RECORDED_NO_REPEAT')
+          else:
+              delta={'points':0,'xp':0,'coins':max(0,cfg['coins']-before['coins']),'earnedDiamonds':max(0,cfg['visibleDiamonds']-visible)}
+              after={k:before[k]+delta[k] for k in before}
+              assert all(0<=v<=limit for v in after.values())
+              if delta['coins'] or delta['earnedDiamonds']:
+                  def enc(v):
+                      if type(v)==int:return {'integerValue':str(v)}
+                      if type(v)==bool:return {'booleanValue':v}
+                      if isinstance(v,str):return {'stringValue':v}
+                      if isinstance(v,dict):return {'mapValue':{'fields':{k:enc(x) for k,x in v.items()}}}
+                      raise ValueError('unsupported credit field')
+                  def update(path,fields,mask=None,new=False,stamp=False):
+                      d={'update':{'name':DOC+path,'fields':{k:enc(v) for k,v in fields.items()}},'currentDocument':{'exists':False} if new else {'updateTime':rows[path]['updateTime']}}
+                      if mask:d['updateMask']={'fieldPaths':mask}
+                      if stamp:d['updateTransforms']=[{'fieldPath':'createdAt','setToServerValue':'REQUEST_TIME'}]
+                      return d
+                  receipt={'format':1,'accountKey':uid,'source':'qa-owner-test-credit-v1','sourceId':cfg['source'],'kind':'award','delta':delta}
+                  event={'format':1,'accountKey':uid,'eventKey':receiptid,'receipt':receipt,'receiptId':receiptid,'appliedVersion':version+1,'afterBalances':after}
+                  writes=[update(root,{'version':version+1,'balances':after},['version','balances']),update(receiptpath,receipt,new=True),update(eventpath,event,new=True,stamp=True)]
+                  if rows[paths[3]] is not None:
+                      assert same(wallet,uid=uid,originalId=oid,sourceKind='synthetic-lab-wallet-v1',hasManagerPersonal=False,managerPersonal=0)
+                      # Rebuild only existing projection pointers from the same transaction.
+                      wf={'progressVersion':version+1,'inventoryRevision':inventory['revision'],'accountRevision':account['revision'],'giftResidual':gift['balance']}
+                      writes.append(update(paths[3],wf,list(wf)))
+                  assert rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel and dt.datetime.now(dt.timezone.utc)<end
+                  result=rpc('commit',{'transaction':tr,'writes':writes})
+                  assert len(result.get('writeResults',[]))==len(writes)
+                  print('PASS_ATOMIC_OWNER_QA_CREDIT_WITH_RECEIPT')
+              else:print('PASS_EXISTING_BALANCES_AT_OR_ABOVE_REQUEST_NO_WRITE')
+          actual=fs(root); actualgift=fs(giftpath)
+          assert actual['accountKey']==uid and actualgift['ownerUid']==uid
+          print('OWNER_COINS',actual['balances']['coins'])
+          print('OWNER_VISIBLE_DIAMONDS',actual['balances']['earnedDiamonds']+actualgift['balance'])
+          assert actual['balances']['coins']>=cfg['coins'] and actual['balances']['earnedDiamonds']+actualgift['balance']>=cfg['visibleDiamonds']
           assert rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel
-          print('PASS_EXACT_ACTIVE_RULESET_UNCHANGED_NO_WRITES')
+          print('PASS_SAME_EXISTING_QA_OWNER_BALANCES_CONFIRMED_NO_IDENTITY_OR_RULE_CHANGE')
           PY
 
   prove-100470-phone-incident-repairs-offline:
