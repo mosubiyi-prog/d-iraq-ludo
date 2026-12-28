@@ -229,7 +229,7 @@ jobs:
           PY
 
       - name: Authenticate a short-lived lab reward data-plane probe
-        if: github.event.head_commit.message == 'Check lab reward worker access read-only'
+        if: github.event.head_commit.message == 'Check lab reward worker access read-only' || github.event.head_commit.message == 'Verify renewed lab permissions 31 Dec no writes'
         id: reward-worker-service-probe
         uses: google-github-actions/auth@v2
         with:
@@ -241,7 +241,7 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/identitytoolkit,https://www.googleapis.com/auth/datastore
           create_credentials_file: false
       - name: Verify lab Auth and Firestore endpoints without reading user records
-        if: github.event.head_commit.message == 'Check lab reward worker access read-only'
+        if: github.event.head_commit.message == 'Check lab reward worker access read-only' || github.event.head_commit.message == 'Verify renewed lab permissions 31 Dec no writes'
         env:
           PROBE: ${{ steps.reward-worker-service-probe.outputs.access_token }}
         run: |
@@ -287,7 +287,7 @@ jobs:
           PY
 
       - name: Check exact existing administrator, lease, and preconfigured named target without disclosing identities
-        if: github.event.head_commit.message == 'Check lab reward worker access read-only'
+        if: github.event.head_commit.message == 'Check lab reward worker access read-only' || github.event.head_commit.message == 'Verify renewed lab permissions 31 Dec no writes'
         env:
           RULE_TOKEN: ${{ steps.lab-auth.outputs.access_token }}
           DATA_TOKEN: ${{ steps.reward-worker-service-probe.outputs.access_token }}
