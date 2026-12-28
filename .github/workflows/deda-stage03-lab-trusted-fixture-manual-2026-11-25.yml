@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -6898,15 +6898,30 @@ jobs:
           print('PASS_SAME_EXISTING_QA_OWNER_BALANCES_CONFIRMED_NO_IDENTITY_OR_RULE_CHANGE')
           PY
 
-  read-exact-owner-admin-email-encrypted:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Read exact existing QA admin email for owner encrypted only'
+  verify-google-only-manager-100472:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Test approved Google-only QA manager read scope without live changes'
     permissions:
       contents: read
       id-token: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
-      - name: Existing QA worker read-only lookup scope
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+      - name: Existing lab only read authority
+        id: rule
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Existing QA worker read-only identity
         id: data
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
         with:
@@ -6917,89 +6932,85 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/datastore,https://www.googleapis.com/auth/identitytoolkit
           access_token_lifetime: 600s
           create_credentials_file: false
-      - name: Existing QA rules read only
-        id: rules
-        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
-        with:
-          project_id: deda-qa-uid-lab-20261108
-          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
-          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
-          access_token_lifetime: 600s
-          create_credentials_file: false
-      - name: Encrypt exact existing authorized admin email to owner-only transport
+      - name: Read exact active policy and prepare synthetic emulator policy only
         env:
+          RULE: ${{ steps.rule.outputs.access_token }}
           DATA: ${{ steps.data.outputs.access_token }}
-          RULE: ${{ steps.rules.outputs.access_token }}
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         run: |
           set -euo pipefail
+          umask 077
           python3 - <<'PY'
-          import datetime as dt,hashlib,json,os,re,urllib.request,urllib.error,urllib.parse,base64,tempfile,subprocess
+          import json,datetime as dt,hashlib,os,re,urllib.request,urllib.error
+          from pathlib import Path
           P='deda-qa-uid-lab-20261108'; ROOT='projects/'+P
           DOC=ROOT+'/databases/(default)/documents/'
-          end=dt.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
-          assert dt.datetime.now(dt.timezone.utc)<end
-          DATA,RULE=(os.environ.pop(k) for k in ('DATA','RULE'))
+          assert dt.datetime.now(dt.timezone.utc)<dt.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
+          RULE,DATA,PRIVATE=(os.environ.pop(x) for x in ('RULE','DATA','PRIVATE'))
           class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*args):return None
+              def redirect_request(self,*a,**k):return None
           opener=urllib.request.build_opener(NoRedirect)
-          def get(host,path,tok,body=None,query=(),missing=False):
-              assert host in ('firebaserules.googleapis.com','firestore.googleapis.com','identitytoolkit.googleapis.com') and path.startswith(ROOT+'/')
-              assert body is None or (host=='identitytoolkit.googleapis.com' and path==ROOT+'/accounts:lookup')
-              url='https://'+host+'/v1/'+path
-              if query:url+='?'+urllib.parse.urlencode(query)
-              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+tok,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+          def call(url,token,body=None,private=False):
+              headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'}
+              if private:headers.update({'Accept':'application/vnd.github.raw+json','User-Agent':'deda-google-only-review'})
               try:
-                  with opener.open(req,timeout=20) as r:return json.load(r)
-              except urllib.error.HTTPError as e:
-                  if missing and e.code==404:return {}
-                  raise SystemExit('READ_ONLY_HTTP_'+str(e.code)) from None
-          def rf(path):return get('firebaserules.googleapis.com',path,RULE)
-          def val(x):
-              k,v=next(iter(x.items()))
-              if k=='mapValue':return {a:val(b) for a,b in v.get('fields',{}).items()}
-              if k=='arrayValue':return [val(y) for y in v.get('values',[])]
-              if k=='integerValue':return int(v)
-              return v
-          def fs(path):return {k:val(v) for k,v in get('firestore.googleapis.com',DOC+path,DATA,missing=True).get('fields',{}).items()}
-          def auth(uid):
-              rows=get('identitytoolkit.googleapis.com',ROOT+'/accounts:lookup',DATA,{'localId':[uid]},[('fields','users(localId,email,disabled,displayName,providerUserInfo(providerId,email,displayName))')]).get('users',[])
-              assert len(rows)==1 and rows[0].get('localId')==uid
-              return rows[0]
-          def show(label,value):print(label,'PASS' if value else 'FAIL',flush=True)
+                  with opener.open(urllib.request.Request(url,headers=headers,data=None if body is None else json.dumps(body).encode()),timeout=30) as r:return r.read()
+              except urllib.error.HTTPError as e:raise SystemExit('SCOPED_READ_HTTP_'+str(e.code)) from None
+          def rf(path):return json.loads(call('https://firebaserules.googleapis.com/v1/'+path,RULE))
+          def fs(path):return {k:next(iter(v.values())) for k,v in json.loads(call('https://firestore.googleapis.com/v1/'+DOC+path,DATA))['fields'].items()}
           rel=rf(ROOT+'/releases/cloud.firestore')['rulesetName']
           assert re.fullmatch(ROOT+r'/rulesets/[A-Za-z0-9_-]+',rel)
-          rules=rf(rel)['source']['files'][0]['content']
-          assert hashlib.sha256(rules.encode()).hexdigest()=='e46793018bd60527d2535c638267769801fbc38c673e21c4eb29940fdab7c6ff'
-          def principal(name):
-              hits=re.findall(r'function\s+namedQaGoogleAdmin'+name+r'\(\)\s*\{\s*return\s+"([@A-Za-z0-9_-]{6,128})";\s*\}',rules)
+          source=rf(rel)['source']['files'][0]['content']
+          assert hashlib.sha256(source.encode()).hexdigest()=='e46793018bd60527d2535c638267769801fbc38c673e21c4eb29940fdab7c6ff'
+          def principal(fn):
+              hits=re.findall(r'function\s+namedQaGoogleAdmin'+fn+r'\(\)\s*\{\s*return\s+"([@A-Za-z0-9_-]{6,128})";\s*\}',source)
               assert len(hits)==1
               return hits[0]
-          public,actor,target,target_id=map(principal,('Public','Actor','Target','TargetPublicId'))
-          assert hashlib.sha256(json.dumps(dict(publicUid=public,actorUid=actor,targetUid=target,targetPublicId=target_id),sort_keys=True,separators=(',',':')).encode()).hexdigest()=='06cf37dd064d95ec3014c81aa6ac6bd5850e71d7a385eaa33e1ee76f4b90aa22'
-          role=fs('admins/'+actor);key=role.get('accountKey','')
-          assert re.fullmatch(r'9647[0-9]{9}',key)
-          link=fs('admin_entry_access/'+public);gateway=fs('admin_entry_access/'+key)
-          row=auth(actor)
-          show('ADMIN_ACTOR_EXISTING_PASSWORD_ENABLED',row.get('disabled',False) is False and any(y.get('providerId')=='password' for y in row.get('providerUserInfo',[])))
-          show('ADMIN_AUTH_EMAIL_EXACT_ROLE_EMAIL',isinstance(row.get('email'),str) and row.get('email')==role.get('email'))
-          show('ADMIN_ROLE_CLIENT_FIELDS',role.get('uid')==actor and role.get('active') is True and role.get('role')=='general_manager' and role.get('status')=='active' and role.get('mustChangePassword',False) is False and isinstance(role.get('displayName'),str) and bool(role['displayName'].strip()))
-          show('ADMIN_LINK_CLIENT_FIELDS',link.get('googleUid')==public and link.get('adminUid')==actor and link.get('accountKey')==key and link.get('active') is True and link.get('status')=='active' and link.get('accessType')=='google_admin_qa_binding' and link.get('allowedRole')=='general_manager')
-          show('ADMIN_GATEWAY_CLIENT_FIELDS',gateway.get('accountKey')==key and gateway.get('adminUid')==actor and gateway.get('active') is True and gateway.get('status')=='active' and gateway.get('accessType')=='general_manager_gateway' and gateway.get('allowedRole')=='general_manager')
-          show('ADMIN_LEASE_CURRENT',all(x.get('qaLeaseExpiresAt')=='2026-12-31T20:00:00Z' for x in (link,role,gateway)))
-          assert row.get('disabled',False) is False and row.get('email')==role.get('email') and role.get('active') is True and role.get('status')=='active' and role.get('role')=='general_manager'
+          public,actor,target,targetid=map(principal,('Public','Actor','Target','TargetPublicId'))
+          assert hashlib.sha256(json.dumps(dict(publicUid=public,actorUid=actor,targetUid=target,targetPublicId=targetid),sort_keys=True,separators=(',',':')).encode()).hexdigest()=='06cf37dd064d95ec3014c81aa6ac6bd5850e71d7a385eaa33e1ee76f4b90aa22'
+          role=fs('admins/'+actor);key=role['accountKey'];link=fs('admin_entry_access/'+public);gateway=fs('admin_entry_access/'+key)
+          def same(d,**kv):return all(d.get(k)==v for k,v in kv.items())
+          assert same(role,uid=actor,role='general_manager',active=True,status='active') and same(link,googleUid=public,adminUid=actor,accountKey=key,active=True,status='active') and same(gateway,adminUid=actor,accountKey=key,active=True,status='active')
           assert all(x.get('qaLeaseExpiresAt')=='2026-12-31T20:00:00Z' for x in (link,role,gateway))
-          email=row['email'];assert isinstance(email,str) and 3<len(email)<160 and '@' in email
-          with tempfile.TemporaryDirectory() as d:
-              pub=d+'/pub.pem'
-              with open(pub,'wb') as f:f.write(base64.b64decode('LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUF5bFl0SEVqUTJmVkZHcWV4VnhUTgpoVGI2ZlBhaCtQaDRGbFJMRDNwMzNjSDBZVTNTNDJyZ1E0WEJwNXZsSXZGTVI1RE1qOFVPaGlOWlkwR3BYL05zClhXRkVHcXpvQlZJZHorLy9wL0V3aUtXSWIwS3pXZm9ucXZmTDNkd0lnTDJGajgxVnZ2eUoySVRDT3IwVnU4UkoKb0cvaytPQW5YVElWdVdZeG9UUFB0VllFOUJYVHBORmM3VFpRZ20rSWJkdE1wZW4vSStsQnRsek1xWDF5V1VKeAorQStBSi81UElmczV6bW9BRDk1VWVYb2RYbVgraGQ1QlFVQmxjM09JREkzNjNqOXVidkFaRTJTN0JIU0EwQ2VpCis1TEdGZnVvVk51STZPcERKY1M1eGg1bXlvdmF2dTZJLzZpNkhFKzhtaEFCV2JYRUNZcHVhWHdENnJsM254eEMKTlFJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg=='))
-              v=subprocess.run(['openssl','pkeyutl','-encrypt','-pubin','-inkey',pub,'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=email.encode(),capture_output=True,check=True).stdout
-              assert len(v)==256
-              print('OWNER_ADMIN_EMAIL_ENCRYPTED='+base64.b64encode(v).decode(),flush=True)
+          phone=json.loads(call('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100471-owner-phone-test-balance.json?ref=e98d9693d129b8ac7940797231628eda1a5c92b8',PRIVATE,private=True))
+          print('PHONE_EXISTING_GOOGLE_MANAGER_MATCH',fs('deda_google_original_ids/'+public).get('publicId')==phone['publicId'],flush=True)
+          # Only the already-bound Google account is authorized, never the target.
+          bundle=call('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100472-existing-google-admin-direct-bundle.json?ref=1068631af40d2d24271d959ad1eadb50a974f2ee',PRIVATE,private=True)
+          assert len(bundle)==64894 and hashlib.sha256(bundle).hexdigest()=='e54239b8e6f622c82fedf15e0d82dac271bc51427135ca4272f21d4c026b7afb'
+          files=json.loads(bundle)
+          for name,d in files.items():assert hashlib.sha256(d['text'].encode()).hexdigest()==d['sha256']
+          fragment=files['google-only-admin-read.rules.inc']['text']
+          assert not re.search(r'allow\s+(?:read|write|create|update|delete)',fragment)
+          marker='match /databases/{database}/documents {'
+          assert source.count(marker)==1
+          candidate=source.replace(marker,marker+'\n'+fragment,1)
+          assert candidate.replace('\n'+fragment,'',1)==source and len(candidate.encode())<256*1024
+          print('CANDIDATE_RULE_SHA256',hashlib.sha256(candidate.encode()).hexdigest(),flush=True)
+          values={public:'qa-existing-google-manager-472',actor:'qa-existing-admin-actor-472',target:'qa-existing-google-target-472',targetid:'@DEDA-QA2345'}
+          for old,new in values.items():candidate=candidate.replace(old,new)
+          tmp=Path(os.environ['RUNNER_TEMP'])
+          (tmp/'google-only-emulator.rules').write_text(candidate)
+          (tmp/'google-only-emulator-scope.json').write_text(json.dumps(dict(publicUid=values[public],actorUid=values[actor],targetUid=values[target],targetPublicId=values[targetid])))
+          Path('tests/firestore-rules/google-only-admin-rules.test.mjs').write_text(files['google-only-admin-rules.test.mjs']['text'])
           assert rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel
-          print('PASS_ENCRYPTED_EXISTING_ADMIN_EMAIL_NO_WRITE')
+          print('PASS_ONLY_READ_GRANTS_COMPOSED_EXISTING_RULES_UNCHANGED_NO_LIVE_WRITES')
           PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - name: Run the full active rules plus exact Google-only reads in loopback emulator
+        run: |
+          set -euo pipefail
+          npm install --prefix tests/firestore-rules --no-audit --no-fund --ignore-scripts --no-package-lock
+          npm install --prefix "$RUNNER_TEMP/deda-emulator" --no-audit --no-fund --ignore-scripts --no-package-lock firebase-tools@13.35.1
+          printf '%s\n' '{"emulators":{"firestore":{"host":"127.0.0.1","port":8080},"singleProjectMode":false}}' > "$RUNNER_TEMP/deda-emulator/firebase.json"
+          export DEDA_GOOGLE_ONLY_EMULATOR_RULES="$RUNNER_TEMP/google-only-emulator.rules"
+          export DEDA_GOOGLE_ONLY_EMULATOR_SCOPE="$RUNNER_TEMP/google-only-emulator-scope.json"
+          GCLOUD_PROJECT=demo-deda-google-only-admin GOOGLE_CLOUD_PROJECT=demo-deda-google-only-admin "$RUNNER_TEMP/deda-emulator/node_modules/.bin/firebase" emulators:exec --only firestore --project demo-deda-google-only-admin --config "$RUNNER_TEMP/deda-emulator/firebase.json" --non-interactive 'node --test tests/firestore-rules/google-only-admin-rules.test.mjs'
 
   prove-100470-phone-incident-repairs-offline:
     if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Test 100470 phone UID decoder and named admin SDK guard offline only'
