@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   candidate:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Check pinned named admin transport and disabled deployment package'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Check named admin transport with pinned assembled league module'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -162,6 +162,12 @@ jobs:
       - name: Check Flutter source (no build or signing)
         run: |
           set -euo pipefail
+          # Existing reviewed assembly copies this exact template under the
+          # generated module filename. For this isolated analyzer check only,
+          # materialize the unchanged module; no alternate implementation.
+          test ! -e lib/deda_admin_league_winners_prizes.dart
+          echo '3148e29e131dcf8b6a78a52185f8bc9b2c147af15c5ffe57e680c75f2c857140  lib/deda_admin_league_winners_prizes_100439.dart' | sha256sum -c -
+          cp lib/deda_admin_league_winners_prizes_100439.dart lib/deda_admin_league_winners_prizes.dart
           flutter pub get
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_stage2_isolated_admin_identity_2026_11_21.dart
           flutter test --no-pub test/deda_stage2_google_and_admin_isolation_policy_test.dart
