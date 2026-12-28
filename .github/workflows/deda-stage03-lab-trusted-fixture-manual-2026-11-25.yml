@@ -6872,7 +6872,7 @@ jobs:
                   sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
           PY_INTAKE
 
-      - name: Verify and apply the two precise phone repair candidates
+      - name: Verify and apply all three phone repair candidates
         env:
           PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         run: |
@@ -6880,14 +6880,14 @@ jobs:
           python3 - <<'PY'
           import os,urllib.request,hashlib,json,subprocess
           from pathlib import Path
-          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-phone-incident-repair-bundle.json?ref=0c69149e715a51892dfe8703db071544cddf0696'
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-phone-incident-complete-repair-bundle.json?ref=a278396f35e752f631b6f6d94f3698f93e4324d9'
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args):return None
           req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100470-regression-source'})
-          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(12982)
-          assert len(raw)==12981 and hashlib.sha256(raw).hexdigest()=='fa8d73f40999743e1e4aba7d9b5e9ba784df54757a6dfdb018efb744b5cb8479'
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(23249)
+          assert len(raw)==23248 and hashlib.sha256(raw).hexdigest()=='e03980841bd99121887bbbfccb477860982f43cf7156b9fa8b0ac514ff8731e4'
           bundle=json.loads(raw)
-          expected={'tasks-google-uid-incident.patch','admin-session-google-guard.patch','emit-deda-100470-tasks-phone-probe.py','emit-deda-100470-admin-guard-probe.py'}
+          expected={'tasks-google-uid-incident.patch','admin-session-google-guard.patch','emit-deda-100470-tasks-phone-probe.py','emit-deda-100470-admin-guard-probe.py','currency-google-strip-incident.patch','emit-deda-100470-currency-phone-probe.py'}
           assert set(bundle)==expected
           folder=Path(os.environ['RUNNER_TEMP'])/'deda-phone-regressions';folder.mkdir()
           for name,v in bundle.items():
@@ -6910,7 +6910,10 @@ jobs:
           p="$RUNNER_TEMP/deda-phone-regressions"
           python3 "$p/emit-deda-100470-tasks-phone-probe.py" "$p/tasks.dart"
           python3 "$p/emit-deda-100470-admin-guard-probe.py" "$p/admin.dart"
+          python3 "$p/emit-deda-100470-currency-phone-probe.py" "$p/currency.dart"
+          python3 -m unittest discover -s test -p test_deda_stage04_tasks_binding_2026_11_28.py -v
           dart "$p/tasks.dart"
+          dart "$p/currency.dart"
           dart "$p/admin.dart"
           dart -DDEDA_SIGNED_GOOGLE_ADMIN_BOUND_QA=true -DDEDA_STABILITY_ADMIN_ISOLATED_AUTH=true "$p/admin.dart"
           dart -DDEDA_SIGNED_GOOGLE_ADMIN_BOUND_QA=true -DDEDA_STABILITY_ADMIN_ISOLATED_AUTH=true -DDEDA_LAB_GOOGLE_HOME_PROJECTION=true -DEXPECTED_NAMED_MODE=true "$p/admin.dart"
