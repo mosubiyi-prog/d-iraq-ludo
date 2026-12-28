@@ -9,25 +9,43 @@ permissions:
   contents: read
 jobs:
   candidate:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Recheck 100470 guard routing after removing empty match shells'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Verify remaining affected 100470 sections with guarded routing candidate'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: named-new-place
-            project: demo-deda-named-new-place
-            file: google-spark-named-new-place-lifecycle.test.mjs
-          - name: named-place-review
-            project: demo-deda-place-admin-review
-            file: google-spark-place-admin-review.test.mjs
-          - name: named-support
+          - name: existing-home
             project: demo-deda-same-home
-            file: google-spark-support-admin-review.test.mjs
-          - name: named-gift-task
+            file: google-existing-home-read.test.mjs
+          - name: first-session
+            project: demo-deda-live-handoff
+            file: google-first-session.test.mjs
+          - name: frame-store
+            project: demo-deda-same-home
+            file: google-spark-store.test.mjs
+          - name: quiz-commands
+            project: demo-deda-same-home
+            file: google-spark-task-commands.test.mjs
+          - name: full-weekly
             project: demo-deda-stage03-uid
-            file: google-spark-admin-gift-task-batch.test.mjs
+            file: google-spark-full-weekly-schedule.test.mjs
+          - name: daily-login
+            project: demo-deda-spark-login-direct
+            file: google-spark-direct-daily-login.test.mjs
+          - name: friendship
+            project: demo-deda-same-home
+            file: google-spark-friendship.test.mjs
+          - name: gift-claim
+            project: demo-deda-same-home
+            file: google-spark-gift-claim.test.mjs
+          - name: makani-owner
+            project: demo-deda-same-home
+            file: google-spark-makani-owner-requests.test.mjs
+          - name: verified-tasks
+            project: demo-deda-same-home
+            file: google-ordinary-verified-replacement-tasks.test.mjs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -192,4 +210,12 @@ jobs:
           export NODE_PATH="$GITHUB_WORKSPACE/tests/firestore-rules/node_modules"
           emulator="$RUNNER_TEMP/deda-routing-emulator/node_modules/.bin/firebase"
           config="$RUNNER_TEMP/deda-routing-emulator/firebase.json"
+          export DEDA_HANDOFF_RULES="$RUNNER_TEMP/deda-first-session.rules"
+          python3 - <<'PY'
+          import os,sys
+          from pathlib import Path
+          sys.path.insert(0,'tools/app_stability/app_package')
+          from prepare_ordinary_sections_qa_delivery import direct_rules
+          Path(os.environ['DEDA_HANDOFF_RULES']).write_bytes(direct_rules(Path.cwd()))
+          PY
           "$emulator" emulators:exec --only firestore --project "$GCLOUD_PROJECT" --config "$config" --non-interactive "node --test tests/firestore-rules/$TEST_FILE"
