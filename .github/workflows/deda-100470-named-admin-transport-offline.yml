@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   candidate:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Verify 100470 named admin using full protected assembly offline'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Verify 100470 assembled admin policy after existing config quarantine'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -318,6 +318,16 @@ jobs:
           python3 tools/app_stability/app_package/audit_stage2_profile_visual_parity_2026_11_24.py "$project"
           echo "DEDA_STAGE1_SOURCE=$project" >> "$GITHUB_ENV"
           echo 'PASS_PROTECTED_FULL_APPLICATION_SOURCE_SESSION_PATCH_APPLIED'
+      - name: Read-only comprehensive three-way source inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/audit_full_inventory_2026_11_24.py "$DEDA_REFERENCE_100450" "$DEDA_STAGE1_SOURCE" "$RUNNER_TEMP/deda-inventory" --baseline 2c14c5e23fcca50312289697043b03ffe094dc43 --head "$GITHUB_SHA"
+      - name: Stage01 triage all duplicate fingerprints and quarantine production configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/review_unified_stage01_inventory_2026_11_24.py "$DEDA_REFERENCE_100450" "$DEDA_STAGE1_SOURCE" "$RUNNER_TEMP/deda-inventory/inventory.json"
       - name: Run admin policy on fully assembled source offline
         shell: bash
         run: |
