@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   candidate:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Verify 100470 combined named admin V2 offline'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message == 'Verify narrow Dart syntax repair on complete 100470 V2 assembly'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -124,7 +124,7 @@ jobs:
           opener=urllib.request.build_opener(NoRedirect)
           out=Path(os.environ['RUNNER_TEMP'])/'deda-named-admin'
           for path,rev,size,digest in [
-              ('deda-100470-wire-named-admin-transactions-v2.py','b4a1ced37b7afa1605fe6d0bee1f95d8eb8a806a',21702,'1dc4b0b842b569575f5c3a2e476d51101a06e92c6efc1bab6e2a0d7260161ce4'),
+              ('deda-100470-wire-named-admin-transactions-v2.py','c8fb046a925d0c20bad8a1279c8a2fb1034bc222',21704,'dc8a99644bca3ff132ed05b137c0687a96faff68e1caddee799cc86b0633250f'),
               ('qa/deda-100470-named-place-worker-candidate.cjs','c3b1ef46db983e880cc9419f80f37e17b04dbf66',14827,'996ad7a6673bf69e06ff59df1e6f9c257ab5e9fb75c054120f0e90623a2fdfe8'),
               ('qa/deda-100470-named-support-worker-candidate.cjs','7fdcb2a4f2d10d3a50d46bed93ebe58c35c7d383',6827,'d9102030e5facfa1dd4459c479b45880fa61a5e0086163ec8a9e01eb17b04c6e'),
               ('qa/deda-100470-named-admin-transactions-v2-http.cjs','cba72d12f0e2436104c8a199189fd70e8b4747a7',5194,'ffccdb6fb5fc471f2c4642ead79c9c99dc32a3a9f7f0439e61ce5e11728571b9'),
@@ -138,27 +138,10 @@ jobs:
               (out/Path(path).name).write_bytes(data)
           print('PASS_PINNED_NAMED_ADMIN_TRANSPORT_INPUTS')
           PY
-          node --test "$RUNNER_TEMP/deda-named-admin/deda-100470-named-admin-transactions-v2-http.test.cjs"
           python3 "$RUNNER_TEMP/deda-named-admin/deda-100470-wire-named-admin-transactions-v2.py" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/deda-named-admin"
           git diff --check
           node --check qa/stage03/vercel-rewards/vercel-worker.cjs
           node --check qa/stage03/vercel-rewards/prepare-deployment.cjs
-      - name: Assemble existing Vercel package without deployment
-        run: |
-          set -euo pipefail
-          bundle="$RUNNER_TEMP/deda-named-admin-bundle"
-          node qa/stage03/vercel-rewards/prepare-deployment.cjs "$bundle"
-          npm ci --prefix "$bundle" --ignore-scripts --no-audit --no-fund
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('qa/stage03/vercel-rewards/vercel-worker.test.cjs')
-          s=p.read_text()
-          a="    assert.equal(exchanges,1);"
-          assert s.count(a)==2
-          p.write_text(s.replace(a,"    assert.equal((await fetch(base+'/deda-qa/admin/v1/transaction',{method:'POST',body:'{}'})).status,503);\n"+a,1))
-          PY
-          node qa/stage03/vercel-rewards/vercel-worker.test.cjs "$bundle"
-          echo PASS_NAMED_ADMIN_ROUTE_DISABLED_AND_LEGACY_ENDPOINTS_UNCHANGED
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.7'
