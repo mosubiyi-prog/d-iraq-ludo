@@ -6704,6 +6704,10 @@ jobs:
               if installed.splitlines()[-1:] != ['Success']:
                   raise RuntimeError('APK install did not report success')
               try:
+                  runtime.adb('logcat','-c')
+                  runtime.adb('shell','input','keyevent','KEYCODE_WAKEUP')
+                  runtime.adb('shell','wm','dismiss-keyguard')
+                  time.sleep(5)
                   component=resolve_launcher(runtime.adb, runtime.PACKAGE)
                   print('PASS_SIGNED_APK_LAUNCHER_RESOLVED '+component, flush=True)
                   result=runtime.adb('shell','am','start','-W','-n',component).decode('utf-8','replace')
@@ -6719,6 +6723,18 @@ jobs:
                       if any('تعذر بدء تطبيق DEDA' in (n.get('text','')+' '+n.get('content-desc',''))
                              for n in nodes):
                           raise RuntimeError('DEDA started but reported isolated Firebase/Auth initialization failure') from None
+                      ids=sorted({n.get('resource-id','') for n in nodes if n.get('resource-id','').startswith('android:id/')})
+                      print('SYSTEM_UI_IDS '+','.join(ids),flush=True)
+                      crash=runtime.adb('logcat','-b','crash','-d','-v','brief').decode('utf-8','replace')
+                      classes=sorted(set(re.findall(r'\\b(?:java|android|kotlin)\\.[\\w.$]+(?:Exception|Error)\\b',crash)))
+                      print('ANDROID_CRASH_SIGNATURE '+','.join(classes),flush=True)
+                      print('APP_IN_CRASH_BUFFER '+str(runtime.PACKAGE in crash),flush=True)
+                      focus=runtime.adb('shell','dumpsys','window').decode('utf-8','replace')
+                      for line in focus.splitlines():
+                          if 'mCurrentFocus' in line:
+                              print('FOCUS_IS_APP '+str(runtime.PACKAGE in line),flush=True)
+                      if any(n.get('resource-id','')=='android:id/aerr_close' for n in nodes):
+                          print('SYSTEM_APP_ERROR_DIALOG',flush=True)
                       packages=sorted({n.get('package','') for n in nodes
                                        if re.fullmatch(r'[a-zA-Z0-9_.]+', n.get('package',''))})
                       raise RuntimeError('DEDA launcher started but Google button absent; visible packages: '+','.join(packages)) from None
