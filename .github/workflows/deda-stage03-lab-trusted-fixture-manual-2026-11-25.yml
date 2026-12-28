@@ -5191,7 +5191,7 @@ jobs:
         env:
           DEDA_SECTIONS_APPROVED_COMMIT: 'cfdf40be24719977226209c29b9b1c2494fdbdb6'
           DEDA_SECTIONS_REVIEWED_RULES_SHA256: '37877f49f945f360a3d56c754f8ac0fbb7a6d95b827339135eaa4d001a298c48'
-          DEDA_SECTIONS_RECIPIENT_CERT_SHA256: 'aed771c243ac50efe176d18fb92ec49228d5af7d8373a207813a7f2766e59b35'
+          DEDA_SECTIONS_RECIPIENT_CERT_SHA256: '6106111cab86757ef6992124d09cf3e4b0c5f2bc72d10f1acb5b872eb040fc50'
           DEDA_SECTIONS_DIRECT_PROFILE: 'spark-named-buyer-quiz-v1'
           DEDA_SECTIONS_ATTESTED_RULE_PROJECT: 'deda-qa-uid-lab-20261108'
           DEDA_SECTIONS_ATTESTED_ACTIVE_RULES_SHA256: 'e46793018bd60527d2535c638267769801fbc38c673e21c4eb29940fdab7c6ff'
@@ -5204,30 +5204,30 @@ jobs:
           DEDA_SECTIONS_ATTESTED_NAMED_COMMAND_HTTP_SHA256: 'ee44d1e5fa2023e6e729d018f8e7da4e7c1ea5fe4f5e80406acb4187cd8a68f6'
           DEDA_SECTIONS_RECIPIENT_CERT_PEM: |
             -----BEGIN CERTIFICATE-----
-            MIIEVzCCAr+gAwIBAgIUIGi6eoc3AoRjb1nlg/PXHMTOAhkwDQYJKoZIhvcNAQEL
-            BQAwKjEoMCYGA1UEAwwfREVEQSAxMDA0NzAgcHJpdmF0ZSBRQSBkZWxpdmVyeTAe
-            Fw0yNjEyMjgxNzQ2MTJaFw0yNzAxMDcxNzQ2MTJaMCoxKDAmBgNVBAMMH0RFREEg
-            MTAwNDcwIHByaXZhdGUgUUEgZGVsaXZlcnkwggGiMA0GCSqGSIb3DQEBAQUAA4IB
-            jwAwggGKAoIBgQDQaFN/yeFdewgCjAEpO/8+7+dtBWFGV8Z9p6QpqfdkrckpPO71
-            ciFR563pR5TEFSh4gHRo+gBVYoCo3LEb3kCZepQhVmfRrTS8c3HbSwFhxQJw3tpe
-            jdsMI7oMfZm15EyMXWYdIXpf0LJpUk6/M9nR9072L2kbPdAzMFVVi/m4NQP2TRDq
-            oBuAHFGdgpxOOmvl5NkeZnp0RgztuQzIm2G9byMLir3qmS+Y2Y0AUPO4jfKQCNE3
-            HIS+DRomWSXJXW4GuNlg1kEWjtDI40n5uQNRmDwwJtKvbkhG7VDYaFcQBc59JVvK
-            5UOHYFYMcvOMexQ4Dpkv75HkaWhnwLofatksoEPaw91jeuFxZySySZ5EvBdIh8un
-            pBkTYdZA37lkTTjEh8l8k86TRJ18C+rmsozs3GsPchnjiHJyGguIKnVH5YEgnzjl
-            D5xyAPSfUZq+/Ff0PntXflxIet6mNO0ly+rlEfNQFkeudDlV320LUPfUxB2Nu3PE
-            T1pSRCBy+IKaGFUCAwEAAaN1MHMwHQYDVR0OBBYEFIVe0xHmwiBDYqawbBkwTdwp
-            PpugMB8GA1UdIwQYMBaAFIVe0xHmwiBDYqawbBkwTdwpPpugMA8GA1UdEwEB/wQF
-            MAMBAf8wCwYDVR0PBAQDAgUgMBMGA1UdJQQMMAoGCCsGAQUFBwMEMA0GCSqGSIb3
-            DQEBCwUAA4IBgQAXtSAm9iHVNDKfbZsSIpsaIOAQZspnHofNw7jg32LdjSf96mpO
-            kz/6ah7eiwwh9q5bVhZDMJtpzEYnJ5b5wNrqt+wudY0EeowGbQExI/p/NQoKvJkQ
-            VqpfaSHQBcVKDHS3nSLsNaOohlBKuNw3lsRjIRZDcdU3P+1lyDSUMndHIN3hXgEg
-            Krv8QEnlDwlfSmrAE+zOsm5tTCGLm2GZ0/d14BcyVSkeMnDed9xVleruWCMPpt3Z
-            kyMQTDmdBTsSVvox3VEQMC3z97A13wgfXR7vSEIDWBQs0TvRsJCTD8uyqniaVN8E
-            cr3zeeE3i8oZdAZBv2Y+S9RWgAfBtocLDs5E3QoFB40RGTKcd9Ww9dDCOoaG9JIx
-            twrahfhXSnbqLDdtW3RJQ+ZaK6fBYRSXO/9Lf0Tpgb9hFHX0fdb0OXrhP7qpOkXP
-            G0UeGeh8gcORofcsyabpYPr4qeJODy1LJbjlQyHXNlYYWJPybBrkxYbMDfE8eNIP
-            gGDY5wmZjxwGOWQ=
+            MIIEWTCCAsGgAwIBAgIUS9Utzsp+mdmwQSMLhXl48NR8nCowDQYJKoZIhvcNAQEL
+            BQAwKzEpMCcGA1UEAwwgREVEQSAxMDA0NzAgUUEgYXJ0aWZhY3QgdHJhbnNmZXIw
+            HhcNMjYxMjI4MTgxMjA2WhcNMjcwMTA0MTgxMjA2WjArMSkwJwYDVQQDDCBERURB
+            IDEwMDQ3MCBRQSBhcnRpZmFjdCB0cmFuc2ZlcjCCAaIwDQYJKoZIhvcNAQEBBQAD
+            ggGPADCCAYoCggGBAMKqH49R3VmBjXQtDvYDYggqyeo5EWXLblX5VXKxuTnymsSw
+            2cUUgT6X9HTdofUgmdQegVst0QVrRE+xMcreviRHqCxbvuPjAgs62KxeusCGNDGV
+            /LGroiqKC5RzDbKt9WRuDg5Gx7sqhuhfPpun3qD1SNw7uL0oqXMonzrFXeCTalrZ
+            Zokp8dkCAR/8lLg8/KF6Wvll0lcykWgRa18mHvO/GR0WHd9j5L008uTiTxZKgtyI
+            y/IfO1i6eE0uHz22SkWUmPeNywf5tZBIkb795tasW87AoXbj4w+bpu/5AZby2hvN
+            u7hx2Ye3nwGnSJfiwS2fDN+bHqIqW5gNp6pzUVrdfG+Du58JKNcLEIPfUeB++Jz+
+            OCpQst9AtA460p92X2qeG3X1/xLjvO3sc2RcV4MZOpsVV8DeBSKivIJfU0O4w8OK
+            1DBelBswuA8vf9bvU1EHJpF9OcXqDkGpsww3kxAoSUxiwl3mqduNzezp1a9oIfcl
+            7V2dXbHcAHAAhJlgEwIDAQABo3UwczAdBgNVHQ4EFgQUw69li3On2Jj0BDq8IZis
+            hT1FTLMwHwYDVR0jBBgwFoAUw69li3On2Jj0BDq8IZishT1FTLMwDwYDVR0TAQH/
+            BAUwAwEB/zALBgNVHQ8EBAMCBSAwEwYDVR0lBAwwCgYIKwYBBQUHAwQwDQYJKoZI
+            hvcNAQELBQADggGBAJ4fI1SWBQOeXFYPp7BppHaY28kIB/Pg1OFijP8A5NdjZ8Nt
+            PdTK2W9qoMeCUuqXFKIisQDa4goJItJt6iIerQ/38z/4HqzjguOss8DHOWk1wqBE
+            FIMxRHfUCuSa4kSNHP8g7/nUMQx07x87xPhtsxgTPsxdIf61HcrlnmwoYqodnQaS
+            VvTPeTeiIBZcCXgwedmj1U9TaG8lsH2iXWGZ7k3hl7XA9I3aOCwP47vxI2gXReHN
+            +QcrsUhOocPOin9AVGYLLymrWQ+9OQBM/MCL6xddoZGaq+M2LiX9W+wf+volRcXl
+            SoYRntNSaLfxtlSBy3qXWh0/etgfinZ4/TrippRRSMWvqZ6+U3Zy3ujj/lqmI6vE
+            YtvL4wy98mxsuTWsAHRVkeZHJeukXGdmc0qjy76mBXaL+hS851zchxpBQOGxiqce
+            tZeMmz7vZxexMBZzLSd1ZbLHmGC8mGUMUX+ZdIvlTPQ08wkXKl/gvrRJD0VB5w5N
+            qk1OTMbfMjCiLLdb+w==
             -----END CERTIFICATE-----
         run: |
           set -euo pipefail
