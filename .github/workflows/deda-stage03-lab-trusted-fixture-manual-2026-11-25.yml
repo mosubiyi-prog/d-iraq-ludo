@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -6773,3 +6773,145 @@ jobs:
           assert rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel
           print('PASS_EXACT_ACTIVE_RULESET_UNCHANGED_NO_WRITES')
           PY
+
+  prove-100470-phone-incident-repairs-offline:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Test 100470 phone UID decoder and named admin SDK guard offline only'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check and apply pinned private source
+        env:
+          DEDA_QA_PINNED_PRIVATE_REV: '9dc32f709ad65c1b1ebb1f080f27dadb5d04c265'
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_INTAKE'
+          """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
+          import gzip
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
+          REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
+          if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
+              sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
+          PATCH_HASH = '4f754843cefb3140d35aab7f1b8550bf802489203bd91846da82efa9338a6b9c'
+          LIMIT = 1268577
+          URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
+                 'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def fetch():
+              token = os.environ.pop('DEDA_QA_SOURCE_READ_TOKEN', '')
+              if not token:
+                  sys.exit('DEDA_QA_SOURCE_READ_PERMISSION_NOT_CONFIGURED')
+              try:
+                  request = Request(URL, headers={
+                      'Authorization': 'Bearer ' + token,
+                      'Accept': 'application/vnd.github.raw+json',
+                      'User-Agent': 'deda-pinned-qa-build'})
+                  with build_opener(NoRedirect).open(request, timeout=30) as result:
+                      raw = result.read(421662)
+                      if len(raw) != 421661:
+                          sys.exit('DEDA_QA_PRIVATE_SOURCE_TEXT_LENGTH_MISMATCH')
+                      return base64.b64decode(b''.join(raw.split()), validate=True)
+              except (OSError, HTTPError):
+                  sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
+
+          def git(*args):
+              return subprocess.run(['git', *args], check=True, capture_output=True).stdout
+
+          def main():
+              mode = sys.argv[1:]
+              if mode and not (len(mode) == 2 and mode[0] == '--local-test'):
+                  sys.exit('USAGE: verify_and_apply.py [--local-test path]')
+              if git('rev-parse', 'HEAD').decode().strip() != BASE or git('status', '--porcelain'):
+                  sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
+              if mode:
+                  with Path(mode[1]).open('rb') as f:
+                      body = f.read(312138)
+              else:
+                  body = fetch()
+              if len(body) != 312137:
+                  sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
+              with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                  data = stream.read(LIMIT + 1)
+              if len(data) != LIMIT or hashlib.sha256(data).hexdigest() != PATCH_HASH:
+                  sys.exit('DEDA_QA_BUNDLE_DIGEST_MISMATCH')
+              with tempfile.TemporaryDirectory() as folder:
+                  patch = Path(folder) / 'input.patch'
+                  patch.write_bytes(data)
+                  git('apply', '--check', str(patch))
+                  git('apply', str(patch))
+                  git('diff', '--check')
+              print('PASS_DEDA_100470_PINNED_PRIVATE_SOURCE')
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (subprocess.CalledProcessError, OSError):
+                  sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
+          PY_INTAKE
+
+      - name: Verify and apply the two precise phone repair candidates
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,hashlib,json,subprocess
+          from pathlib import Path
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-phone-incident-repair-bundle.json?ref=0c69149e715a51892dfe8703db071544cddf0696'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100470-regression-source'})
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(12982)
+          assert len(raw)==12981 and hashlib.sha256(raw).hexdigest()=='fa8d73f40999743e1e4aba7d9b5e9ba784df54757a6dfdb018efb744b5cb8479'
+          bundle=json.loads(raw)
+          expected={'tasks-google-uid-incident.patch','admin-session-google-guard.patch','emit-deda-100470-tasks-phone-probe.py','emit-deda-100470-admin-guard-probe.py'}
+          assert set(bundle)==expected
+          folder=Path(os.environ['RUNNER_TEMP'])/'deda-phone-regressions';folder.mkdir()
+          for name,v in bundle.items():
+              text=v['text'].encode();assert hashlib.sha256(text).hexdigest()==v['sha256']
+              p=folder/name;p.write_bytes(text)
+              if name.endswith('.patch'):
+                  subprocess.run(['git','apply','--check',str(p)],check=True)
+                  subprocess.run(['git','apply',str(p)],check=True)
+          subprocess.run(['git','diff','--check'],check=True)
+          print('PASS_EXACT_PRIVATE_PHONE_REPAIR_CANDIDATES')
+          PY
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: false
+      - name: Execute exact Dart transaction and app-set guards with fake I/O only
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/deda-phone-regressions"
+          python3 "$p/emit-deda-100470-tasks-phone-probe.py" "$p/tasks.dart"
+          python3 "$p/emit-deda-100470-admin-guard-probe.py" "$p/admin.dart"
+          dart "$p/tasks.dart"
+          dart "$p/admin.dart"
+          dart -DDEDA_SIGNED_GOOGLE_ADMIN_BOUND_QA=true -DDEDA_STABILITY_ADMIN_ISOLATED_AUTH=true "$p/admin.dart"
+          dart -DDEDA_SIGNED_GOOGLE_ADMIN_BOUND_QA=true -DDEDA_STABILITY_ADMIN_ISOLATED_AUTH=true -DDEDA_LAB_GOOGLE_HOME_PROJECTION=true -DEXPECTED_NAMED_MODE=true "$p/admin.dart"
+          echo 'PASS_SOURCE_BEHAVIOR_NO_REAL_AUTH_OR_DATA_WRITES'
