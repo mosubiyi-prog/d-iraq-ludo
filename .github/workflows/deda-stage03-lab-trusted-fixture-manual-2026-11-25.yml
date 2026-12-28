@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -3683,7 +3683,7 @@ jobs:
 
 
   publish-reviewed-compact-lab-rules-100470:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish structurally checked compact existing-account QA rules 100470'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Check Google compiler with verified 100470 routed authorization candidate'
     permissions:
       contents: read
       id-token: write
@@ -3784,7 +3784,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Load exact compact rules candidate without changing the pinned base
+      - name: Load exact verified guard routing candidate without changing the pinned base
         env:
           PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         run: |
@@ -3792,23 +3792,19 @@ jobs:
           python3 - <<'PY'
           import os,urllib.request,hashlib
           from pathlib import Path
-          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-rules-scope-consolidation.py?ref=b4363a8913e854c0c2f965aa82a7652402fdbe9e'
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-rules-guard-routing.py?ref=7d38e50e0b3a192b415011a25c2597a6cb1f4716'
           headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-rules-optimizer-review'}
-          with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30) as r: b=r.read(6338)
-          assert len(b)==6337 and hashlib.sha256(b).hexdigest()=='6be2d0ea8fc43a5f0951c99fe316ebd6d5010f35dbb238ca1f37d399b41c1d33', 'OPTIMIZER_EXACT_DIGEST_HOLD'
-          check_url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-rules-structural-check.py?ref=071febffaffa9ff41096d1788fdd3c66278b050c'
-          with urllib.request.urlopen(urllib.request.Request(check_url,headers=headers),timeout=30) as r: check=r.read(4284)
-          assert len(check)==4283 and hashlib.sha256(check).hexdigest()=='002e063a9ba6097494d16df06528edf018ea3809188bf8e4d1b5f336a8aaabb0','STRUCTURAL_CHECK_DIGEST_HOLD'
+          with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30) as r: b=r.read(14716)
+          assert len(b)==14715 and hashlib.sha256(b).hexdigest()=='3f7f59d5572e4464e4a2d0b1ebb0cca60c6e9fda67e2a5cb6f9461bbbc7bde79', 'OPTIMIZER_EXACT_DIGEST_HOLD'
           folder=Path('tools/app_stability/app_package')
-          (folder/'deda_100470_structural_check.py').write_bytes(check)
-          (folder/'deda_100470_scope_consolidation.py').write_bytes(b)
+          (folder/'deda_100470_guard_routing.py').write_bytes(b)
           p=folder/'prepare_ordinary_sections_qa_delivery.py'
           v=p.read_text()
           anchor='    return result.stdout.encode()'
           assert v.count(anchor)==1
-          replacement='    from deda_100470_scope_consolidation import rewrite\n    from deda_100470_structural_check import inventory\n    compact=rewrite(result.stdout)\n    if inventory(compact)!=inventory(result.stdout): raise ValueError("ACTUAL_RULE_STRUCTURE_MISMATCH_HOLD")\n    return compact.encode()'
+          replacement='    from deda_100470_guard_routing import checked\n    compact,counts,keys=checked(result.stdout)\n    if keys!=(189,338,5) or counts.get("removed_direct_guard_occurrences")!=64: raise ValueError("ACTUAL_RULE_STRUCTURE_MISMATCH_HOLD")\n    return compact.encode()'
           p.write_text(v.replace(anchor,replacement,1))
-          print('PASS_PINNED_COMPACT_RULES_CANDIDATE_NO_LIVE_CHANGES')
+          print('PASS_PINNED_GUARD_ROUTING_CANDIDATE_AND_EXACT_GRANTS')
           PY
       - name: Recheck transport and compile gate tests before obtaining live tokens
         run: |
@@ -3850,7 +3846,7 @@ jobs:
           ROOT='projects/'+P
           DB=ROOT+'/databases/(default)'
           DOC=DB+'/documents'
-          END=dt.datetime.fromisoformat('2026-12-25T20:00:00+00:00')
+          END=dt.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
           DATA,RULE,PRIVATE=(os.environ.pop(k) for k in ('DATA','RULE','PRIVATE'))
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*a,**k): return None
@@ -3880,7 +3876,7 @@ jobs:
           files=rf(rel).get('source',{}).get('files',[])
           need(len(files)==1,'RULE_FILE_HOLD')
           source=files[0]['content']
-          need(hashlib.sha256(source.encode()).hexdigest()=='a15e91efc75f8e658b5dcbcec11390aeb9b751b9edb75930bec40a9f2e942fc4','LIVE_RULES_CHANGED_HOLD')
+          need(hashlib.sha256(source.encode()).hexdigest()=='2c0456f1bbf047226285bad9e609f3fbc905ccf3aa6afa458b260e3005363a99','LIVE_RULES_CHANGED_HOLD')
           def principal(fn):
               hits=re.findall(r'function\s+'+fn+r'\(\)\s*\{\s*return\s+"([A-Za-z0-9_-]{6,128})";\s*\}',source)
               need(len(hits)==1,'PREVIOUS_PRINCIPAL_HOLD')
@@ -3904,7 +3900,7 @@ jobs:
           link=decode(get('admin_entry_access/'+public));role=decode(get('admins/'+actor));key=role.get('accountKey','')
           need(bool(re.fullmatch(r'9647[0-9]{9}',key)),'EXISTING_ADMIN_KEY_HOLD')
           gate=decode(get('admin_entry_access/'+key))
-          need(same(role,uid=actor,accountKey=key,role='general_manager',active=True,status='active') and same(link,googleUid=public,adminUid=actor,accountKey=key,allowedRole='general_manager',active=True,status='active') and same(gate,adminUid=actor,accountKey=key,allowedRole='general_manager',active=True,status='active') and all(x.get('qaLeaseExpiresAt')=='2026-12-25T20:00:00Z' for x in (link,role,gate)),'EXISTING_ADMIN_LEASE_HOLD')
+          need(same(role,uid=actor,accountKey=key,role='general_manager',active=True,status='active') and same(link,googleUid=public,adminUid=actor,accountKey=key,allowedRole='general_manager',active=True,status='active') and same(gate,adminUid=actor,accountKey=key,allowedRole='general_manager',active=True,status='active') and all(x.get('qaLeaseExpiresAt')=='2026-12-31T20:00:00Z' for x in (link,role,gate)),'EXISTING_ADMIN_LEASE_HOLD')
           existing=decode(get('deda_google_original_ids/'+uid))
           target_id=existing.get('publicId','')
           need(bool(re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',target_id)),'VERIFIED_EXISTING_TARGET_ID_REQUIRED')
@@ -3931,7 +3927,7 @@ jobs:
                   with opener.open(req,timeout=20) as response: status=response.status
               except urllib.error.HTTPError as e:status=e.code
               need(status==expected,'QA_WORKER_ENDPOINT_NOT_READY')
-          print('PASS_STRUCTURALLY_CHECKED_COMPACT_RULES_AND_WORKER_BOUNDARY',digest,len(compiled),flush=True)
+          print('PASS_STRUCTURALLY_CHECKED_GUARD_ROUTED_RULES_AND_WORKER_BOUNDARY',digest,len(compiled),flush=True)
           within()
           need(rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel,'ACTIVE_RULES_CHANGED_BEFORE_PUBLISH')
           staged=call('firebaserules.googleapis.com',ROOT+'/rulesets',RULE,{'source':{'files':[{'name':'firestore.rules','content':compiled.decode()}]}}).get('name','')
@@ -3952,6 +3948,10 @@ jobs:
                   msg=re.sub(r'[A-Za-z0-9_-]{20,}','[identifier]',msg)
                   print('RULE_RELEASE_ERROR',error.get('status',''),msg[:1200],flush=True)
               except (ValueError,OSError):pass
+              # Verify that rejection left the previous policy active.
+              need(rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel,'ACTIVE_RULES_CHANGED_AFTER_REJECTION')
+              need(hashlib.sha256(rf(rel)['source']['files'][0]['content'].encode()).hexdigest()=='2c0456f1bbf047226285bad9e609f3fbc905ccf3aa6afa458b260e3005363a99','BASELINE_RULES_CHANGED_AFTER_REJECTION')
+              print('PASS_ACTIVE_BASELINE_UNCHANGED_AFTER_COMPILER_REJECTION',flush=True)
               raise SystemExit('QA_RULE_PUBLICATION_HTTP_'+str(e.code)) from None
           need(rf(ROOT+'/releases/cloud.firestore')['rulesetName']==staged and rf(staged)['source']['files'][0]['content'].encode()==compiled,'ACTIVE_FULL_RULES_READBACK_HOLD')
           print('PASS_EXACT_FULL_ISOLATED_ACTIVE_RULES_READBACK',digest,flush=True)
