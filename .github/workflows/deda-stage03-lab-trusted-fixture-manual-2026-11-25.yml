@@ -6653,6 +6653,13 @@ jobs:
           openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_BUILD_NUMBER}-CANDIDATE.apk.cms" "${recipients[@]}"
           test -s "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_BUILD_NUMBER}-CANDIDATE.apk.cms"
           echo 'PASS_PRIVATE_ENCRYPTED_OWNER_TRANSFER_PREPARED'
+      - name: Preserve encrypted signed candidate and package evidence before runtime test
+        uses: actions/upload-artifact@v4
+        with:
+          name: DEDA-${{ env.DEDA_PHONE_BUILD_NUMBER }}-full-isolated-private-phone
+          path: ${{ runner.temp }}/deda-owner-package-proof/*
+          if-no-files-found: error
+          retention-days: 3
       - name: Enable KVM for exact owner release APK
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -6712,9 +6719,27 @@ jobs:
                       time.sleep(1)
                   else:
                       raise RuntimeError('native Google selection did not open')
+                  # Native Google selection enters asynchronously. Wait until
+                  # its window is stable before sending the Android Back event.
+                  time.sleep(4)
                   runtime.adb('shell','input','keyevent','4')
-                  runtime.wait_node(label)
-                  print('PASS_SIGNED_RELEASE_GOOGLE_ENTRY_AND_CANCEL')
+                  end=time.monotonic()+110
+                  repeated=False
+                  while time.monotonic()<end:
+                      nodes=list(runtime.ui().iter('node'))
+                      if any(label in (n.get('text','')+' '+n.get('content-desc','')) and n.get('package')==runtime.PACKAGE for n in nodes):
+                          assert not any(n.get('class')=='android.widget.EditText' and n.get('package')==runtime.PACKAGE for n in nodes)
+                          print('PASS_SIGNED_RELEASE_GOOGLE_ENTRY_AND_CANCEL',flush=True)
+                          break
+                      if not repeated and end-time.monotonic()<95 and any(n.get('package')=='com.google.android.gms' for n in nodes):
+                          # A second Back only when the native chooser remains open.
+                          # Never restart the app or clear session state to pass.
+                          runtime.adb('shell','input','keyevent','4')
+                          repeated=True
+                      time.sleep(1)
+                  else:
+                      packages=sorted({n.get('package','') for n in runtime.ui().iter('node') if re.fullmatch(r'[a-zA-Z0-9_.]+',n.get('package',''))})
+                      raise RuntimeError('Google chooser cancellation did not return to original login: '+','.join(packages))
               finally:
                   runtime.adb('uninstall',runtime.PACKAGE)
 
@@ -6733,13 +6758,6 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: python3 "$RUNNER_TEMP/deda-owner-runtime.py"
-      - name: Upload encrypted owner candidate with verified package evidence
-        uses: actions/upload-artifact@v4
-        with:
-          name: DEDA-${{ env.DEDA_PHONE_BUILD_NUMBER }}-full-isolated-private-phone
-          path: ${{ runner.temp }}/deda-owner-package-proof/*
-          if-no-files-found: error
-          retention-days: 3
       - name: Remove local build files
         if: always()
         run: |
