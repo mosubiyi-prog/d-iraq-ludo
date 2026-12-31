@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Build signed DEDA 100473 verified unified read timing QA only' && github.event.head_commit.message != 'Audit 100473 lab admin rules and league state read only'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Build signed DEDA 100473 verified unified read timing QA only' && github.event.head_commit.message != 'Audit 100474 canonical friend and league settings read only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -6934,49 +6934,20 @@ jobs:
                   print('LEAGUE',label,variant,'exists',bool(row),'kind',row.get('kind','absent'),'rows',len(raw) if isinstance(raw,list) else -1,'ageMinutes',age,'weekMatches',row.get('weekId')==key,'phase',row.get('phase','absent'),flush=True)
           account=fs('deda_lab_uid_authority/'+public+'/account/current')
           print('PROFILE_FRIENDS_PROJECTION_COUNT',len(account.get('friends',[])))
-          p=__import__('pathlib').Path(os.environ['RUNNER_TEMP'])/'deda-100474-rules-audit';p.mkdir()
-          (p/'active.rules').write_text(rules)
-          print('ACTIVE_RULES_HASH',digest,'bytes',len(rules.encode()),flush=True)
+          key=(week+dt.timedelta(hours=3)).date().isoformat()
+          control=fs('deda_weekly_direct_control/active')
+          plan=fs('deda_weekly_direct_prize_plans/'+key)
+          print('LEAGUE_CONTROL', 'exists',bool(control),'weekMatches',control.get('weekId')==key,'paused',control.get('paused','absent'))
+          amounts=plan.get('amounts')
+          print('LEAGUE_PRIZE_PLAN','exists',bool(plan),'weekMatches',plan.get('weekId')==key,'amounts',amounts if isinstance(amounts,list) and len(amounts)==10 and all(type(a)==int for a in amounts) else 'unconfirmed')
+          query={'structuredQuery':{'from':[{'collectionId':'deda_friendships'}],'where':{'fieldFilter':{'field':{'fieldPath':'members'},'op':'ARRAY_CONTAINS','value':{'stringValue':public}}},'limit':201}}
+          req=urllib.request.Request('https://firestore.googleapis.com/v1/'+DOC.rstrip('/')+':runQuery',headers={'Authorization':'Bearer '+DATA,'Content-Type':'application/json'},data=json.dumps(query).encode(),method='POST')
+          with opener.open(req,timeout=25) as r: hits=json.load(r)
+          graph=[{k:val(v) for k,v in row['document'].get('fields',{}).items()} for row in hits if 'document' in row]
+          assert len(graph)<=200 and all(public in row.get('members',[]) for row in graph)
+          print('PROFILE_CANONICAL_FRIENDS',len(graph),'accepted',sum(r.get('status')=='accepted' for r in graph))
           print('PASS_READ_ONLY_NO_WRITES')
           PY
-          p="$RUNNER_TEMP/deda-100474-rules-audit"
-          cat > "$p/cert.pem" <<'PEM'
-          -----BEGIN CERTIFICATE-----
-          MIIETTCCArWgAwIBAgIUByFl2ZdcuAhCA3iO32dKoFHXzyswDQYJKoZIhvcNAQEL
-          BQAwNjE0MDIGA1UEAwwrREVEQSBRQSBydWxlcyByZWFkLW9ubHkgdHJhbnNmZXIg
-          MjAyNi0xMi0zMTAeFw0yNjEyMzEwMjAzNDlaFw0yNzAxMDMwMjAzNDlaMDYxNDAy
-          BgNVBAMMK0RFREEgUUEgcnVsZXMgcmVhZC1vbmx5IHRyYW5zZmVyIDIwMjYtMTIt
-          MzEwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC0xZtyvo0KvSj5CeZk
-          tN/2tyj72T2Nrw7qjyNB58/7lbuy4GBrxFOevkKz3/xVqvWEd0KOg/GLw+67wg4E
-          9CadfVHFgdJ4rwnc/iETJM9A3EkWVNCnaJt1Yes+6mTE8TMc0Nt6JnF0lRVCn0Tm
-          OZFRuPycYzLBZz8JezBiQU4XnONUsG7aauG7Bgiku6xJRE+XZAuTGQbtYVnUFMC5
-          tkm5eHQDHjr8r0H7X5dPZtMEeH90Eo0/5hnPlm8qqo4ApXIuMebEXj2odsBoohQs
-          JNbV/DayKQ6qVY/ekROeBBBtqHJSzW9nDKPBtiPkiJxLZYfilg7pvm8P5gOjKgLb
-          b6EXYxE2C9pbgG6tMwWbTtjLdyoxtv0UzhaQHSIY/3n5N79eQOoZIP7S0fP2MT3S
-          HXy3LLnKZ4JOMtvdFzXr5w2QPBZgwhccAofZN4OMxvdJoUFnBepKT98ESE2r6RTT
-          uvj9z0bcig93cnO0xQsfHnog1LDe5oVFFHTqXNyG13AMsWECAwEAAaNTMFEwHQYD
-          VR0OBBYEFM5HTOWCtGh9D8YUH3UkK0Zf143DMB8GA1UdIwQYMBaAFM5HTOWCtGh9
-          D8YUH3UkK0Zf143DMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGB
-          AC0DRh5OVTHFtBzaYGGYSKgxwtOE6+ZQkV9tvVfWjP/Z9Nmg6l0TAp+fpcl5Oj1f
-          xlsm2JYW2mf+UvxzfEN5v2RvcCR47QM3I8vQL/Hf+hLMvtqg1+JElZwMVxUxCHZ4
-          1gKe3hRSeUY0Vwpe+2b705MIo507BHdr41EHeGfps9Jo7WvjuXw/mQ73EIxpNIe4
-          qfkJbRLXWBY4haeIm1JUEO9X4s7lu0U9vJPwrpLL9hMGrluqh3qo2Pz2S3i3aeoy
-          Vd6rKVlAGY9Hg5SzyVqWxsySqvcBR3qvmKniKGVVzxHQXS/rLuWH5OJEjTnMoXZZ
-          l7EtOcaCvP6Q0v9pw6KdyPusplnxmb2JleQFfDBy+ndJ4Hy1xzbIDLy5aN7nn/Sf
-          zqFdJd6Wcj5xwN791s99fGQwtAPv6KCgKocK7P7WykzxiyLZ2IYJ4J9gH+xv0TYJ
-          OSWIa0Jb0OU2rA3mq4Xovrwvlb4ces4CUYKg9wAABr34LeWdp0zA7h7rVAa0iVLO
-          QA==
-          -----END CERTIFICATE-----
-          PEM
-          openssl cms -encrypt -binary -aes-256-gcm -in "$p/active.rules" -outform DER -out "$p/active.rules.cms" "$p/cert.pem"
-          rm -f "$p/active.rules" "$p/cert.pem"
-      - name: Preserve encrypted lab rule audit only
-        uses: actions/upload-artifact@v4
-        with:
-          name: DEDA-100474-rule-audit-encrypted
-          path: ${{ runner.temp }}/deda-100474-rules-audit/active.rules.cms
-          if-no-files-found: error
-          retention-days: 1
 
   publish-google-only-manager-100472:
     if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish tested owner-approved Google-only manager read rules isolated QA'
