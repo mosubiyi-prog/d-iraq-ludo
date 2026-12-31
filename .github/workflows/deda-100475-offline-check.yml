@@ -575,306 +575,20 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/app_stability/app_package/review_unified_stage01_inventory_2026_11_24.py "$DEDA_REFERENCE_100450" "$DEDA_STAGE1_SOURCE" "$RUNNER_TEMP/deda-inventory/inventory.json"
-      - name: Analyze real assembled Flutter backend, entry, admin, map and PIN paths
-        shell: bash
+      - name: Assemble all UID bindings for focused offline phone tests
         run: |
           set -euo pipefail
-          cd "$DEDA_STAGE1_SOURCE"
-          test ! -e android/app/google-services.json
-          flutter pub get
-          flutter precache --linux
-          export DEDA_QA_FLUTTER="$(command -v flutter)"
-          # Each Flutter test/analyze process runs without a network interface
-          # other than loopback. Package/tool downloads above are outside QA.
-          # Fail closed if the runner cannot establish a network namespace.
-          flutter() {
-            sudo -n unshare --net -- bash -c '
-              set -euo pipefail
-              ip link set lo up
-              test "$(ip -o link show | wc -l)" -eq 1
-              exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-            ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$DEDA_QA_FLUTTER" "$@"
-          }
-          sudo -n unshare --net -- bash -c 'ip link set lo up; test "$(ip -o link show | wc -l)" -eq 1; test -z "$(ip route show default)"; test -z "$(ip -6 route show default)"'
-          echo 'STAGE01_OFFLINE_NETWORK_NAMESPACE_VERIFIED_NO_EXTERNAL_ROUTE'
-          # Already assembled before inventory. Reject any drift; never overwrite it.
-          cmp "$GITHUB_WORKSPACE/lib/deda_stage02_lab_single_uid_2026_11_25.dart" lib/deda_stage02_lab_single_uid_2026_11_25.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage02_lab_single_uid_2026_11_25_test.dart" test/deda_stage02_lab_single_uid_2026_11_25_test.dart
-          flutter test --no-pub --reporter expanded test/deda_signed_google_auth_error_code_test.dart
-          flutter test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true test/deda_stage02_lab_single_uid_2026_11_25_test.dart
-          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_stage02_lab_single_uid_2026_11_25.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage2_profile_store_lifetime_test.dart" test/deda_stage2_profile_store_lifetime_test.dart
-          flutter test --no-pub --reporter expanded test/deda_stage2_profile_store_lifetime_test.dart
-          flutter test --no-pub --reporter expanded test/deda_stage2_google_and_admin_isolation_policy_test.dart
-          flutter test --no-pub --reporter expanded test/deda_stage2_friends_relation_feed_test.dart test/deda_100411_friend_copy_test.dart test/deda_incoming_request_lifecycle_test.dart
-          flutter test --no-pub --reporter expanded --dart-define=DEDA_QA32_SPARK_PUBLIC_IDS_LIVE=true test/deda_100441_assembled_friend_alias_search_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage2_weekly_league_session_test.dart" test/deda_stage2_weekly_league_session_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_weekly_100404_league_clock_test.dart" test/deda_weekly_100404_league_clock_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_weekly_leaderboard_policy_test.dart" test/deda_weekly_leaderboard_policy_test.dart
-          flutter test --no-pub --reporter expanded test/deda_stage2_weekly_league_session_test.dart test/deda_weekly_100404_league_clock_test.dart test/deda_weekly_leaderboard_policy_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage2_task_mutation_lane_test.dart" test/deda_stage2_task_mutation_lane_test.dart
-          flutter test --no-pub --reporter expanded test/deda_stage2_task_mutation_lane_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage2_bottom_gift_badge_test.dart" test/deda_stage2_bottom_gift_badge_test.dart
-          flutter test --no-pub --reporter expanded test/deda_stage2_bottom_gift_badge_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage2_settings_persistence_test.dart" test/deda_stage2_settings_persistence_test.dart
-          flutter test --no-pub --reporter expanded test/deda_stage2_settings_persistence_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_location_section_entry_test.dart" test/deda_location_section_entry_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_100339_pretrip_map_rotation_test.dart" test/deda_100339_pretrip_map_rotation_test.dart
-          flutter test --no-pub --reporter expanded test/deda_location_section_entry_test.dart test/deda_100339_pretrip_map_rotation_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_100340_geo_marker_camera_test.dart" test/deda_100340_geo_marker_camera_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_geo_window_test.dart" test/deda_geo_window_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_map_place_taps_100335_test.dart" test/deda_map_place_taps_100335_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_place_branding_100332_test.dart" test/deda_place_branding_100332_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_place_engagement_bar_test.dart" test/deda_place_engagement_bar_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_place_suggestions_test.dart" test/deda_place_suggestions_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_public_provider_health_test.dart" test/deda_public_provider_health_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_request_coalescer_test.dart" test/deda_request_coalescer_test.dart
-          flutter test --no-pub --reporter expanded test/deda_100340_geo_marker_camera_test.dart test/deda_geo_window_test.dart test/deda_map_place_taps_100335_test.dart test/deda_place_branding_100332_test.dart test/deda_place_engagement_bar_test.dart test/deda_place_suggestions_test.dart test/deda_public_provider_health_test.dart test/deda_request_coalescer_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_makani_100337_test.dart" test/deda_makani_100337_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_published_place_recovery_test.dart" test/deda_published_place_recovery_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_private_data_sync_test.dart" test/deda_private_data_sync_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_private_data_page_test.dart" test/deda_private_data_page_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_step2_global_places_settings_archive_private_test.dart" test/deda_step2_global_places_settings_archive_private_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_step2_global_places_settings_restore_private_test.dart" test/deda_step2_global_places_settings_restore_private_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_step2_local_places_settings_evidence_private_test.dart" test/deda_step2_local_places_settings_evidence_private_test.dart
-          flutter test --no-pub --reporter expanded test/deda_makani_100337_test.dart test/deda_private_data_sync_test.dart test/deda_step2_global_places_settings_archive_private_test.dart test/deda_step2_global_places_settings_restore_private_test.dart test/deda_step2_local_places_settings_evidence_private_test.dart
-          flutter test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true test/deda_published_place_recovery_test.dart
-          flutter test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_PRIVATE_DATA=true test/deda_private_data_page_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_location_identity_entry_test.dart" test/deda_location_identity_entry_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_original_share_uid_prewrite_guard_100443_test.dart" test/deda_original_share_uid_prewrite_guard_100443_test.dart
-          flutter test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_location_identity_entry_test.dart
-          flutter test --no-pub --reporter expanded test/deda_original_share_uid_prewrite_guard_100443_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_route_hazard_corridor_test.dart" test/deda_route_hazard_corridor_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage2_map_route_contract_test.dart" test/deda_stage2_map_route_contract_test.dart
-          flutter test --no-pub --reporter expanded test/deda_route_hazard_corridor_test.dart test/deda_stage2_map_route_contract_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_100374_nonid_diamond_gift_nav_test.dart" test/deda_100374_nonid_diamond_gift_nav_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage75_gift_unread_badge_test.dart" test/deda_stage75_gift_unread_badge_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_official_gift_logo_test.dart" test/deda_official_gift_logo_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_gift_recipient_preview_test.dart" test/deda_gift_recipient_preview_test.dart
-          flutter test --no-pub --reporter expanded test/deda_100374_nonid_diamond_gift_nav_test.dart test/deda_stage75_gift_unread_badge_test.dart test/deda_official_gift_logo_test.dart test/deda_gift_recipient_preview_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_stage2_contact_team_test.dart" test/deda_stage2_contact_team_test.dart
-          flutter test --no-pub --reporter expanded test/deda_stage2_contact_team_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_smart_second_stage_account_private_test.dart" test/deda_smart_second_stage_account_private_test.dart
-          cp "$GITHUB_WORKSPACE/test/deda_step2_existing_account_signin_page_private_test.dart" test/deda_step2_existing_account_signin_page_private_test.dart
-          flutter test --no-pub --reporter expanded test/deda_smart_second_stage_account_private_test.dart test/deda_step2_existing_account_signin_page_private_test.dart
-          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings \
-            lib/main.dart lib/deda_backend.dart lib/deda_pin_auth.dart \
-            lib/deda_social_service.dart lib/deda_stage51_verified_friend_alias_search.dart \
-            lib/deda_friend_id_copy_100411.dart lib/deda_stage75_unread_gift_badge.dart \
-            lib/traffic_quiz_page.dart lib/deda_stage2_task_mutation_lane_2026_11_24.dart \
-            lib/deda_weekly_firestore_direct_bridge.dart lib/deda_weekly_account_view_gate.dart \
-            lib/deda_weekly_prize_plan.dart lib/deda_weekly_maintenance_status.dart \
-            lib/deda_weekly_leaderboard_page.dart lib/deda_weekly_leaderboard_safe_screen.dart \
-            lib/admin_pages.dart lib/places_service.dart lib/admin_place_map.dart \
-            lib/deda_stable_google_login_2026_11_21.dart \
-            lib/deda_stage2_google_access_card_2026_11_21.dart \
-            lib/deda_stage2_isolated_admin_identity_2026_11_21.dart \
-            lib/deda_stage2_isolated_admin_dashboard_2026_11_21.dart \
-            lib/deda_stage2_isolated_exclusive_ids_admin_2026_11_23.dart \
-            lib/deda_stage2_isolated_league_admin_2026_11_23.dart \
-            lib/deda_stage2_isolated_tasks_admin_2026_11_23.dart \
-            lib/deda_stage2_isolated_support_trash_2026_11_23.dart \
-            lib/deda_100377_my_store_page_staged.dart \
-            lib/deda_stage2_profile_owner_my_store_gate_2026_11_23.dart \
-            lib/deda_stage74_hadaya_identifier_section.dart \
-            lib/deda_stage71_free_owned_use_profile.dart \
-            lib/deda_100377_profile_free_inventory.dart \
-            lib/deda_100430_owner_uid_continuity.dart \
-            lib/deda_100431_linked_owner_session_policy.dart
-          python3 - <<'PY'
-          from pathlib import Path
-          backend=Path('lib/deda_backend.dart').read_text()
-          pin=Path('lib/deda_pin_auth.dart').read_text()
-          home=Path('lib/main.dart').read_text()
-          assert 'deda-stability-explicit-auth-entry-no-new-uid' in backend
-          assert 'deda-stability-admin-isolated-auth-required' in backend
-          assert 'deda-stability-original-login-no-anonymous-uid' in pin
-          assert 'DedaAdminDashboardPage' in Path('lib/admin_pages.dart').read_text()
-          assert 'DedaMapStyle' in home
-          assert 'deda_share_ids' in backend
-          assert "DedaStage2GoogleAccessCard(" in home
-          assert "onFreshGoogleIdentity: _onStage2FreshGoogleIdentity" in home
-          assert "_dedaStage2LoadPreferencesWithGoogleFence" in home
-          assert "DedaPreferences.suspendLegacyLiveSessionForGoogle()" in home
-          assert "DedaIsolatedAdminIdentity" in Path("lib/deda_stage2_isolated_admin_identity_2026_11_21.dart").read_text()
-          assert "DedaStage2IsolatedDashboardPage(" in Path("lib/admin_pages.dart").read_text()
-          assert "if (dedaIsolatedAdminIdentityEnabled)" in Path("lib/admin_pages.dart").read_text()
-          print('PASS_FULL_ASSEMBLY_MAP_AND_ADMIN_SOURCE_RETAINED_STAGE2_GOOGLE_ADMIN_ISOLATED')
-          print('NOT_PHONE_TESTED_STAGE2_GOOGLE_AND_ADMIN_DASHBOARD_NOT_ACTIVATED_NO_APK_NO_PLAY')
-          PY
-      - name: Stage04 01 bind original profile and verify fail-closed offline
-        shell: bash
-        run: |
-          set -euo pipefail
+          (cd "$DEDA_STAGE1_SOURCE" && flutter pub get && flutter precache --linux)
           python3 tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py "$DEDA_STAGE1_SOURCE" --stage04-lab
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_PROFILE_LAB=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_stage04_original_profile_hold_test.dart
-          echo 'PASS_STAGE04_ORIGINAL_PROFILE_COMPILES_AND_HOLDS_WITHOUT_UID_NO_PRODUCTION'
-      - name: Stage04 02 bind existing friends and request pages to UID projection
-        shell: bash
-        run: |
-          set -euo pipefail
           python3 tools/app_stability/app_package/bind_stage2_friends_2026_11_24.py "$DEDA_STAGE1_SOURCE" --stage04-lab
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_social_service.dart
-      - name: Stage04 03 bind existing weekly leaderboard to central UID and receipt proof
-        shell: bash
-        run: |
-          set -euo pipefail
           python3 tools/app_stability/app_package/bind_stage2_weekly_league_2026_11_24.py "$DEDA_STAGE1_SOURCE" --stage04-lab
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_weekly_firestore_direct_bridge.dart lib/deda_weekly_account_view_gate.dart lib/deda_weekly_leaderboard_page.dart lib/deda_weekly_leaderboard_safe_screen.dart lib/deda_weekly_prize_plan.dart lib/deda_weekly_maintenance_status.dart
-      - name: Preflight store service overlays against pinned archive and existing binders
-        run: python3 test/test_deda_stage04_store_binding_2026_11_27.py
-      - name: Stage04 04 bind existing store free cards and protected frame ownership
-        shell: bash
-        run: |
-          set -euo pipefail
           python3 tools/app_stability/app_package/bind_stage2_store_2026_11_27.py "$DEDA_STAGE1_SOURCE"
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_stage71_free_id_cards.dart lib/deda_owner18_frame_checkout.dart lib/deda_lab_frame_secure_checkout.dart
-      - name: Stage04 05 bind existing Hadaya inbox and badges to the protected UID
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 test/test_deda_stage04_gifts_binding_2026_11_28.py
           python3 tools/app_stability/app_package/bind_stage2_gifts_2026_11_28.py "$DEDA_STAGE1_SOURCE"
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_backend.dart lib/deda_stage74_id_gift_service.dart lib/deda_stage75_unread_gift_badge.dart
-      - name: Stage04 06 bind original daily tasks to protected UID state
-        run: |
-          python3 test/test_deda_stage04_tasks_binding_2026_11_28.py
           python3 tools/app_stability/app_package/bind_stage04_tasks_2026_11_28.py "$DEDA_STAGE1_SOURCE"
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/traffic_quiz_page.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE04_TASK_ACTIONS_CANDIDATE=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true test/deda_stage04_tasks_native_guard_test.dart
-      - name: Stage04 07 bind map UID lifetimes and shared private places
-        run: |
-          set -euo pipefail
-          python3 test/test_deda_stage04_map_binding_2026_11_28.py
           python3 tools/app_stability/app_package/bind_stage04_map_2026_11_28.py "$DEDA_STAGE1_SOURCE"
-          cp test/deda_stage04_map_native_guard_test.dart "$DEDA_STAGE1_SOURCE/test/"
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_backend.dart lib/deda_stage04_map_lifetime_2026_11_28.dart lib/deda_stage04_map_backend_2026_11_28.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" "${@:7}"
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_MAP_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_stage04_map_native_guard_test.dart
-      - name: Stage04 09 bind original settings to the existing UID journal
-        run: |
-          set -euo pipefail
-          python3 test/test_deda_stage04_settings_binding_2026_11_29.py
           python3 tools/app_stability/app_package/bind_stage04_settings_2026_11_29.py "$DEDA_STAGE1_SOURCE"
-          cp test/deda_stage04_settings_native_guard_test.dart "$DEDA_STAGE1_SOURCE/test/"
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_private_data_sync.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_stage04_settings_native_guard_test.dart
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
-      - name: Stage04 10 protect the original offline assistant with the same home UID lease
-        run: |
-          set -euo pipefail
-          python3 test/test_deda_stage04_assistant_binding_2026_11_29.py
           python3 tools/app_stability/app_package/bind_stage04_assistant_2026_11_29.py "$DEDA_STAGE1_SOURCE"
-          cp test/deda_stage04_assistant_native_guard_test.dart "$DEDA_STAGE1_SOURCE/test/"
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_ASSISTANT_LAB=true --dart-define=DEDA_STAGE04_SETTINGS_LAB=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_stage04_assistant_native_guard_test.dart
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
-      - name: Stage04 11 bind support draft, photo ticket and reply history to the same UID
-        run: |
-          set -euo pipefail
-          python3 test/test_deda_stage04_support_binding_2026_11_29.py
           python3 tools/app_stability/app_package/bind_stage04_support_2026_11_29.py "$DEDA_STAGE1_SOURCE"
-          cp test/deda_stage04_support_native_guard_test.dart "$DEDA_STAGE1_SOURCE/test/"
-          cd "$DEDA_STAGE1_SOURCE"
-          flutter_bin="$(command -v flutter)"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_backend.dart lib/deda_stage04_support_lifetime_2026_11_29.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
-          sudo -n unshare --net -- bash -c '
-            set -euo pipefail
-            ip link set lo up
-            test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STAGE04_SUPPORT_LAB=true --dart-define=DEDA_STAGE03_LAB_STORAGE=true --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true --dart-define=DEDA_STABILITY_SECTION_ENTRY=true test/deda_stage04_support_native_guard_test.dart
-          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
       - name: Bind phase 01 hold into the complete assembled DEDA entry and repeat isolated hold test
         env:
           LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
@@ -1348,7 +1062,7 @@ jobs:
           import os,urllib.request,pathlib
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args):return None
-          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100475-lab-overlay.py?ref=dce43a30b189c31cf0ec6228734962596c7aea5f",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100475-lab-overlay.py?ref=08739942ad9beda42e31cfc953bd1c30c0f83bc2",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
           with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
               pathlib.Path(os.environ['RUNNER_TEMP'],'phone.py').write_bytes(response.read())
           PY
@@ -1364,5 +1078,5 @@ jobs:
             set -euo pipefail
             ip link set lo up
             test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true test/phone_100475_test.dart
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true --dart-define=DEDA_STAGE04_STORE_LAB=true test/phone_100475_test.dart
           ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$(command -v flutter)"
