@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Build signed DEDA 100473 verified unified read timing QA only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -4943,11 +4943,11 @@ jobs:
 
 
 
-  assemble-and-sign-phone-repair-100472:
+  assemble-and-sign-phone-repair-100473:
     permissions:
       contents: read
       id-token: write
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Build signed DEDA 100473 verified unified read timing QA only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -5200,6 +5200,38 @@ jobs:
           PY
           node --test qa/stage03/deda-google-only-admin.test.cjs
           node --check qa/stage03/vercel-rewards/vercel-worker.cjs
+      - name: Apply verified same-UID timing and display-only wallet repairs
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess,urllib.request
+          from pathlib import Path
+          tok=os.environ.pop('PRIVATE')
+          items=[
+            ('qa/deda-100472-phone-read-timing-repair-bundle.json','0db6f995360499c403e05ba150a9ec28ec67def2',13546,'65c875b7533389753c3a8cdb6f068f5ede1aa7feb4857b9fe3bec56c0b80b4d5',{'read-timing-100472.patch','read_timing_probe.dart'}),
+            ('qa/deda-100473-shared-route-read-and-wallet-display-bundle.json','00804185e970fcd451824d2dffa641ac6f5bd0ed',20358,'4342983c12beb469f504cb0ff9ff9ce548f1df4d7d6c0249e97428f6632345a5',{'read-timing-shared-routes.patch'}),
+          ]
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          p=Path(os.environ['RUNNER_TEMP'])/'deda-100473-read-timing';p.mkdir()
+          for path,ref,size,digest,expected in items:
+              url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'+path+'?ref='+ref
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-verified-read-timing'})
+              with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(size+1)
+              assert len(raw)==size and hashlib.sha256(raw).hexdigest()==digest
+              bundle=json.loads(raw);assert set(bundle)==expected
+              for name,v in bundle.items():
+                  data=v['text'].encode();assert hashlib.sha256(data).hexdigest()==v['sha256']
+                  f=p/name;f.write_bytes(data)
+                  if name.endswith('.patch'):
+                      subprocess.run(['git','apply','--check',str(f)],check=True)
+                      subprocess.run(['git','apply',str(f)],check=True)
+          (p/'deda_ordinary_read_timing.dart').write_bytes(Path('lib/deda_ordinary_read_timing.dart').read_bytes())
+          subprocess.run(['git','diff','--check'],check=True)
+          print('PASS_EXACT_REVIEWED_100473_READ_TIMING_PATCHES')
+          PY
       - name: Existing QA rules reader only
         id: rules
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
@@ -5277,7 +5309,7 @@ jobs:
           test "$GITHUB_REF" = 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
           {
             echo 'DEDA_PHONE_VERSION=100467'
-            echo 'DEDA_PHONE_BUILD_NUMBER=100472'
+            echo 'DEDA_PHONE_BUILD_NUMBER=100473'
             echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings'
             echo 'DEDA_PHONE_SEPARATE=true'
             echo 'DEDA_PHONE_PRIVATE_DELIVERY=true'
@@ -5287,7 +5319,7 @@ jobs:
         env:
           DEDA_SECTIONS_APPROVED_COMMIT: 'd5f182e2bb16f9c73539eee74e85270fee235932'
           DEDA_SECTIONS_REVIEWED_RULES_SHA256: '37877f49f945f360a3d56c754f8ac0fbb7a6d95b827339135eaa4d001a298c48'
-          DEDA_SECTIONS_RECIPIENT_CERT_SHA256: '14a59e08b9991a9da5b9c09c9011d627a82dbf0ee23c5d97ce02448d0ccef144'
+          DEDA_SECTIONS_RECIPIENT_CERT_SHA256: '094475d1253d23bdd9c821b6171af7b926e012bba0aa0dd11a03d39afab1a2b5'
           DEDA_SECTIONS_DIRECT_PROFILE: 'spark-named-buyer-quiz-v1'
           DEDA_SECTIONS_ATTESTED_RULE_PROJECT: 'deda-qa-uid-lab-20261108'
           DEDA_SECTIONS_ATTESTED_ACTIVE_RULES_SHA256: 'cfb360d970abcfe80d49e6c0d9499ee8e08d5b3d8d1a14bfdc62659e8dc75999'
@@ -5298,29 +5330,29 @@ jobs:
           DEDA_SECTIONS_QA_ADMIN_APPROVAL: 'verified-existing-role-and-gateway'
           DEDA_SECTIONS_RECIPIENT_CERT_PEM: |
             -----BEGIN CERTIFICATE-----
-            MIIENzCCAp+gAwIBAgIUS/vnvoDNlYmXd8N/DL6pQlBQNQYwDQYJKoZIhvcNAQEL
-            BQAwKzEpMCcGA1UEAwwgREVEQSAxMDA0NzIgUUEgYXJ0aWZhY3QgdHJhbnNmZXIw
-            HhcNMjYxMjI4MjI1OTU0WhcNMjcwMTA0MjI1OTU0WjArMSkwJwYDVQQDDCBERURB
-            IDEwMDQ3MiBRQSBhcnRpZmFjdCB0cmFuc2ZlcjCCAaIwDQYJKoZIhvcNAQEBBQAD
-            ggGPADCCAYoCggGBAJHa+Oe7oRrTOEB1HCxAr75lkWa0c5BwtNnhCG4nXsv6x+s2
-            rsTdUBI4DAwC4Un4aEYGGI2n94x9gcEI04AJKiKDU9pNIqttXWOKepmPzkmwxoa3
-            HKE0HfPczGJ/shZqfISSruGYKAWS2vXLR3Q/vbcw++/VuipOXHse2OEMSJmUmXqW
-            pWkrQS+5iWj+q2wk19G+rG4qsKKQFuGkDE3mjCmi7YFrDW/1Cutf5M8bF3+JkYhx
-            tuWFnkFbNWWlap/1wIAKr0jSLmnrrw9Ci9nWoPoQz3S0qCdOKMCZF3rCzVrOFkih
-            +TsQtovAJiX/xbC1MOPU9hM2S6QyX9U3q8ETzyWuh4svMvHPq8rYlROk93goo6Sj
-            W2xnP64rZpsP4Mod/XZuaLyXwaPqchehxa3Pi3AYwQBRGkQYTZxMQCEIGcYXd2JC
-            6qZfGKkQXGOn7C0fchkulen7pspTcq4TBJ0AAr7SMN2/hGykfsCOiIappSbMXOni
-            rUG6JN0xEoXMVpN8DwIDAQABo1MwUTAdBgNVHQ4EFgQU1MG1NtlJqCOlHK0twPKp
-            8atVUZUwHwYDVR0jBBgwFoAU1MG1NtlJqCOlHK0twPKp8atVUZUwDwYDVR0TAQH/
-            BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAA1sOVBEHu6uV/ndu6HeuWs5JgV0L
-            Su2aD/nnnH9nzTHZ8MJlDP3bFVv7s1Rx8DKIC3C16qMIe7jehKOmH5/tnJAkOrHk
-            ARzd/m9TRcgff13vEvk8heVME9Of+yS746iNZve2BxDB/RIr2QKi2N/UAhFUAeGF
-            LlSGrRShc4bAvFmN7AQ86Wn/6Lz8Y28BJHewCOtJ4HqKj1wUXAz9rXRlrAateC9o
-            H12KnTB6qRylcZlB+jcu/xjiLStAxx27AcKDEETugaR1bVy6KpArx2Lav1Dy+Z06
-            fdwScLHQdN2jr04ABDntZDYwdDMolsVMbbrRPE4NUeZpKGpAFQSDtu0VeZNDu1tW
-            quBtrAV5UT0kEuRahVv+AqBXnlFamfYdF2f3h1437Qiyzwc8DYA2Z3CZ6xCKi//8
-            cLtR+9+ExwwBuJYqP+hJKAgrSlnH0c2cetKAWFla7ye+9xejcpxAzpRb6TYVr7c+
-            UVfkrGczm9iqr6MOH7/zK0jG6kcnzGGMMveJ
+            MIIEPzCCAqegAwIBAgIUUg7d+E8xtkJy4mAoeJsaQm9mtOswDQYJKoZIhvcNAQEL
+            BQAwLzEtMCsGA1UEAwwkREVEQSAxMDA0NzMgdGVtcG9yYXJ5IG93bmVyIHRyYW5z
+            ZmVyMB4XDTI2MTIzMTAwNTkzNVoXDTI3MDEwNTAwNTkzNVowLzEtMCsGA1UEAwwk
+            REVEQSAxMDA0NzMgdGVtcG9yYXJ5IG93bmVyIHRyYW5zZmVyMIIBojANBgkqhkiG
+            9w0BAQEFAAOCAY8AMIIBigKCAYEAtWdtWYqh5i4OvXewg/qtTjcHuKUJiph6Qx1+
+            dQvZpBgFP8OUIg0WBJD7iWXoLjhBPBXNfHOfik8GuaWLb9XcFF3QLRkEKUhicFaE
+            ZyORx9PRxadukJPQiBmvwUGt7QN4KUsNDmvZCIUXzTqJsqb2I70Wd870rZZ58T1J
+            dIC9hUtnMnvr0H08gPUMkfDsaxBvAXHgS7Qm2Am5W7vlQp0jJmmjmW6aZfJxHmeu
+            bB6SFUoqWxqKEAq9iuL/7DeeQvJ7UYeffxdXWv4aTe1nyTjhWPSJHKnt2AX8hjs0
+            tzTA8NNE5rq9u0Uz60FjU8D1TpSEbXTcbums2fVPFjY24PjsBr2/hW6ADYFK73tB
+            8vr329RcShV9X1hREjJT43dtlJg53ql9S37o+bGGpEXtsN31Abcy/EkQO/kAO2ZS
+            tUYzsDwvZUPwNvX/vsDcLLZzfO5qdNkas0vc4AQGGlVTIXIsbdKPP08Pu21aOtrA
+            4ozCJ1uBSmfWrCSuFsO2yu/z48jXAgMBAAGjUzBRMB0GA1UdDgQWBBRg1D0IXBjY
+            QrpyUDABQIH2WseFIjAfBgNVHSMEGDAWgBRg1D0IXBjYQrpyUDABQIH2WseFIjAP
+            BgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAFHfsnJ5Fi6wS1voFO
+            5MluG7FKmpRzVWcKnqAJt31J20lH8d09eFj5ubbA8DVoM1B5Gh2PJSnBQ8A7ajMP
+            gQiGIWCnw5z9Qdtes34n7UFfZGcmeVXlXcvt4V7ck3iQfvw+ELaNKb1uwcVSIxQW
+            Oq4bM41U/AYuDeKJWS/7GyDvEFqUOrFi3JBvNU0/D8mXAQIyikReaMr1yU2GEYrb
+            s3gx3b1U26pDAqN2pkxKl2ynTM/TujNjU1KE6jRBv1lWOV5UMWaUuGfHFbO5x/eR
+            NWGS+dPSiwy31nvJiAE2pWcJIkNANuqD2P3iMYjTlJHr6/H2gCfhJ47JwhUqIFTR
+            alqCbGLuWdLv+QBfB0XKWCSjC6yLFzWvE2IFvxNvc82rLwIIMMAD8rJ+uIyMfIR9
+            c1oDMDU2HnTV1VtdIG1uxnFTurcN8YKfJy5Hrv7tno/72b1DAX1PSeduAglVT7XV
+            ck2hmu95X7NSfbIVmOdoZAcBp/q9oMNH9NEMUZk2A75rVRY=
             -----END CERTIFICATE-----
         run: |
           set -euo pipefail
@@ -5384,6 +5416,15 @@ jobs:
           flutter-version: '3.47.7'
           channel: stable
           cache: false
+
+      - name: Verify same-account timing and shared read-only balance before building
+        run: |
+          set -euo pipefail
+          dart "$RUNNER_TEMP/deda-100473-read-timing/read_timing_probe.dart"
+          python3 test/test_deda_signed_google_home_handoff.py SignedGoogleHomeHandoff.test_cold_restore_reads_saved_identity_and_reuses_verified_handoff
+          python3 test/test_deda_ordinary_google_profile_hub.py OrdinaryGoogleProfileHub.test_profile_balance_is_canonical_read_not_checkout_write OrdinaryGoogleProfileHub.test_home_opens_original_profile_while_destination_verifies_same_uid OrdinaryGoogleProfileHub.test_server_bound_home_routes_show_opening_without_weakening_session_checks OrdinaryGoogleProfileHub.test_map_reports_early_failure_and_bounds_server_proof
+          python3 test/test_deda_stage04_settings_binding_2026_11_29.py SettingsUidBindingTests.test_ordinary_settings_restore_preserves_one_fresh_owner_check
+          echo PASS_BOUNDED_READ_AND_DISPLAY_ONLY_PROFILE_SOURCE
       - name: Execute exact Dart transaction and app-set guards with fake I/O only
         run: |
           set -euo pipefail
@@ -5936,7 +5977,7 @@ jobs:
           grep -Fxq "import 'deda_stage2_isolated_admin_dashboard_2026_11_21.dart';" lib/main.dart
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_stage02_lab_entry_2026_11_25.dart
           echo 'Full-home binder and analysis repeated; previous debug packaging check passed in 52360063038.'
-      - name: Build signed full isolated 100472 Google-only manager QA (LAB ONLY)
+      - name: Build signed full isolated 100473 read timing and Google-only manager QA (LAB ONLY)
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         env:
           LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
@@ -6400,7 +6441,7 @@ jobs:
           fi
           # Require full independently attested QA flags, never activate unverified ads.
           [[ "$DEDA_PHONE_VERSION" == '100467' &&
-             "$DEDA_PHONE_BUILD_NUMBER" == '100472' &&
+             "$DEDA_PHONE_BUILD_NUMBER" == '100473' &&
              "$DEDA_PHONE_SCOPE" == 'ordinary-google-home-settings' &&
              "$DEDA_PHONE_SEPARATE" == 'true' &&
              "$DEDA_PHONE_PRIVATE_DELIVERY" == 'true' &&
@@ -6478,7 +6519,7 @@ jobs:
           separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
           package = 'com.deda.qa.uiddevice' if separate else 'com.diraq.ludo.d_iraq_ludo'
           assert root.get('package')==package
-          assert root.get(ns+'versionCode')==os.environ['DEDA_PHONE_BUILD_NUMBER']=='100472'
+          assert root.get(ns+'versionCode')==os.environ['DEDA_PHONE_BUILD_NUMBER']=='100473'
           app=root.find('application')
           assert app.get(ns+'allowBackup')=='false'
           assert app.get(ns+'debuggable','false')=='false'
@@ -6501,7 +6542,7 @@ jobs:
           sha256sum "$apk" | cut -d ' ' -f 1 > "$RUNNER_TEMP/deda-owner-package-proof/apk.sha256"
           cp "$RUNNER_TEMP/deda-owner-cert.txt" "$RUNNER_TEMP/deda-owner-package-proof/cert.txt"
           if [[ "${DEDA_PHONE_SECTIONS_QA:-}" == 'true' ]]; then
-            printf '%s\n' '100472-existing-google-manager-source-attested-12-sections-QA; device acceptance pending; no Play' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
+            printf '%s\n' '100473-existing-google-manager-read-timing-source-attested-12-sections-QA; device acceptance pending; no Play' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
           else
             printf '%s\n' "$DEDA_PHONE_SCOPE; phone QA only; no Play or full section acceptance" > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
           fi
@@ -6660,7 +6701,7 @@ jobs:
             fi
             recipients+=("$RUNNER_TEMP/deda-private-chat-recipient.pem")
           fi
-          test "$DEDA_PHONE_BUILD_NUMBER" = 100472
+          test "$DEDA_PHONE_BUILD_NUMBER" = 100473
           # Exact verified recipient only; no stale transfer recipients.
           recipients=("$RUNNER_TEMP/deda-sections-review-recipient.pem")
           openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_BUILD_NUMBER}-CANDIDATE.apk.cms" "${recipients[@]}"
