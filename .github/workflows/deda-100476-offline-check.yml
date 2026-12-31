@@ -1113,12 +1113,29 @@ jobs:
           spec['dev_dependencies']={'flutter_test':{'sdk':'flutter'},'integration_test':{'sdk':'flutter'}}
           spec['flutter']['assets']=['assets/deda_owner_level_badges/']
           P('pubspec.yaml').write_text(yaml.safe_dump(spec))
-          for name in ['deda_owner18_level_badges','deda_six_level_badges','deda_six_badge_cutout','deda_100377_level_achievement_badges_policy','deda_100377_level_achievements_page_staged']:
+          for name in ['deda_section_state','deda_section_operation_context','deda_owner18_level_badges','deda_six_level_badges','deda_six_badge_cutout','deda_100377_level_achievement_badges_policy','deda_100377_level_achievements_page_staged']:
               p=P('lib',name+'.dart')
               p.write_bytes((src/p).read_bytes())
           for f in (src/'assets/deda_owner_level_badges').glob('*'):
               if f.suffix not in ('.png','.webp'):continue
               P('assets/deda_owner_level_badges',f.name).write_bytes(f.read_bytes())
+          P('lib/deda_auth_session_runtime.dart').write_text("""
+          class DedaAuthSnapshot {
+            String? get uid=>'offline-google-owner';
+            String get kind=>'offline';
+            int get epoch=>1;
+          }
+          class DedaAuthRuntime {
+            static const enabled=true;
+            static final principal=DedaAuthSnapshot();
+            static DedaAuthSnapshot? capture()=>principal;
+            static void checkSnapshot(DedaAuthSnapshot? value){
+              if(!identical(value,principal))throw StateError('session-changed');
+            }
+          }
+          """)
+          P('lib/deda_backend.dart').write_text("class DedaBackend { static String accountKeyForPhone(String input)=>input; }")
+          P('lib/deda_protected_section_entry.dart').write_text("const dedaProtectedSectionEntryEnabled=true;")
           main=(src/'lib/main.dart').read_text()
           widgets=main[main.index('bool deda476OwnerMatches('):]
           assert 'FirebaseAuth' not in widgets and 'http' not in widgets
@@ -1126,6 +1143,8 @@ jobs:
           import 'package:flutter/material.dart';
           import 'package:flutter_map/flutter_map.dart';
           import 'package:latlong2/latlong.dart' show LatLng;
+          class DedaPreferences { static const stabilityAccountEpoch=1;static const phone=''; }
+          String dedaText(String ar,String en)=>ar;
           abstract class User {String get uid; bool get isAnonymous;}
           void main()=>runApp(const SizedBox.shrink());
           """+widgets)
