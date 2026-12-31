@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Verify DEDA 100474 trusted league roadmap and original manager routes offline only' && github.event.head_commit.message != 'Verify DEDA 100474 trusted league roadmap and original manager routes offline only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -4947,7 +4947,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Verify DEDA 100474 trusted league roadmap and original manager routes offline only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -6049,7 +6049,7 @@ jobs:
           echo PASS_100474_COMPILED_WIP_NO_SIGN_NO_LIVE_WRITES
 
   test-100474-lab-manager-candidate-emulator:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Verify DEDA 100474 trusted league roadmap and original manager routes offline only'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore owner approved DEDA 100474 original catalog and manager pool lab only'
     permissions:
       contents: read
       id-token: write
@@ -6231,6 +6231,107 @@ jobs:
               print('MANAGER_QUEUE',collection,'count',len(rows),'truncated',len(rows)==51)
           print('PASS_READ_ONLY_NO_WRITES')
           PY
+
+  restore-approved-original-100474-data-lab:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore owner approved DEDA 100474 original catalog and manager pool lab only'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    steps:
+      - name: Generate one-time receiver certificate (private key never leaves runner)
+        run: |
+          set -euo pipefail
+          umask 077
+          p="$RUNNER_TEMP/deda-100474-owner-catalog"
+          mkdir -p "$p"
+          openssl req -new -newkey rsa:3072 -nodes -x509 -days 1 -subj '/CN=DEDA-100474 private lab import receiver/' -keyout "$p/receiver.key" -out "$p/receiver.pem" >/dev/null 2>&1
+          openssl x509 -in "$p/receiver.pem" -noout -fingerprint -sha256
+      - name: Publish public receiver certificate only
+        uses: actions/upload-artifact@v4
+        with:
+          name: deda-100474-catalog-receiver-public-cert
+          path: ${{ runner.temp }}/deda-100474-owner-catalog/receiver.pem
+          if-no-files-found: error
+          retention-days: 1
+      - name: Receive only encrypted exact owner backup from private repository
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          p="$RUNNER_TEMP/deda-100474-owner-catalog"
+          python3 - <<'PY'
+          import urllib.request,urllib.error,os,time,hashlib,base64
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'deda-100474-owner-catalog'
+          token=os.environ.pop('PRIVATE')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def fetch(path,ref,cap):
+              assert '/' not in ref and path.startswith('qa/deda-100474-')
+              url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'+path+'?ref='+ref
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100474-private-catalog-receiver'})
+              with opener.open(req,timeout=20) as r:return r.read(cap+1)
+          script=fetch('qa/deda-100474-restore-original-catalog-lab-only.py','11a5f6afec3fe2110566d5ec567b75ac6f6048f9',9713)
+          assert len(script)==9713 and hashlib.sha256(script).hexdigest()=='13ca42736f4dc6e7ef98c8400a122c3b56835c738ad56ce389abb860a35c8927'
+          (root/'restore.py').write_bytes(script)
+          run=os.environ['GITHUB_RUN_ID'];assert run.isdecimal()
+          path='qa/deda-100474-catalog-encrypted-envelope-'+run+'.b64'
+          for attempt in range(60):
+              try:
+                  encrypted=base64.b64decode(fetch(path,'main',25000).strip(),validate=True)
+                  assert 1000<len(encrypted)<24000
+                  (root/'encrypted.cms').write_bytes(encrypted)
+                  print('PASS_ENCRYPTED_OWNER_CATALOG_RECEIVED')
+                  break
+              except urllib.error.HTTPError as e:
+                  if e.code!=404:raise SystemExit('RECEIVER_HTTP_'+str(e.code))
+                  time.sleep(5)
+          else:raise SystemExit('ENCRYPTED_OWNER_BACKUP_NOT_RECEIVED')
+          PY
+          openssl cms -decrypt -binary -inform DER -in "$p/encrypted.cms" -recip "$p/receiver.pem" -inkey "$p/receiver.key" -out "$p/owner.json"
+          printf '%s  %s\n' d5511f685eb7c59f09ec7ab5920309c9362bc93e8e139a2e3141e02e83e0754d "$p/owner.json" | sha256sum --check --status
+          rm -f "$p/receiver.key" "$p/encrypted.cms"
+          echo PASS_EXACT_PRIVATE_OWNER_BACKUP_DECRYPTED_WITHOUT_LOGGING
+      - name: Existing isolated lab worker data authority only
+        id: data
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Existing isolated lab rules fingerprint reader only
+        id: rules
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Restore only the 200 exact catalog items and missing manager gift-pool record
+        env:
+          DATA: ${{ steps.data.outputs.access_token }}
+          RULE: ${{ steps.rules.outputs.access_token }}
+          GCLOUD_PROJECT: deda-qa-uid-lab-20261108
+          DEDA_OWNER_APPROVAL: restore-original-catalog-and-gift-pool-lab-only
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/deda-100474-owner-catalog"
+          python3 "$p/restore.py" "$p/owner.json"
+      - name: Destroy temporary private material
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/deda-100474-owner-catalog"
 
   publish-google-only-manager-100472:
     if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish tested owner-approved Google-only manager read rules isolated QA'
