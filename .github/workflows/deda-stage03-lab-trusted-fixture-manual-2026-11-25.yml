@@ -7396,3 +7396,74 @@ jobs:
           flutter pub get
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_ordinary_read_timing.dart lib/deda_google_first_entry.dart lib/deda_google_account_session.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
           echo PASS_SOURCE_ONLY_NO_APK_NO_LIVE_MUTATION
+
+  inspect-100476-app-registration-only:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Inspect isolated Android registration and style rule coverage read only'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Existing QA rules read only
+        id: rules
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Read Android registration and rule coverage only
+        env:
+          RULE: ${{ steps.rules.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import datetime as dt,hashlib,json,os,re,urllib.request,urllib.error
+          P='deda-qa-uid-lab-20261108';ROOT='projects/'+P;DOC=ROOT+'/databases/(default)/documents/'
+          assert dt.datetime.now(dt.timezone.utc)<dt.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
+          RULE=os.environ.pop('RULE')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def get(host,path,tok,missing=False):
+              assert host in ('firebaserules.googleapis.com','firestore.googleapis.com') and path.startswith(ROOT+'/')
+              req=urllib.request.Request('https://'+host+'/v1/'+path,headers={'Authorization':'Bearer '+tok},method='GET')
+              try:
+                  with opener.open(req,timeout=25) as r:return json.load(r)
+              except urllib.error.HTTPError as e:
+                  if missing and e.code==404:return {}
+                  raise SystemExit('READ_ONLY_HTTP_'+str(e.code)) from None
+          rel=get('firebaserules.googleapis.com',ROOT+'/releases/cloud.firestore',RULE)['rulesetName']
+          assert re.fullmatch(ROOT+r'/rulesets/[A-Za-z0-9_-]+',rel)
+          rules=get('firebaserules.googleapis.com',rel,RULE)['source']['files'][0]['content']
+          digest=hashlib.sha256(rules.encode()).hexdigest()
+          assert digest=='8ab8be0bbed39378561d5961626d25dfb68791a8302c5995cfa4b21234b8a0df'
+          print('STYLE_RULES',digest,'style mentions',len(re.findall('style',rules,re.I)))
+          for path in re.findall(r'match\s+(/[a-zA-Z0-9_/{=*}-]+)',rules):
+              if any(key in path.lower() for key in ['style','wallet','deda_lab_uid_authority','**']):print('RULE_MATCH',path)
+          app='1:180856267046:android:4c5670efc62169738121e7'
+          target='projects/180856267046/apps/'+app
+          for key,url in [
+              ('REG','https://firebase.googleapis.com/v1beta1/'+ROOT+'/androidApps/'+app),
+              ('SHA','https://firebase.googleapis.com/v1beta1/'+ROOT+'/androidApps/'+app+'/sha'),
+              ('PI','https://firebaseappcheck.googleapis.com/v1/'+target+'/playIntegrityConfig'),
+              ('PI_BETA','https://firebaseappcheck.googleapis.com/v1beta/'+target+'/playIntegrityConfig')]:
+              try:
+                  req=urllib.request.Request(url,headers={'Authorization':'Bearer '+RULE},method='GET')
+                  with opener.open(req,timeout=20) as r:obj=json.load(r)
+                  if key=='REG':print(key,obj.get('appId')==app,obj.get('packageName'),obj.get('state'))
+                  elif key=='SHA':print(key,'matching',any(row.get('shaHash','').replace(':','').lower()=='a53d855b82d1280f324037428421838139ecf2e30174f9fcd0bd1878698b5f4a' for row in obj.get('certificates',[])))
+                  else:print(key,{k:v for k,v in obj.items() if k in ('tokenTtl','requiredDeviceVerdict','requiredAppRecognitionVerdict','requiredLicenseVerdict','appRecognitionVerdict','licenseVerdict','deviceIntegrityVerdict')},sorted(obj))
+              except urllib.error.HTTPError as ex:
+                  print(key,ex.code,json.loads(ex.read() or b'{}').get('error',{}).get('status') if ex.code==403 else '')
+          PY
