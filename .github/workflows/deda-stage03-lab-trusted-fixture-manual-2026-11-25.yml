@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Compile DEDA 100474 corrected profile manager candidate offline only' && github.event.head_commit.message != 'Test DEDA 100474 candidate manager rules in emulator only'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Compile DEDA 100474 corrected profile manager candidate offline only' && github.event.head_commit.message != 'Test DEDA 100474 candidate manager rules in emulator only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -6113,6 +6113,104 @@ jobs:
           config="$RUNNER_TEMP/deda-100474-rule-emulator/firebase.json"
           "$emulator" emulators:exec --only firestore --project demo-deda-stage03-uid --config "$config" --non-interactive 'node --test tests/firestore-rules/manager-phone-candidate.test.mjs'
           echo PASS_100474_EMULATOR_ONLY_NO_LIVE_RULE_WRITES
+
+  audit-100474-existing-manager-catalog-read-only:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Audit DEDA 100474 existing manager catalog data read only'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Existing QA worker read-only lookup scope
+        id: data
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore,https://www.googleapis.com/auth/identitytoolkit
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Existing QA rules read only
+        id: rules
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Read exact lab rule and current league metadata without writes
+        env:
+          DATA: ${{ steps.data.outputs.access_token }}
+          RULE: ${{ steps.rules.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import datetime as dt,hashlib,json,os,re,urllib.request,urllib.error
+          P='deda-qa-uid-lab-20261108';ROOT='projects/'+P;DOC=ROOT+'/databases/(default)/documents/'
+          assert dt.datetime.now(dt.timezone.utc)<dt.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
+          DATA,RULE=(os.environ.pop(k) for k in ('DATA','RULE'))
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def get(host,path,tok,missing=False):
+              assert host in ('firebaserules.googleapis.com','firestore.googleapis.com') and path.startswith(ROOT+'/')
+              req=urllib.request.Request('https://'+host+'/v1/'+path,headers={'Authorization':'Bearer '+tok},method='GET')
+              try:
+                  with opener.open(req,timeout=25) as r:return json.load(r)
+              except urllib.error.HTTPError as e:
+                  if missing and e.code==404:return {}
+                  raise SystemExit('READ_ONLY_HTTP_'+str(e.code)) from None
+          def val(x):
+              k,v=next(iter(x.items()))
+              if k=='mapValue':return {a:val(b) for a,b in v.get('fields',{}).items()}
+              if k=='arrayValue':return [val(y) for y in v.get('values',[])]
+              if k=='integerValue':return int(v)
+              return v
+          def fs(path):return {k:val(v) for k,v in get('firestore.googleapis.com',DOC+path,DATA,True).get('fields',{}).items()}
+          rel=get('firebaserules.googleapis.com',ROOT+'/releases/cloud.firestore',RULE)['rulesetName']
+          assert re.fullmatch(ROOT+r'/rulesets/[A-Za-z0-9_-]+',rel)
+          rules=get('firebaserules.googleapis.com',rel,RULE)['source']['files'][0]['content']
+          digest=hashlib.sha256(rules.encode()).hexdigest()
+          assert digest=='cfb360d970abcfe80d49e6c0d9499ee8e08d5b3d8d1a14bfdc62659e8dc75999'
+          def uid(name):
+              hits=re.findall(r'function\s+namedQaGoogleAdmin'+name+r'\(\)\s*\{\s*return\s+"([@A-Za-z0-9_-]{6,128})";\s*\}',rules)
+              assert len(hits)==1
+              return hits[0]
+          public,actor=uid('Public'),uid('Actor')
+          role=fs('admins/'+actor)
+          link=fs('admin_entry_access/'+public)
+          print('EXISTING_MANAGER_ROLE_ACTIVE',role.get('role')=='general_manager' and role.get('active') is True and role.get('status')=='active')
+          print('EXISTING_GOOGLE_MANAGER_BOUND',link.get('googleUid')==public and link.get('adminUid')==actor and link.get('active') is True)
+          target=uid('Target')
+          def scan(collection,field,value,limit):
+              q={'structuredQuery':{'from':[{'collectionId':collection}],'where':{'fieldFilter':{'field':{'fieldPath':field},'op':'EQUAL','value':{'stringValue':value}}},'limit':limit}}
+              req=urllib.request.Request('https://firestore.googleapis.com/v1/'+DOC.rstrip('/')+':runQuery',headers={'Authorization':'Bearer '+DATA,'Content-Type':'application/json'},data=json.dumps(q).encode(),method='POST')
+              with opener.open(req,timeout=25) as r: result=json.load(r)
+              return [{k:val(v) for k,v in x['document'].get('fields',{}).items()} for x in result if 'document' in x]
+          for group in ('001','002'):
+              rows=scan('deda_stage71_admin_catalog','group',group,101)
+              print('CATALOG',group,'count',len(rows),'uniqueSequence',len(set(x.get('sequence') for x in rows)),
+                'available',sum(x.get('status')=='available' for x in rows),'gifted',sum(x.get('status')=='gifted' for x in rows))
+          gift=fs('deda_admin_diamond_wallets/'+actor)
+          print('ADMIN_GIFT_POOL_EXISTS',bool(gift),'matchingManager',gift.get('adminUid')==actor,'balanceConfirmed',isinstance(gift.get('balance'),int))
+          # Scoped metadata census only; no names, messages, recovery pin or personal records logged.
+          for collection,field,who in [
+            ('admin_invites','createdByUid',actor),('admin_recovery_requests','targetAdminUid',actor),
+            ('admin_audit','adminUid',actor),('published_places','ownerUid',target),
+            ('admin_trash_places','ownerUid',target),('admin_trash_place_requests','ownerUid',target),
+            ('prize_winner_requests','ownerUid',target),('account_deletion_requests','requesterUid',target),
+            ('place_deletion_requests','requesterUid',target),('road_hazards','reporterUid',target)]:
+              rows=scan(collection,field,who,51)
+              print('MANAGER_QUEUE',collection,'count',len(rows),'truncated',len(rows)==51)
+          print('PASS_READ_ONLY_NO_WRITES')
+          PY
 
   publish-google-only-manager-100472:
     if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish tested owner-approved Google-only manager read rules isolated QA'
