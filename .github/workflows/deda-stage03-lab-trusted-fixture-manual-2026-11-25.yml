@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Restore current DEDA 100474 league and verify worker source lab only no payout' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only' && github.event.head_commit.message != 'Build signed DEDA 100475 after verified lab repairs only' && github.event.head_commit.message != 'Check isolated 100476 read-only owner data and style contract'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Restore current DEDA 100474 league and verify worker source lab only no payout' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only' && github.event.head_commit.message != 'Build signed DEDA 100476 after verified lab repairs only' && github.event.head_commit.message != 'Check isolated 100476 read-only owner data and style contract'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -4943,11 +4943,11 @@ jobs:
 
 
 
-  assemble-and-sign-phone-repair-100475:
+  assemble-and-sign-phone-repair-100476:
     permissions:
       contents: read
       id-token: write
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Build signed DEDA 100475 after verified lab repairs only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Build signed DEDA 100476 after verified lab repairs only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -5399,7 +5399,7 @@ jobs:
           test "$GITHUB_REF" = 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
           {
             echo 'DEDA_PHONE_VERSION=100467'
-            echo 'DEDA_PHONE_BUILD_NUMBER=100475'
+            echo 'DEDA_PHONE_BUILD_NUMBER=100476'
             echo 'DEDA_PHONE_SCOPE=ordinary-google-home-settings'
             echo 'DEDA_PHONE_SEPARATE=true'
             echo 'DEDA_PHONE_PRIVATE_DELIVERY=true'
@@ -6094,6 +6094,21 @@ jobs:
           PY
           unset PRIVATE
           python3 "$RUNNER_TEMP/phone.py" "$DEDA_STAGE1_SOURCE"
+      - name: Apply tested 100476 overlay and check Flutter sources without signing
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,pathlib
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100476-lab-overlay.py?ref=ae8dc1fad2d51c84690903948a733f7362718ebb",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
+              pathlib.Path(os.environ['RUNNER_TEMP'],'phone476.py').write_bytes(response.read())
+          PY
+          unset PRIVATE
+          python3 "$RUNNER_TEMP/phone476.py" "$DEDA_STAGE1_SOURCE"
           cd "$DEDA_STAGE1_SOURCE"
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_100377_my_store_page_staged.dart lib/deda_stage2_isolated_admin_dashboard_2026_11_21.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
       - name: Exercise phone-width widgets offline with fake data only
@@ -6104,9 +6119,9 @@ jobs:
             set -euo pipefail
             ip link set lo up
             test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true --dart-define=DEDA_STAGE04_STORE_LAB=true test/phone_100475_test.dart
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true test/phone_100475_test.dart test/phone_100476_test.dart test/phone_100476_cards_test.dart test/style_boot_test.dart test/style_entry_test.dart
           ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$(command -v flutter)"
-      - name: Build signed full isolated 100475 manager and wallet QA (LAB ONLY)
+      - name: Build signed full isolated 100476 manager and wallet QA (LAB ONLY)
         if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
         env:
           LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
@@ -6570,7 +6585,7 @@ jobs:
           fi
           # Require full independently attested QA flags, never activate unverified ads.
           [[ "$DEDA_PHONE_VERSION" == '100467' &&
-             "$DEDA_PHONE_BUILD_NUMBER" == '100475' &&
+             "$DEDA_PHONE_BUILD_NUMBER" == '100476' &&
              "$DEDA_PHONE_SCOPE" == 'ordinary-google-home-settings' &&
              "$DEDA_PHONE_SEPARATE" == 'true' &&
              "$DEDA_PHONE_PRIVATE_DELIVERY" == 'true' &&
@@ -6648,7 +6663,7 @@ jobs:
           separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
           package = 'com.deda.qa.uiddevice' if separate else 'com.diraq.ludo.d_iraq_ludo'
           assert root.get('package')==package
-          assert root.get(ns+'versionCode')==os.environ['DEDA_PHONE_BUILD_NUMBER']=='100475'
+          assert root.get(ns+'versionCode')==os.environ['DEDA_PHONE_BUILD_NUMBER']=='100476'
           app=root.find('application')
           assert app.get(ns+'allowBackup')=='false'
           assert app.get(ns+'debuggable','false')=='false'
@@ -6671,7 +6686,7 @@ jobs:
           sha256sum "$apk" | cut -d ' ' -f 1 > "$RUNNER_TEMP/deda-owner-package-proof/apk.sha256"
           cp "$RUNNER_TEMP/deda-owner-cert.txt" "$RUNNER_TEMP/deda-owner-package-proof/cert.txt"
           if [[ "${DEDA_PHONE_SECTIONS_QA:-}" == 'true' ]]; then
-            printf '%s\n' '100475-existing-google-manager-full-cards-and-wallet-source-attested-12-sections-QA; device acceptance pending; no Play' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
+            printf '%s\n' '100476-existing-google-manager-full-cards-and-wallet-source-attested-12-sections-QA; device acceptance pending; no Play' > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
           else
             printf '%s\n' "$DEDA_PHONE_SCOPE; phone QA only; no Play or full section acceptance" > "$RUNNER_TEMP/deda-owner-package-proof/scope.txt"
           fi
@@ -6830,7 +6845,7 @@ jobs:
             fi
             recipients+=("$RUNNER_TEMP/deda-private-chat-recipient.pem")
           fi
-          test "$DEDA_PHONE_BUILD_NUMBER" = 100475
+          test "$DEDA_PHONE_BUILD_NUMBER" = 100476
           # Exact verified recipient only; no stale transfer recipients.
           recipients=("$RUNNER_TEMP/deda-sections-review-recipient.pem")
           openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$RUNNER_TEMP/deda-owner-package-proof/DEDA-${DEDA_PHONE_BUILD_NUMBER}-CANDIDATE.apk.cms" "${recipients[@]}"
@@ -6880,13 +6895,15 @@ jobs:
                   time.sleep(5)
                   component=resolve_launcher(runtime.adb, runtime.PACKAGE)
                   print('PASS_SIGNED_APK_LAUNCHER_RESOLVED '+component, flush=True)
+                  launch_started=time.monotonic()
                   result=runtime.adb('shell','am','start','-W','-n',component).decode('utf-8','replace')
                   if not re.search(r'(?m)^Status:\s+ok\s*$',result):
                       raise RuntimeError('Android did not report a successful launcher start')
-                  print('PASS_SIGNED_APK_ACTIVITY_STARTED', flush=True)
+                  print('PASS_SIGNED_APK_ACTIVITY_STARTED',re.findall(r'(?:TotalTime|WaitTime):\s*\d+',result),flush=True)
                   label='متابعة بحساب Google'
                   try:
                       runtime.wait_node(label,timeout=90)
+                      print('GOOGLE_BUTTON_OBSERVED_MS',round((time.monotonic()-launch_started)*1000),flush=True)
                   except RuntimeError:
                       state=runtime.ui()
                       nodes=list(state.iter('node'))
