@@ -6795,8 +6795,8 @@ jobs:
           rm -f "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deda-stage1-complete-source/android/app/deda-release.jks"
           test ! -e "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk"
 
-  recheck-100471-owner-phone-credit:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Verify 100471 owner phone account and apply one authorized QA test credit'
+  diagnose-100472-owner-phone-read-only:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Diagnose 100472 owner phone restore and profile read only'
     permissions:
       contents: read
       id-token: write
@@ -6825,7 +6825,7 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
           access_token_lifetime: 600s
           create_credentials_file: false
-      - name: Verify exact phone identifier and credit existing QA ledger once
+      - name: Validate only exact existing owner read schema and rules
         env:
           DATA: ${{ steps.data.outputs.access_token }}
           RULE: ${{ steps.rules.outputs.access_token }}
@@ -6833,152 +6833,72 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import datetime as dt,hashlib,json,os,re,urllib.request,urllib.error,urllib.parse
-          P='deda-qa-uid-lab-20261108'; ROOT='projects/'+P
-          DOC=ROOT+'/databases/(default)/documents/'
-          end=dt.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
-          assert dt.datetime.now(dt.timezone.utc)<end
-          DATA,RULE=(os.environ.pop(k) for k in ('DATA','RULE'))
+          import datetime as dt,hashlib,json,os,re,time,urllib.request,urllib.error
+          P='deda-qa-uid-lab-20261108';ROOT='projects/'+P;DOC=ROOT+'/databases/(default)/documents/'
+          assert dt.datetime.now(dt.timezone.utc)<dt.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
+          DATA,RULE,PRIVATE=(os.environ.pop(k) for k in ('DATA','RULE','PRIVATE'))
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args):return None
           opener=urllib.request.build_opener(NoRedirect)
-          def get(host,path,tok,body=None,query=(),missing=False):
-              assert host in ('firebaserules.googleapis.com','firestore.googleapis.com','identitytoolkit.googleapis.com') and path.startswith(ROOT+'/')
-              assert body is None or (host=='identitytoolkit.googleapis.com' and path==ROOT+'/accounts:lookup') or (host=='firestore.googleapis.com' and path in (ROOT+'/databases/(default)/documents:beginTransaction',ROOT+'/databases/(default)/documents:batchGet',ROOT+'/databases/(default)/documents:commit'))
-              url='https://'+host+'/v1/'+path
-              if query:url+='?'+urllib.parse.urlencode(query)
-              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+tok,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+          def get(host,path,tok,missing=False):
+              assert host in ('firebaserules.googleapis.com','firestore.googleapis.com') and path.startswith(ROOT+'/')
+              req=urllib.request.Request('https://'+host+'/v1/'+path,headers={'Authorization':'Bearer '+tok},method='GET')
               try:
-                  with opener.open(req,timeout=20) as r:return json.load(r)
+                  with opener.open(req,timeout=25) as r:return json.load(r)
               except urllib.error.HTTPError as e:
                   if missing and e.code==404:return {}
                   raise SystemExit('READ_ONLY_HTTP_'+str(e.code)) from None
-          def rf(path):return get('firebaserules.googleapis.com',path,RULE)
           def val(x):
               k,v=next(iter(x.items()))
               if k=='mapValue':return {a:val(b) for a,b in v.get('fields',{}).items()}
               if k=='arrayValue':return [val(y) for y in v.get('values',[])]
               if k=='integerValue':return int(v)
               return v
-          def fs(path):return {k:val(v) for k,v in get('firestore.googleapis.com',DOC+path,DATA,missing=True).get('fields',{}).items()}
-          def auth(uid):
-              rows=get('identitytoolkit.googleapis.com',ROOT+'/accounts:lookup',DATA,{'localId':[uid]},[('fields','users(localId,email,disabled,displayName,providerUserInfo(providerId,email,displayName))')]).get('users',[])
-              assert len(rows)==1 and rows[0].get('localId')==uid
-              return rows[0]
-          def show(label,value):print(label,'PASS' if value else 'FAIL',flush=True)
-          rel=rf(ROOT+'/releases/cloud.firestore')['rulesetName']
+          def fs(label,path):
+              st=time.monotonic()
+              row=get('firestore.googleapis.com',DOC+path,DATA,True)
+              print(label+'_GET',bool(row),'MS',round((time.monotonic()-st)*1000),flush=True)
+              return {k:val(v) for k,v in row.get('fields',{}).items()}
+          def show(label,ok):print(label,'PASS' if ok else 'FAIL',flush=True)
+          rel=get('firebaserules.googleapis.com',ROOT+'/releases/cloud.firestore',RULE)['rulesetName']
           assert re.fullmatch(ROOT+r'/rulesets/[A-Za-z0-9_-]+',rel)
-          rules=rf(rel)['source']['files'][0]['content']
-          assert hashlib.sha256(rules.encode()).hexdigest()=='e46793018bd60527d2535c638267769801fbc38c673e21c4eb29940fdab7c6ff'
-          def principal(name):
-              hits=re.findall(r'function\s+namedQaGoogleAdmin'+name+r'\(\)\s*\{\s*return\s+"([@A-Za-z0-9_-]{6,128})";\s*\}',rules)
-              assert len(hits)==1
-              return hits[0]
-          public,actor,target,target_id=map(principal,('Public','Actor','Target','TargetPublicId'))
-          assert hashlib.sha256(json.dumps(dict(publicUid=public,actorUid=actor,targetUid=target,targetPublicId=target_id),sort_keys=True,separators=(',',':')).encode()).hexdigest()=='06cf37dd064d95ec3014c81aa6ac6bd5850e71d7a385eaa33e1ee76f4b90aa22'
-          role=fs('admins/'+actor);key=role.get('accountKey','')
-          assert re.fullmatch(r'9647[0-9]{9}',key)
-          link=fs('admin_entry_access/'+public);gateway=fs('admin_entry_access/'+key)
-          row=auth(actor)
-          show('ADMIN_ACTOR_EXISTING_PASSWORD_ENABLED',row.get('disabled',False) is False and any(y.get('providerId')=='password' for y in row.get('providerUserInfo',[])))
-          show('ADMIN_AUTH_EMAIL_EXACT_ROLE_EMAIL',isinstance(row.get('email'),str) and row.get('email')==role.get('email'))
-          show('ADMIN_ROLE_CLIENT_FIELDS',role.get('uid')==actor and role.get('active') is True and role.get('role')=='general_manager' and role.get('status')=='active' and role.get('mustChangePassword',False) is False and isinstance(role.get('displayName'),str) and bool(role['displayName'].strip()))
-          show('ADMIN_LINK_CLIENT_FIELDS',link.get('googleUid')==public and link.get('adminUid')==actor and link.get('accountKey')==key and link.get('active') is True and link.get('status')=='active' and link.get('accessType')=='google_admin_qa_binding' and link.get('allowedRole')=='general_manager')
-          show('ADMIN_GATEWAY_CLIENT_FIELDS',gateway.get('accountKey')==key and gateway.get('adminUid')==actor and gateway.get('active') is True and gateway.get('status')=='active' and gateway.get('accessType')=='general_manager_gateway' and gateway.get('allowedRole')=='general_manager')
-          show('ADMIN_LEASE_CURRENT',all(x.get('qaLeaseExpiresAt')=='2026-12-31T20:00:00Z' for x in (link,role,gateway)))
-          for name,u in (('PUBLIC',public),('TARGET',target)):
-              a=auth(u);user=fs('users/'+u);session=fs('deda_sessions/'+u);original=fs('deda_google_original_ids/'+u)
-              base='deda_lab_uid_authority/'+u;progress=fs(base);account=fs(base+'/account/current');inventory=fs(base+'/inventory/current');settings=fs('deda_lab_uid_private/'+u)
-              p=account.get('profile',{});v=original.get('publicId','')
-              show(name+'_GOOGLE_AUTH',a.get('disabled',False) is False and any(y.get('providerId')=='google.com' for y in a.get('providerUserInfo',[])))
-              show(name+'_IDENTITY_SESSION',re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',v) is not None and user.get('sharePersonalId')==v and user.get('accountKey')=='google:'+u and user.get('authMethod')=='google.com' and session.get('uid')==u and session.get('accountKey')=='google:'+u)
-              show(name+'_HOME_NAME_ID_MATCH',p.get('originalId')==v and isinstance(user.get('name'),str) and isinstance(p.get('displayName'),str) and user['name'].strip()==p['displayName'].strip())
-              show(name+'_HOME_BASE_SHAPE',progress.get('format')==1 and progress.get('accountKey')==u and set(progress.get('balances',{}))=={'points','coins','xp','earnedDiamonds'} and account.get('uid')==u and account.get('complete') is True and inventory.get('uid')==u and inventory.get('complete') is True)
-              show(name+'_SETTINGS_UID_SHAPE',settings.get('uid')==u and settings.get('format')==1 and isinstance(settings.get('version'),int) and isinstance(settings.get('payload'),str))
-          # Exact owner-reported phone ID and email are read from the private QA repo, not printed.
-          private=os.environ.pop('PRIVATE')
+          rules=get('firebaserules.googleapis.com',rel,RULE)['source']['files'][0]['content']
+          assert hashlib.sha256(rules.encode()).hexdigest()=='cfb360d970abcfe80d49e6c0d9499ee8e08d5b3d8d1a14bfdc62659e8dc75999','RULES_CHANGED_HOLD'
+          show('EXACT_ACTIVE_RULES',True)
+          hits=re.findall(r'function\s+namedQaGoogleAdminPublic\(\)\s*\{\s*return\s+"([@A-Za-z0-9_-]{6,128})";\s*\}',rules)
+          assert len(hits)==1;uid=hits[0]
           url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100471-owner-phone-test-balance.json?ref=e98d9693d129b8ac7940797231628eda1a5c92b8'
-          with opener.open(urllib.request.Request(url,headers={'Authorization':'Bearer '+private,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-owner-acceptance'}),timeout=20) as response:
+          with opener.open(urllib.request.Request(url,headers={'Authorization':'Bearer '+PRIVATE,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-owner-acceptance'},method='GET'),timeout=20) as response:
               cfg=json.loads(response.read(2048))
-          assert cfg['project']==P and cfg['coins']==cfg['visibleDiamonds']==1000000 and cfg['source']=='owner-authorized-qa-check-2026-12-29'
-          assert re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',cfg['publicId'])
-          show('PHONE_ADMIN_ENTERED_EMAIL_MATCHES_EXISTING_AUTH',row.get('email','').lower()==cfg['shownAdminEmail'].lower())
-          assert all(x.get('qaLeaseExpiresAt')=='2026-12-31T20:00:00Z' for x in (link,role,gateway)) and role.get('active') is True and role.get('role')=='general_manager'
-          matches=[u for u in (public,target) if fs('deda_google_original_ids/'+u).get('publicId')==cfg['publicId']]
-          assert len(matches)==1,'PHONE_ID_NOT_EXACTLY_ONE_APPROVED_ACCOUNT'
-          uid=matches[0]; oid=cfg['publicId']
-          acct='google:'+uid
-          assert any(y.get('providerId')=='google.com' for y in auth(uid).get('providerUserInfo',[]))
-          B=ROOT+'/databases/(default)'
-          root='deda_lab_uid_authority/'+uid
-          receiptid=hashlib.sha256(('deda-qa-owner-test-credit-v1|2026-12-29|'+uid).encode()).hexdigest()
-          receiptpath=root+'/receipts/'+receiptid
-          eventpath=root+'/events/'+receiptid
-          giftpath='deda_diamond_gift_balances/'+oid
-          paths=[root,root+'/account/current',root+'/inventory/current',root+'/wallet/current',giftpath,'deda_gm_personal_diamond_wallets/'+uid,'deda_google_original_ids/'+uid,'deda_share_ids/'+oid,'users/'+uid,'deda_sessions/'+uid,receiptpath,eventpath]
-          def rpc(s,body):return get('firestore.googleapis.com',B+'/documents:'+s,DATA,body)
-          assert dt.datetime.now(dt.timezone.utc)<end
-          tr=rpc('beginTransaction',{'options':{'readWrite':{}}})['transaction']
-          batch=rpc('batchGet',{'documents':[DOC+p for p in paths],'transaction':tr})
-          assert isinstance(batch,list)
-          rows={}
-          for item in batch:
-              if 'found' in item:
-                  d=item['found'];rows[d['name'][len(DOC):]]=d
-              elif 'missing' in item:rows[item['missing'][len(DOC):]]=None
-          assert set(rows)==set(paths),'TRANSACTION_READ_SHAPE_HOLD'
-          def dec(p):return {k:val(v) for k,v in (rows[p] or {}).get('fields',{}).items()}
-          def same(d,**fields):return all(d.get(k)==v for k,v in fields.items())
-          assert same(dec(paths[6]),publicId=oid) and same(dec(paths[7]),ownerUid=uid,publicId=oid,active=True)
-          assert same(dec(paths[8]),accountKey=acct,sharePersonalId=oid,authMethod='google.com') and same(dec(paths[9]),uid=uid,accountKey=acct)
-          account=dec(paths[1]); inventory=dec(paths[2]); progress=dec(root); wallet=dec(paths[3]);gift=dec(giftpath)
-          assert same(account,uid=uid,format=1,complete=True) and account['profile']['originalId']==oid and same(inventory,uid=uid,format=1,complete=True)
-          assert same(progress,format=1,accountKey=uid) and set(progress)=={'format','accountKey','version','balances','initializedBy'}
-          assert same(gift,ownerUid=uid,publicId=oid) and isinstance(gift.get('balance'),int) and gift['balance']>=0
-          assert rows[paths[5]] is None,'MANAGER_PERSONAL_WALLET_REVIEW_REQUIRED'
-          before=progress['balances'];version=progress['version'];limit=9007199254740990
-          assert set(before)=={'points','coins','xp','earnedDiamonds'} and all(type(v)==int and 0<=v<=limit for v in before.values()) and type(version)==int and 1<=version<limit
-          visible=before['earnedDiamonds']+gift['balance']
-          assert (rows[receiptpath] is None)==(rows[eventpath] is None),'QA_CREDIT_RECEIPT_PAIR_HOLD'
-          if rows[receiptpath] is not None:
-              assert same(dec(receiptpath),accountKey=uid,source='qa-owner-test-credit-v1') and same(dec(eventpath),accountKey=uid,eventKey=receiptid)
-              print('QA_CREDIT_ALREADY_RECORDED_NO_REPEAT')
-          else:
-              delta={'points':0,'xp':0,'coins':max(0,cfg['coins']-before['coins']),'earnedDiamonds':max(0,cfg['visibleDiamonds']-visible)}
-              after={k:before[k]+delta[k] for k in before}
-              assert all(0<=v<=limit for v in after.values())
-              if delta['coins'] or delta['earnedDiamonds']:
-                  def enc(v):
-                      if type(v)==int:return {'integerValue':str(v)}
-                      if type(v)==bool:return {'booleanValue':v}
-                      if isinstance(v,str):return {'stringValue':v}
-                      if isinstance(v,dict):return {'mapValue':{'fields':{k:enc(x) for k,x in v.items()}}}
-                      raise ValueError('unsupported credit field')
-                  def update(path,fields,mask=None,new=False,stamp=False):
-                      d={'update':{'name':DOC+path,'fields':{k:enc(v) for k,v in fields.items()}},'currentDocument':{'exists':False} if new else {'updateTime':rows[path]['updateTime']}}
-                      if mask:d['updateMask']={'fieldPaths':mask}
-                      if stamp:d['updateTransforms']=[{'fieldPath':'createdAt','setToServerValue':'REQUEST_TIME'}]
-                      return d
-                  receipt={'format':1,'accountKey':uid,'source':'qa-owner-test-credit-v1','sourceId':cfg['source'],'kind':'award','delta':delta}
-                  event={'format':1,'accountKey':uid,'eventKey':receiptid,'receipt':receipt,'receiptId':receiptid,'appliedVersion':version+1,'afterBalances':after}
-                  writes=[update(root,{'version':version+1,'balances':after},['version','balances']),update(receiptpath,receipt,new=True),update(eventpath,event,new=True,stamp=True)]
-                  if rows[paths[3]] is not None:
-                      assert same(wallet,uid=uid,originalId=oid,sourceKind='synthetic-lab-wallet-v1',hasManagerPersonal=False,managerPersonal=0)
-                      # Rebuild only existing projection pointers from the same transaction.
-                      wf={'progressVersion':version+1,'inventoryRevision':inventory['revision'],'accountRevision':account['revision'],'giftResidual':gift['balance']}
-                      writes.append(update(paths[3],wf,list(wf)))
-                  assert rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel and dt.datetime.now(dt.timezone.utc)<end
-                  result=rpc('commit',{'transaction':tr,'writes':writes})
-                  assert len(result.get('writeResults',[]))==len(writes)
-                  print('PASS_ATOMIC_OWNER_QA_CREDIT_WITH_RECEIPT')
-              else:print('PASS_EXISTING_BALANCES_AT_OR_ABOVE_REQUEST_NO_WRITE')
-          actual=fs(root); actualgift=fs(giftpath)
-          assert actual['accountKey']==uid and actualgift['ownerUid']==uid
-          print('OWNER_COINS',actual['balances']['coins'])
-          print('OWNER_VISIBLE_DIAMONDS',actual['balances']['earnedDiamonds']+actualgift['balance'])
-          assert actual['balances']['coins']>=cfg['coins'] and actual['balances']['earnedDiamonds']+actualgift['balance']>=cfg['visibleDiamonds']
-          assert rf(ROOT+'/releases/cloud.firestore')['rulesetName']==rel
-          print('PASS_SAME_EXISTING_QA_OWNER_BALANCES_CONFIRMED_NO_IDENTITY_OR_RULE_CHANGE')
+          assert cfg['project']==P
+          oid=cfg['publicId'];assert re.fullmatch(r'@DEDA-[A-HJ-NP-Z2-9]{6}',oid)
+          original=fs('ORIGINAL','deda_google_original_ids/'+uid)
+          assert original.get('publicId')==oid,'EXACT_OWNER_ID_MISMATCH'
+          user=fs('USER','users/'+uid);session=fs('SESSION','deda_sessions/'+uid)
+          base='deda_lab_uid_authority/'+uid
+          p=fs('PROGRESS',base);a=fs('ACCOUNT',base+'/account/current');i=fs('INVENTORY',base+'/inventory/current')
+          settings=fs('SETTINGS','deda_lab_uid_private/'+uid)
+          gift=fs('GIFT_BALANCE','deda_diamond_gift_balances/'+oid)
+          show('IDENTITY_SESSION',user.get('sharePersonalId')==oid and user.get('accountKey')=='google:'+uid and user.get('authMethod')=='google.com' and isinstance(user.get('name'),str) and bool(user['name'].strip()) and session.get('uid')==uid and session.get('accountKey')=='google:'+uid)
+          def counter(v,minimum=0):return type(v)==int and minimum<=v<=9007199254740990
+          def projection(x,fields):return set(x)=={'format','uid','revision','complete'}|set(fields) and x.get('format')==1 and x.get('uid')==uid and x.get('complete') is True and counter(x.get('revision'),1)
+          balances=p.get('balances',{})
+          show('PROGRESS_DECODER',set(p)=={'format','accountKey','version','balances','initializedBy'} and p.get('format')==1 and p.get('accountKey')==uid and counter(p.get('version'),1) and set(balances)=={'points','coins','xp','earnedDiamonds'} and all(counter(x) for x in balances.values()) and bool(re.fullmatch('[a-f0-9]{64}',str(p.get('initializedBy','')))))
+          show('INVENTORY_DECODER',projection(i,('frames','idGifts','diamondGifts')) and all(isinstance(i.get(x),list) for x in ('frames','idGifts','diamondGifts')))
+          v=a.get('profile',{});active=v.get('activeId');color=v.get('fixedColor')
+          show('ACCOUNT_DECODER',projection(a,('profile','friends','tasks','league')) and set(v)=={'displayName','originalId','activeId','fixedColor'} and isinstance(v.get('displayName'),str) and bool(v['displayName'].strip()) and v.get('originalId')==oid and bool(re.fullmatch('@DEDA-[A-Z0-9]{4,12}',str(active))) and all(isinstance(a.get(x),list) for x in ('friends','tasks','league')))
+          show('PROFILE_ACTIVE_COLOR',color is None if active==oid else color in ('gold','diamond','royal','pink'))
+          peers=set();valid=True
+          for row in a.get('friends',[]):
+              if not isinstance(row,dict):valid=False;break
+              x,y=row.get('requesterUid'),row.get('recipientUid');members=row.get('members')
+              if not isinstance(x,str) or not isinstance(y,str) or not x or not y or x==y or uid not in (x,y) or not isinstance(members,list) or len(members)!=2 or x not in members or y not in members or row.get('status') not in ('pending','accepted','rejected') or row.get('pairKey')!='__'.join(sorted((x,y))) or (y if x==uid else x) in peers:valid=False;break
+              peers.add(y if x==uid else x)
+          show('PROFILE_FRIENDS_DECODER',valid)
+          show('PROFILE_ORIGINAL_ACTIVE',active==oid)
+          show('SETTINGS_SCHEMA',not settings or (settings.get('uid')==uid and settings.get('format')==1 and counter(settings.get('version'),1) and isinstance(settings.get('payload'),str)))
+          show('OWNER_TEST_CREDIT_VISIBLE',counter(balances.get('earnedDiamonds')) and counter(gift.get('balance')) and gift.get('ownerUid')==uid and balances.get('coins')==1000000 and balances['earnedDiamonds']+gift['balance']==1000000)
+          print('PASS_ONLY_GET_NO_WRITES',flush=True)
           PY
 
   publish-google-only-manager-100472:
