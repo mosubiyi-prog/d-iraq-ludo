@@ -10,6 +10,10 @@ jobs:
     if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Check DEDA 100475 offline source only'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
+    env:
+      DEDA_PHONE_SCOPE: ordinary-google-home-settings
+      DEDA_PHONE_SEPARATE: 'true'
+      DEDA_PHONE_SECTIONS_QA: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -920,6 +924,421 @@ jobs:
           grep -Fxq "import 'deda_stage2_isolated_admin_dashboard_2026_11_21.dart';" lib/main.dart
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_stage02_lab_entry_2026_11_25.dart
           echo 'Full-home binder and analysis repeated; previous debug packaging check passed in 52360063038.'
+      - name: Verify Google registration before compiling phone QA
+        if: env.DEDA_PHONE_SCOPE == 'ordinary-google-home-settings'
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import json, os, re
+          cfg = json.loads(os.environ['LAB_CONFIG'])
+          project = cfg.get('project_info', {})
+          assert project.get('project_id') == 'deda-qa-uid-lab-20261108'
+          assert str(project.get('project_number')) == '180856267046'
+          separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+          package = 'com.deda.qa.uiddevice' if separate else 'com.diraq.ludo.d_iraq_ludo'
+          app_id = ('1:180856267046:android:4c5670efc62169738121e7' if separate
+                    else '1:180856267046:android:058b127011467cd48121e7')
+          apps = [c for c in cfg.get('client', [])
+                  if c.get('client_info', {}).get('android_client_info', {}).get('package_name') == package
+                  and c.get('client_info', {}).get('mobilesdk_app_id') == app_id]
+          assert len(apps) == 1, f'isolated Firebase Android registration count: {len(apps)} (expected 1)'
+          clients = apps[0].get('oauth_client', [])
+          web = {c['client_id'] for c in clients if c.get('client_type') == 3
+                 and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', c.get('client_id', ''))}
+          # Some SDK exports retain the same Android app's Web client in appinvite metadata.
+          if not web:
+              appinvite = apps[0].get('services', {}).get('appinvite_service', {})
+              web = {c['client_id'] for c in appinvite.get('other_platform_oauth_client', [])
+                     if c.get('client_type') == 3
+                     and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', c.get('client_id', ''))}
+          android = {c['android_info']['certificate_hash'].lower()
+                     for c in clients if c.get('client_type') == 1
+                     and c.get('android_info', {}).get('package_name') == package
+                     and re.fullmatch(r'[0-9a-fA-F]{40}', c.get('android_info', {}).get('certificate_hash', ''))}
+          print(f'Phone QA registration: Google web clients={len(web)}; Android fingerprints={len(android)}')
+          assert len(web) == 1, 'isolated Android app config must contain one Google Web OAuth client'
+          assert android, 'isolated Android app config has no registered Android signing fingerprint'
+          if os.environ.get('DEDA_PHONE_SECTIONS_QA') == 'true':
+              assert separate, 'sections QA must never share the production package'
+              # The owner's refreshed QA export confirms the signing SHA-1 for this
+              # exact isolated app. The runner's older JSON is retained for SDK
+              # configuration, but its Web client must match the reviewed export.
+              import hashlib
+              if 'f5d7e13309be6f7af76798a60d72bac880005c58' not in android:
+                  assert hashlib.sha256(next(iter(web)).encode('ascii')).hexdigest() == (
+                      '07dfd66dfa7eebd8d2889062de04f67432a91ba72fe183d54e468e1e2336b0b6'), (
+                      'stored Google Web client differs from the reviewed isolated app export')
+                  assert package == 'com.deda.qa.uiddevice'
+                  assert app_id == '1:180856267046:android:4c5670efc62169738121e7'
+                  print('PASS_REVIEWED_QA_GOOGLE_EXPORT_AND_EXISTING_WEB_CLIENT_MATCH')
+          from pathlib import Path
+          Path(os.environ['RUNNER_TEMP'], 'deda-google-web-client.txt').write_text(next(iter(web)))
+          PY
+      - name: Bind original 100474 Google phone entry without Android packaging
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+        run: |
+          set -euo pipefail
+          cd "$DEDA_STAGE1_SOURCE"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          def once(s,a,b):
+              assert s.count(a)==1, 'missing/duplicate owner UI anchor: '+a[:80]
+              return s.replace(a,b,1)
+          main=Path('lib/main.dart')
+          m=main.read_text()
+          m=once(m,"import 'package:flutter/material.dart';",
+              "import 'package:flutter/material.dart';\n"
+              "import 'deda_google_first_entry.dart' show DedaVerifiedGoogleHome, DedaSignedGoogleChooser, enterDedaWithGoogle;\n"
+              "import 'deda_google_account_session.dart' show dedaOrdinaryGoogleHomeLabEnabled;\n"
+              "import 'deda_stable_google_login_2026_11_21.dart' as signedGoogle;")
+          m=once(m,'    this.openExistingOriginalAfterExplicitConsent = false,',
+              '    this.openExistingOriginalAfterExplicitConsent = false,\n'
+              '    this.verifiedGoogleHome,\n'
+              '    this.qaGoogleRestoreFailed = false,')
+          m=once(m,'  final bool openExistingOriginalAfterExplicitConsent;',
+              '  final bool openExistingOriginalAfterExplicitConsent;\n'
+              '  final DedaVerifiedGoogleHome? verifiedGoogleHome;\n'
+              '  final bool qaGoogleRestoreFailed;')
+          a=m.index('class _LoginPageState ')
+          z=m.index('\nclass ',a+len('class _LoginPageState '))
+          region=m[a:z]
+          hold="    if (DedaStage03LabStorage.enabled) return const Scaffold(body: Center(\n      child: Text('DEDA_QA_SESSION_HELD_REOPEN_APP')));\n"
+          region=once(region,hold,'')
+          build=region.index('  Widget build(BuildContext context) {')
+          body=region[build:]
+          phone=body.index('controller: phoneController,')
+          # Replace only the contents of the credential card. Keep its original
+          # container, background, header, language switch and category strip.
+          card=body.rindex('child: Column(',0,phone)
+          children=body.index('children: [',card)+len('children: [')
+          indent=re.search(r'(?m)^([ ]*)children: \[',body[card:phone]).group(1)
+          end=body.index('\n'+indent+'],',phone)
+          assert 'onPressed:' in body[children:end] and 'login' in body[children:end]
+          body=body[:children]+"""
+                              SizedBox(
+                                width: double.infinity,
+                                height: 56,
+                                child: FilledButton(
+                                  onPressed: _ownerBusy ? null : _ownerGoogleLogin,
+                                  style: FilledButton.styleFrom(backgroundColor: _dedaGreen,
+                                      foregroundColor: Colors.white),
+                                  child: _ownerBusy
+                                      ? Semantics(liveRegion: true, child: Text(_ownerGoogleFeedback()))
+                                      : Text(dedaText('متابعة بحساب Google', 'Continue with Google')),
+                                ),
+                              ),
+                              if (widget.qaGoogleRestoreFailed && !_ownerBusy)
+                                Padding(padding: const EdgeInsets.only(top: 8),
+                                  child: Text(dedaText(
+                                    'تعذّرت استعادة جلستك. اضغط متابعة للمحاولة مرة ثانية.',
+                                    'Could not restore your session. Tap Continue to try again.'))),"""+body[end:]
+          assert 'TextField(' not in body and body.count('Continue with Google') == 1
+          region=region[:build]+body
+          region=once(region,'  Future<void> login() async {',"""  bool _ownerBusy = false;
+            String _ownerGoogleStep = 'entry';
+
+            String _ownerGoogleFeedback() => switch (_ownerGoogleStep) {
+              'google' => dedaText('جارٍ فتح اختيار حساب Google…', 'Opening Google account selection…'),
+              'home' => dedaText('جارٍ فتح ديدا بنفس الحساب…', 'Opening DEDA with the same account…'),
+              _ => dedaText('جارٍ التحقق من حسابك…', 'Verifying your account…'),
+            };
+
+            Future<void> _ownerGoogleLogin() async {
+              if (_ownerBusy || !mounted) return;
+              setState(() {
+                _ownerGoogleStep = 'entry';
+                _ownerBusy = true;
+              });
+              var qaStep = 'entry';
+              try {
+                final receiver = widget.verifiedGoogleHome;
+                if (dedaOrdinaryGoogleHomeLabEnabled) {
+                  if (receiver == null) {
+                    throw StateError('ordinary-google-home-renderer-not-bound');
+                  }
+                  final auth = FirebaseAuth.instance;
+                  await enterDedaWithGoogle(context,
+                    auth: auth,
+                    login: signedGoogle.DedaStableGoogleLogin(
+                      auth: auth,
+                      credentialProvider: DedaSignedGoogleChooser(
+                        stage02Lab.chooseOwnerGoogleCredential),
+                    ),
+                    isArabic: DedaLanguageState.isArabic,
+                    openHome: receiver,
+                    onQaStep: (step) {
+                      qaStep = step;
+                      if (mounted && _ownerBusy && _ownerGoogleStep != step) {
+                        setState(() => _ownerGoogleStep = step);
+                      }
+                    },
+                  );
+                } else {
+                  await stage02Lab.openOwnerSession(googleLogin: true);
+                }
+              } catch (error) {
+                const qa = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_DIAGNOSTICS');
+                const detailed = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_ERROR_CODE');
+                const sdkCode = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_SDK_CODE');
+                final marker = qa && dedaOrdinaryGoogleHomeLabEnabled
+                    ? ' ⁦[${signedGoogle.dedaGoogleQaMarker(qaStep, error, detailed: detailed, sdkCode: sdkCode)}]⁩' : '';
+                if (mounted) _showLoginMessage('تعذر فتح الحساب. حاول مرة أخرى.$marker',
+                    'Could not open your account. Please try again.$marker');
+              } finally {
+                if (mounted) setState(() => _ownerBusy = false);
+              }
+            }
+
+            Future<void> login() async {
+              if (DedaStage03LabStorage.enabled) {
+                await _ownerGoogleLogin();
+                return;
+              }""")
+          region=once(region,'  void _openExistingAccount() {',"""  void _openExistingAccount() {
+              if (DedaStage03LabStorage.enabled) {
+                unawaited(_ownerGoogleLogin());
+                return;
+              }""")
+          # The old account-creation route must not be reachable in this
+          # single-existing-UID candidate, including from a deferred callback.
+          old_init='    if (widget.openExistingOriginalAfterExplicitConsent) {'
+          region=once(region,old_init,'    if (!DedaStage03LabStorage.enabled && widget.openExistingOriginalAfterExplicitConsent) {')
+          m=m[:a]+region+m[z:]
+          if os.environ['DEDA_PHONE_SCOPE'] == 'ordinary-google-home-settings':
+              m=once(m,"    if(widget.ordinaryGoogleSession!=null) return; // Never enter the phone logout path.", """    final session = widget.ordinaryGoogleSession;
+                  if (session != null) {
+                    if (_settingsUidBusy || !mounted) return;
+                    _settingsUidBusy = true;
+                    try {
+                      final confirmed = await showDialog<bool>(context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          title: Text(dedaText('تسجيل الخروج', 'Sign out')),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+                                child: Text(dedaText('إلغاء', 'Cancel'))),
+                            TextButton(onPressed: () => Navigator.pop(dialogContext, true),
+                                child: Text(dedaText('تسجيل الخروج', 'Sign out'))),
+                          ],
+                        ));
+                      if (confirmed == true && mounted) await stage02Lab.signOutOrdinaryGoogle(session);
+                    } catch (_) {
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(dedaText('تعذّر تسجيل الخروج. حاول مرة ثانية.',
+                          'Could not sign out. Try again.'))));
+                    } finally {
+                      _settingsUidBusy = false;
+                    }
+                    return;
+                  }""")
+              m=once(m,'onTap: widget.ordinaryGoogleSession == null ? _logoutPersonalAccount : null,',
+                  'onTap: _logoutPersonalAccount,')
+          main.write_text(m)
+          entry=Path('lib/deda_stage02_lab_entry_2026_11_25.dart')
+          import json, os
+          cfg=json.loads(os.environ['LAB_CONFIG'])
+          client_ids={
+              oauth['client_id']
+              for client in cfg.get('client', [])
+              if client.get('client_info', {}).get('android_client_info', {}).get('package_name')
+                  == 'com.diraq.ludo.d_iraq_ludo'
+              for oauth in client.get('oauth_client', [])
+              if oauth.get('client_type') == 3
+              and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com',
+                               oauth.get('client_id', ''))
+          }
+          if os.environ['DEDA_PHONE_SCOPE'] == 'ordinary-google-home-settings':
+              web_client_id = Path(os.environ['RUNNER_TEMP'], 'deda-google-web-client.txt').read_text()
+              assert re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', web_client_id)
+          else:
+              assert len(client_ids)==1, 'signed package requires exactly one Google web client'
+              web_client_id=next(iter(client_ids))
+          e=("import 'package:google_sign_in/google_sign_in.dart' show GoogleSignIn;\n"
+             "import 'deda_stable_google_login_2026_11_21.dart' show DedaAndroidGoogleCredentialProvider;\n"
+             "import 'deda_google_first_entry.dart' show restoreDedaOrdinaryGoogleHome;\n"
+             +entry.read_text())
+          e=once(e,"import 'main.dart' show dedaOpenVerifiedLabHome;","import 'main.dart' show DedaApp, LoginPage, dedaOpenVerifiedLabHome, dedaOpenVerifiedGoogleHome;\n"
+              "import 'deda_google_account_session.dart' show dedaOrdinaryGoogleHomeLabEnabled;")
+          e=once(e,'    runApp(const MaterialApp(home: _LabPage()));',"""    final auth = FirebaseAuth.instance;
+              var qaGoogleRestoreFailed = false;
+              if (dedaOrdinaryGoogleHomeLabEnabled) {
+                final current = auth.currentUser;
+                final hadSavedGoogleSession = current != null && !current.isAnonymous &&
+                    current.providerData.any((p) => p.providerId == 'google.com');
+                if (hadSavedGoogleSession) {
+                  final rtl = WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'ar';
+                  runApp(MaterialApp(home: Scaffold(body: Center(child: Column(
+                    mainAxisSize: MainAxisSize.min, children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(rtl ? 'جارٍ استعادة جلسة ديدا…' : 'Restoring your DEDA session…'),
+                    ],
+                  )))));
+                }
+                var restoreStep = 'session';
+                final timer = Stopwatch()..start();
+                try {
+                  if (await restoreDedaOrdinaryGoogleHome(auth, dedaOpenVerifiedGoogleHome,
+                      onStage: (step) => restoreStep = step)) return;
+                  qaGoogleRestoreFailed = hadSavedGoogleSession;
+                  if (qaGoogleRestoreFailed) {
+                    debugPrint('DEDA_QA_RESTORE_NO_HOME $restoreStep ${timer.elapsedMilliseconds}ms');
+                  }
+                } catch (_) {
+                  // Keep the account untouched and distinguish this failure
+                  // from an intentional signed-out or first-time entry.
+                  qaGoogleRestoreFailed = true;
+                  debugPrint('DEDA_QA_RESTORE_HELD $restoreStep ${timer.elapsedMilliseconds}ms');
+                }
+              } else if (auth.currentUser != null) {
+                try {
+                  await openOwnerSession();
+                  return;
+                } catch (_) {
+                  // Keep the existing UID untouched; never create a fallback.
+                }
+              }
+              runApp(DedaApp(labHome: LoginPage(
+                qaGoogleRestoreFailed: qaGoogleRestoreFailed,
+                verifiedGoogleHome: dedaOrdinaryGoogleHomeLabEnabled
+                    ? dedaOpenVerifiedGoogleHome : null,
+              )));""")
+          e=once(e,"child: Text('BLOCKED_STAGE02_CONFIG_OR_AUTH_INIT')","child: Text('تعذر بدء تطبيق DEDA. تحقق من الاتصال وأعد فتح التطبيق.')")
+          e=once(e,'class _LabPage extends StatefulWidget {',"""// Real owner-facing entry reuses the existing authenticated UID guard.
+          Future<void> openOwnerSession({String? email, String? password,
+              bool linkGoogle = false, bool googleLogin = false}) async {
+            final auth = FirebaseAuth.instance;
+            DedaStage02LabSingleUid.requireLab(auth.app);
+            final current = auth.currentUser;
+            // Retry home admission with the existing verified Google session.
+            if (googleLogin && current != null) {
+              final resume = DedaAuthRuntime.capture();
+              if (current.uid != _uid || current.isAnonymous ||
+                  !current.providerData.any((p) => p.providerId == 'google.com')) {
+                throw StateError('google-login-active-session-mismatch');
+              }
+              final token = await current.getIdTokenResult(true)
+                  .timeout(const Duration(seconds: 15));
+              DedaAuthRuntime.checkSnapshot(resume);
+              if (token.signInProvider != 'google.com' ||
+                  auth.currentUser?.uid != _uid) {
+                throw StateError('google-login-active-session-mismatch');
+              }
+            } else if (googleLogin) {
+              final snapshot = DedaAuthRuntime.capture();
+              final credential = await chooseOwnerGoogleCredential();
+              if (credential == null) return;
+              await DedaAuthRuntime.run<void>(
+                kind: DedaSessionTransitionKind.ownerLogin,
+                origin: DedaSessionTransitionOrigin.userAction,
+                action: () async {
+                  DedaAuthRuntime.checkSnapshot(snapshot);
+                  DedaAuthRuntime.check();
+                  if (auth.currentUser != null) throw StateError('google-login-session-changed');
+                  await DedaAuthRuntime.controller.transition<UserCredential>(
+                    kind: DedaSessionTransitionKind.ownerLogin,
+                    action: () async {
+                      final result = await auth.signInWithCredential(credential);
+                      if (result.user?.uid != _uid || auth.currentUser?.uid != _uid ||
+                          result.additionalUserInfo?.isNewUser != false ||
+                          result.user?.providerData.any((p) => p.providerId == 'google.com') != true) {
+                        await auth.signOut();
+                        throw StateError('google-login-owner-mismatch');
+                      }
+                      return result;
+                    },
+                    accepts: (result, live) => result.user?.uid == _uid && live.uid == _uid,
+                  );
+                },
+              );
+            } else if (current == null) {
+              if (email == null || password == null) throw StateError('credentials-required');
+              await DedaStage02LabSingleUid.loginExisting(expectedUid: _uid,
+                  email: email, password: password, explicitUserAction: true);
+            } else if (email != null &&
+                email.trim() != DedaStage02LabSingleUid.approvedEmail) {
+              throw StateError('different-principal-not-allowed');
+            }
+            if (linkGoogle) {
+              final session = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+              final credential = await chooseOwnerGoogleCredential();
+              if (credential == null) return;
+              DedaAuthRuntime.checkSnapshot(session);
+              await DedaStage02LabSingleUid.linkExistingGoogle(
+                credential: credential, explicitOwnerConsent: true,
+              );
+            }
+            final snapshot = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+            final profile = await DedaStage03LabStorage.readProfile();
+            final p = profile.requireCurrent();
+            await DedaStage03LabStorage.readWalletCandidate(profile);
+            final friends = await DedaStage03LabStorage.readFriends();
+            final league = await DedaStage03LabStorage.readLeague();
+            final verified = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+            DedaAuthRuntime.checkSnapshot(snapshot);
+            DedaAuthRuntime.checkSnapshot(verified);
+            if (p.uid != _uid || friends.requireCurrent().uid != _uid ||
+                league.requireCurrent().uid != _uid || p.displayName.trim().isEmpty) {
+              throw StateError('unified-owner-data-not-verified');
+            }
+            profile.requireCurrent();
+            dedaOpenVerifiedLabHome(snapshot, p.displayName);
+          }
+
+          final _signedGoogleSignIn = GoogleSignIn(
+            scopes: <String>['email'], serverClientId: GOOGLE_WEB_CLIENT_PLACEHOLDER,
+          );
+
+          Future<OAuthCredential?> chooseOwnerGoogleCredential() async {
+            return DedaAndroidGoogleCredentialProvider(
+              googleSignIn: _signedGoogleSignIn,
+            ).chooseCredential();
+          }
+
+          Future<void> signOutOrdinaryGoogle(DedaAuthSnapshot session) async {
+            final auth = FirebaseAuth.instance;
+            DedaStage02LabSingleUid.requireLab(auth.app);
+            if (!dedaOrdinaryGoogleHomeLabEnabled || !DedaAuthRuntime.enabled ||
+                session.uid == null) {
+              throw StateError('ordinary-google-logout-not-available');
+            }
+            await DedaAuthRuntime.forSnapshot(session,
+              kind: DedaSessionTransitionKind.logout,
+              action: () async {
+                final user = auth.currentUser;
+                if (user == null || user.uid != session.uid || user.isAnonymous ||
+                    !user.providerData.any((p) => p.providerId == 'google.com')) {
+                  throw StateError('ordinary-google-logout-session-changed');
+                }
+                // Clear local chooser selection only. Never disconnect/revoke
+                // Google or delete the Firebase account or DEDA data.
+                await _signedGoogleSignIn.signOut();
+                DedaAuthRuntime.checkSnapshot(session);
+                await DedaAuthRuntime.signOut(auth);
+              });
+            if (auth.currentUser != null) {
+              throw StateError('ordinary-google-logout-not-confirmed');
+            }
+            runApp(DedaApp(labHome: LoginPage(
+              verifiedGoogleHome: dedaOpenVerifiedGoogleHome,
+            )));
+          }
+
+          class _LabPage extends StatefulWidget {""")
+          # Drop the unreachable diagnostic renderer entirely from the
+          # owner candidate, including the CI-only password-file route.
+          i=e.index('class _LabPage extends StatefulWidget {')
+          e=e[:i]
+          e=e.replace("import 'dart:io';\n",'').replace("const _runner = bool.fromEnvironment('DEDA_STAGE02_DISPOSABLE_RUNNER');\n",'')
+          assert '_LabPage' not in e and 'OPEN_DEDA' not in e and 'LOGIN_EXISTING' not in e
+          assert 'verifiedGoogleHome: dedaOrdinaryGoogleHomeLabEnabled' in e
+          assert 'DedaStage02LabSingleUid.verifyServer' in e
+          entry.write_text(once(e,'GOOGLE_WEB_CLIENT_PLACEHOLDER',json.dumps(web_client_id)))
+          PY
       - name: Apply isolated phone overlay and check Flutter sources without signing
         env:
           PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
@@ -929,7 +1348,7 @@ jobs:
           import os,urllib.request,pathlib
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args):return None
-          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100475-lab-overlay.py?ref=85246e067ec27e7fdaea2735855a6d9ac35f3f34",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100475-lab-overlay.py?ref=dce43a30b189c31cf0ec6228734962596c7aea5f",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
           with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
               pathlib.Path(os.environ['RUNNER_TEMP'],'phone.py').write_bytes(response.read())
           PY
@@ -937,3 +1356,13 @@ jobs:
           python3 "$RUNNER_TEMP/phone.py" "$DEDA_STAGE1_SOURCE"
           cd "$DEDA_STAGE1_SOURCE"
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_100377_my_store_page_staged.dart lib/deda_stage2_isolated_admin_dashboard_2026_11_21.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
+      - name: Exercise phone-width widgets offline with fake data only
+        run: |
+          set -euo pipefail
+          cd "$DEDA_STAGE1_SOURCE"
+          sudo -n unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true test/phone_100475_test.dart
+          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$(command -v flutter)"
