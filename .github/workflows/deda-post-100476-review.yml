@@ -1,0 +1,1112 @@
+name: DEDA 100476 offline source validation
+on:
+  push:
+    branches: [deda-100451-owner-admin-session-safe-repair-2026-11-20]
+    paths: ['.github/workflows/deda-post-100476-review.yml']
+permissions:
+  contents: read
+jobs:
+  test-lab-only:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Check post 100476 isolated source only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      DEDA_PHONE_SCOPE: ordinary-google-home-settings
+      DEDA_PHONE_SEPARATE: 'true'
+      DEDA_PHONE_SECTIONS_QA: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check and apply pinned private source
+        env:
+          DEDA_QA_PINNED_PRIVATE_REV: '9dc32f709ad65c1b1ebb1f080f27dadb5d04c265'
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_INTAKE'
+          """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
+          import gzip
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
+          REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
+          if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
+              sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
+          PATCH_HASH = '4f754843cefb3140d35aab7f1b8550bf802489203bd91846da82efa9338a6b9c'
+          LIMIT = 1268577
+          URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
+                 'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def fetch():
+              token = os.environ.pop('DEDA_QA_SOURCE_READ_TOKEN', '')
+              if not token:
+                  sys.exit('DEDA_QA_SOURCE_READ_PERMISSION_NOT_CONFIGURED')
+              try:
+                  request = Request(URL, headers={
+                      'Authorization': 'Bearer ' + token,
+                      'Accept': 'application/vnd.github.raw+json',
+                      'User-Agent': 'deda-pinned-qa-build'})
+                  with build_opener(NoRedirect).open(request, timeout=30) as result:
+                      raw = result.read(421662)
+                      if len(raw) != 421661:
+                          sys.exit('DEDA_QA_PRIVATE_SOURCE_TEXT_LENGTH_MISMATCH')
+                      return base64.b64decode(b''.join(raw.split()), validate=True)
+              except (OSError, HTTPError):
+                  sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
+
+          def git(*args):
+              return subprocess.run(['git', *args], check=True, capture_output=True).stdout
+
+          def main():
+              mode = sys.argv[1:]
+              if mode and not (len(mode) == 2 and mode[0] == '--local-test'):
+                  sys.exit('USAGE: verify_and_apply.py [--local-test path]')
+              if git('rev-parse', 'HEAD').decode().strip() != BASE or git('status', '--porcelain'):
+                  sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
+              if mode:
+                  with Path(mode[1]).open('rb') as f:
+                      body = f.read(312138)
+              else:
+                  body = fetch()
+              if len(body) != 312137:
+                  sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
+              with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                  data = stream.read(LIMIT + 1)
+              if len(data) != LIMIT or hashlib.sha256(data).hexdigest() != PATCH_HASH:
+                  sys.exit('DEDA_QA_BUNDLE_DIGEST_MISMATCH')
+              with tempfile.TemporaryDirectory() as folder:
+                  patch = Path(folder) / 'input.patch'
+                  patch.write_bytes(data)
+                  git('apply', '--check', str(patch))
+                  git('apply', str(patch))
+                  git('diff', '--check')
+              print('PASS_DEDA_100470_PINNED_PRIVATE_SOURCE')
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (subprocess.CalledProcessError, OSError):
+                  sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
+          PY_INTAKE
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Load exact nine reviewed and owner-approved policy reductions without replacing the source
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_LOAD'
+          import os,urllib.request,hashlib
+          from pathlib import Path
+          base='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/'
+          rev='9266b5b6a058364e3d8b88b9090117d6d0cf0949'
+          headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-reviewed-rule-composition'}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          folder=Path('tools/app_stability/app_package')
+          for name,save,size,digest in [
+              ('deda-100470-factor-validation.py', 'factor_validation.py', 8509, '08266b6b218aaf30f611fa4967f0a09b764cd43c539271c4665f1c93a5766f29'),
+              ('deda-100470-retire-named-place-support-writes.py', 'deda-100470-retire-named-place-support-writes.py', 6766, 'cccd75d8fe7d3433d25f596519d31511a7750ff62997e789005b4b29cd8e0f8d'),
+              ('deda-100470-retire-named-gift-writes.py', 'deda-100470-retire-named-gift-writes.py', 2960, 'c6a0859b9e542805a05f59bb3f65cc8fbda9bf34975be5fedbbc5cd053b902d4'),
+              ('deda-100470-retire-named-task-writes.py', 'deda-100470-retire-named-task-writes.py', 2735, '33eb64ff3f959b51439f543a99d5b6246e4a944bf317d1ad42c9bd31cb080d0d'),
+              ('deda-100470-prune-retired-validators.py', 'deda-100470-prune-retired-validators.py', 2669, 'a3d9987155b03f6a544c46e9127d6bc517fbf99c6fd8ff72850cb7f2a1d92f08'),
+              ('deda-100470-single-primary-gift-claim-proof.py', 'deda-100470-single-primary-gift-claim-proof.py', 4839, 'ed3b045541781549e9f1874dd59f93dae6aaaf3fe5b038ac2b149e8d64bd904d'),
+              ('deda-100470-single-primary-login-proof.py', 'deda-100470-single-primary-login-proof.py', 3067, '1ec5cf598efdff7b807e1e7141249459cb5814e972a79830d6d93b7071fd4d4f'),
+              ('deda-100470-remove-subsumed-deletion-grants.py', 'deda-100470-remove-subsumed-deletion-grants.py', 2535, '11325ee1a52b194459d13b177b7d9020a1ef47be137234bfd7b047049272c84d'),
+              ('deda-100470-isolate-fixed-password-fixture-rules.py', 'deda-100470-isolate-fixed-password-fixture-rules.py', 3764, '5470b8abc371c3311f5d2e1d92dde06b32312cae111ed80704ab6e2e531cf977'),
+              ('deda-100470-prune-isolated-fixed-validators.py', 'deda-100470-prune-isolated-fixed-validators.py', 4362, 'a01f82050c0427f695fbb22c404ef4e416e9bac6488d18053b5686bd233d65b5'),
+              ('deda-100470-compose-owner-approved-isolated-rules.py', 'deda-100470-compose-owner-approved-isolated-rules.py', 2292, '7e10b485a3c2d3dd0ccf061813c8000868f6861cc60cef24d0b9014d9f874eb4'),
+          ]:
+              with opener.open(urllib.request.Request(base+name+'?ref='+rev,headers=headers),timeout=30) as response:
+                  data=response.read(size+1)
+              assert len(data)==size and hashlib.sha256(data).hexdigest()==digest
+              (folder/save).write_bytes(data)
+          p=folder/'prepare_ordinary_sections_qa_delivery.py'
+          v=p.read_text()
+          anchor='    return result.stdout.encode()'
+          assert v.count(anchor)==1
+          replacement="    output=subprocess.run(['python3',str(Path(__file__).resolve().parent/'deda-100470-compose-owner-approved-isolated-rules.py')],input=result.stdout.encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=120)\n    return output.stdout"
+          p.write_text(v.replace(anchor,replacement,1))
+          print('PASS_PINNED_OWNER_APPROVED_NINE_POLICY_PROJECTIONS')
+          PY_LOAD
+      - name: Apply exact private candidate only in ephemeral checkout
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/deda-named-admin"
+          python3 - <<'PY'
+          import hashlib,os,urllib.request
+          from pathlib import Path
+          base='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'
+          headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-named-admin-offline'}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          out=Path(os.environ['RUNNER_TEMP'])/'deda-named-admin'
+          for path,rev,size,digest in [
+              ('deda-100470-wire-named-admin-transactions-v2.py','c8fb046a925d0c20bad8a1279c8a2fb1034bc222',21704,'dc8a99644bca3ff132ed05b137c0687a96faff68e1caddee799cc86b0633250f'),
+              ('qa/deda-100470-named-place-worker-candidate.cjs','c3b1ef46db983e880cc9419f80f37e17b04dbf66',14827,'996ad7a6673bf69e06ff59df1e6f9c257ab5e9fb75c054120f0e90623a2fdfe8'),
+              ('qa/deda-100470-named-support-worker-candidate.cjs','7fdcb2a4f2d10d3a50d46bed93ebe58c35c7d383',6827,'d9102030e5facfa1dd4459c479b45880fa61a5e0086163ec8a9e01eb17b04c6e'),
+              ('qa/deda-100470-named-admin-transactions-v2-http.cjs','cba72d12f0e2436104c8a199189fd70e8b4747a7',5194,'ffccdb6fb5fc471f2c4642ead79c9c99dc32a3a9f7f0439e61ce5e11728571b9'),
+              ('qa/deda-100470-named-admin-transactions-v2-http.test.cjs','7046c5da593d5f798418691a8c7a3c3f1e4f715b',10861,'81466d264c66a48c9ec9db9287525110d81f7dfcb4d9eb8177ab72469bfcf5b1'),
+              ('qa/deda-100470-named-gift-worker-candidate.cjs','cb20328813c662049a43013c522d66cfdbaf914f',9632,'d1dbc812b8817fdab269b1f992ae27012d7d8fd2da0ff9f89f918e89937110f3'),
+              ('qa/deda-100470-named-task-worker-candidate.cjs','a37c868bf546d0217a6715e95dbdcf86ad85671a',10169,'8f2984f0adba89203dda8ca410dbf72e921a5c878828a2f031b3e219953f8173'),
+          ]:
+              with opener.open(urllib.request.Request(base+path+'?ref='+rev,headers=headers),timeout=30) as r:
+                  data=r.read(size+1)
+              assert len(data)==size and hashlib.sha256(data).hexdigest()==digest,path
+              (out/Path(path).name).write_bytes(data)
+          print('PASS_PINNED_NAMED_ADMIN_TRANSPORT_INPUTS')
+          PY
+          python3 "$RUNNER_TEMP/deda-named-admin/deda-100470-wire-named-admin-transactions-v2.py" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/deda-named-admin"
+          git diff --check
+          node --check qa/stage03/vercel-rewards/vercel-worker.cjs
+          node --check qa/stage03/vercel-rewards/prepare-deployment.cjs
+      - name: Verify and apply all three phone repair candidates
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,hashlib,json,subprocess
+          from pathlib import Path
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100470-phone-incident-complete-repair-bundle.json?ref=a278396f35e752f631b6f6d94f3698f93e4324d9'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100470-regression-source'})
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(23249)
+          assert len(raw)==23248 and hashlib.sha256(raw).hexdigest()=='e03980841bd99121887bbbfccb477860982f43cf7156b9fa8b0ac514ff8731e4'
+          bundle=json.loads(raw)
+          expected={'tasks-google-uid-incident.patch','admin-session-google-guard.patch','emit-deda-100470-tasks-phone-probe.py','emit-deda-100470-admin-guard-probe.py','currency-google-strip-incident.patch','emit-deda-100470-currency-phone-probe.py'}
+          assert set(bundle)==expected
+          folder=Path(os.environ['RUNNER_TEMP'])/'deda-phone-regressions';folder.mkdir()
+          for name,v in bundle.items():
+              text=v['text'].encode();assert hashlib.sha256(text).hexdigest()==v['sha256']
+              p=folder/name;p.write_bytes(text)
+              if name.endswith('.patch'):
+                  subprocess.run(['git','apply','--check',str(p)],check=True)
+                  subprocess.run(['git','apply',str(p)],check=True)
+          subprocess.run(['git','diff','--check'],check=True)
+          print('PASS_EXACT_PRIVATE_PHONE_REPAIR_CANDIDATES')
+          PY
+      - name: Apply verified Google-only manager candidate and run exact transport tests
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,hashlib,json,subprocess,re
+          from pathlib import Path
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100472-existing-google-admin-direct-bundle.json?ref=1068631af40d2d24271d959ad1eadb50a974f2ee'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100472-approved-google-manager'})
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(64895)
+          assert len(raw)==64894 and hashlib.sha256(raw).hexdigest()=='e54239b8e6f622c82fedf15e0d82dac271bc51427135ca4272f21d4c026b7afb'
+          bundle=json.loads(raw)
+          assert set(bundle)=={'google-only-admin.patch','google-only-admin-read.rules.inc','deda-google-only-admin.test.cjs','google-only-admin-rules.test.mjs'}
+          for name,v in bundle.items():assert hashlib.sha256(v['text'].encode()).hexdigest()==v['sha256']
+          patch=Path(os.environ['RUNNER_TEMP'])/'deda-google-only-admin.patch'
+          patch.write_text(bundle['google-only-admin.patch']['text'])
+          subprocess.run(['git','apply','--check',str(patch)],check=True)
+          subprocess.run(['git','apply',str(patch)],check=True)
+          # Actual assembled Flutter analyze found one missing import in the
+          # new direct route. Add the existing dashboard import at the binder,
+          # not a new widget or another authentication path.
+          binder=Path('tools/app_stability/app_package/stage02_lab_bind_entry_2026_11_25.py')
+          b=binder.read_text()
+          old='    from bind_stage2_home_2026_11_24 import tokens, pairs'
+          assert b.count(old)==1
+          addition="""    admin_dashboard_import="import 'deda_stage2_isolated_admin_dashboard_2026_11_21.dart';"
+              admin_identity_import="import 'deda_stage2_isolated_admin_identity_2026_11_21.dart';"
+              if admin_dashboard_import not in source:
+                  gate.require(source.count(admin_identity_import)==1,'GOOGLE_MANAGER_DASHBOARD_IMPORT_ANCHOR_REQUIRED')
+                  source=source.replace(admin_identity_import,admin_identity_import+'\\n'+admin_dashboard_import,1)
+          """
+          # Indent the generated multiline string correctly inside the Python
+          # runner. The binder emits it only into the assembled main.dart.
+          b=b.replace(old,addition+old,1)
+          compile(b,str(binder),'exec')
+          binder.write_text(b)
+          subprocess.run(['git','diff','--check'],check=True)
+          fragment=bundle['google-only-admin-read.rules.inc']['text']
+          assert not re.search(r'allow\s+(?:read|write|create|update|delete)',fragment)
+          Path('qa/stage03/google-only-admin-read.rules.inc').write_text(fragment)
+          Path('qa/stage03/deda-google-only-admin.test.cjs').write_text(bundle['deda-google-only-admin.test.cjs']['text'])
+          p=Path('tools/app_stability/app_package/prepare_ordinary_sections_qa_delivery.py')
+          s=p.read_text()
+          anchor='    return output.stdout'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,"    raw=output.stdout\n    if env.get('DEDA_QA_ADMIN_GOOGLE_ONLY_BUILD')=='true':\n        marker=b'match /databases/{database}/documents {'\n        fragment=(root/'qa/stage03/google-only-admin-read.rules.inc').read_bytes()\n        assert raw.count(marker)==1\n        raw=raw.replace(marker,marker+b'\\n'+fragment,1)\n    return raw",1)
+          p.write_text(s)
+          print('PASS_PINNED_EXISTING_GOOGLE_MANAGER_CLIENT_AND_WORKER_SOURCE')
+          PY
+          node --test qa/stage03/deda-google-only-admin.test.cjs
+          node --check qa/stage03/vercel-rewards/vercel-worker.cjs
+      - name: Apply verified same-UID timing and display-only wallet repairs
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess,urllib.request
+          from pathlib import Path
+          tok=os.environ.pop('PRIVATE')
+          items=[
+            ('qa/deda-100472-phone-read-timing-repair-bundle.json','0db6f995360499c403e05ba150a9ec28ec67def2',13546,'65c875b7533389753c3a8cdb6f068f5ede1aa7feb4857b9fe3bec56c0b80b4d5',{'read-timing-100472.patch','read_timing_probe.dart'}),
+            ('qa/deda-100473-shared-route-read-and-wallet-display-bundle.json','00804185e970fcd451824d2dffa641ac6f5bd0ed',20358,'4342983c12beb469f504cb0ff9ff9ce548f1df4d7d6c0249e97428f6632345a5',{'read-timing-shared-routes.patch'}),
+          ]
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          p=Path(os.environ['RUNNER_TEMP'])/'deda-100473-read-timing';p.mkdir()
+          for path,ref,size,digest,expected in items:
+              url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'+path+'?ref='+ref
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-verified-read-timing'})
+              with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(size+1)
+              assert len(raw)==size and hashlib.sha256(raw).hexdigest()==digest
+              bundle=json.loads(raw);assert set(bundle)==expected
+              for name,v in bundle.items():
+                  data=v['text'].encode();assert hashlib.sha256(data).hexdigest()==v['sha256']
+                  f=p/name;f.write_bytes(data)
+                  if name.endswith('.patch'):
+                      subprocess.run(['git','apply','--check',str(f)],check=True)
+                      subprocess.run(['git','apply',str(f)],check=True)
+          (p/'deda_ordinary_read_timing.dart').write_bytes(Path('lib/deda_ordinary_read_timing.dart').read_bytes())
+          subprocess.run(['git','diff','--check'],check=True)
+          print('PASS_EXACT_REVIEWED_100473_READ_TIMING_PATCHES')
+          PY
+      - name: Apply pinned private 100474 tested repairs
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess,urllib.request
+          from pathlib import Path
+          token=os.environ.pop('PRIVATE')
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100474-existing-appcheck-style-and-manager-integration-wip.json?ref=547b61e44b351af146fbb3298cacc3d5d8b63f27'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-verified-source-only'})
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as response: raw=response.read(218529)
+          assert len(raw)==218528 and hashlib.sha256(raw).hexdigest()=='f724c5c51410c2fec22a5fb18016d853ad123a03a0bcccb11002c2b56f1f9a48'
+          bundle=json.loads(raw)
+          p=Path(os.environ['RUNNER_TEMP'])/'deda-100474-source';p.mkdir()
+          for name,v in bundle.items():
+              data=v['text'].encode()
+              assert hashlib.sha256(data).hexdigest()==v['sha256']
+              (p/name).write_bytes(data)
+          patch=p/'phone-observations-source-WIP-not-for-build.patch'
+          subprocess.run(['git','apply','--check',str(patch)],check=True)
+          subprocess.run(['git','apply',str(patch)],check=True)
+          subprocess.run(['git','diff','--check'],check=True)
+          print('PASS_EXACT_PRIVATE_100474_SOURCE_WIP')
+          PY
+          python3 -m py_compile tools/app_stability/app_package/bind_stage04_tasks_2026_11_28.py tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py tools/app_stability/app_package/bind_stage2_weekly_league_2026_11_24.py tools/app_stability/app_package/stage02_lab_bind_entry_2026_11_25.py
+      - name: Exercise the original style prices and existing worker integration without live deployment
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/deda-100474-source"
+          cp tools/app_stability/progress_archive/reconcile-core.cjs "$work/"
+          node --test "$work/style-transaction.test.cjs" "$work/style-http.test.cjs" "$work/manager-place-archive.test.cjs" "$work/manager-support-archive.test.cjs" "$work/manager-identifier-grant.test.cjs" "$work/manager-road-recovery.test.cjs" "$work/manager-league-controls.test.cjs" "$work/manager-place-deletion-notice.test.cjs" "$work/identifier-claim.test.cjs"
+          dry="$work/worker-dry"
+          mkdir -p "$dry/qa/stage03/vercel-rewards"
+          cp qa/stage03/{uid-ownership-projection,ordinary-replacement-qa-handler,deda-100470-named-place-worker-candidate,deda-100470-named-support-worker-candidate,deda-100470-named-gift-worker-candidate,deda-100470-named-admin-transactions-v2-http}.cjs "$dry/qa/stage03/"
+          cp qa/stage03/vercel-rewards/{vercel-worker,prepare-deployment}.cjs "$dry/qa/stage03/vercel-rewards/"
+          python3 "$work/wire-style-worker.py" "$dry" "$work"
+          python3 "$work/wire-manager-place-archive.py" "$dry" "$work"
+          python3 "$work/wire-manager-support-archive.py" "$dry" "$work"
+          python3 "$work/wire-manager-identifier-grant.py" "$dry" "$work"
+          python3 "$work/wire-manager-road-recovery.py" "$dry" "$work"
+          python3 "$work/wire-manager-league-controls.py" "$dry" "$work"
+          python3 "$work/wire-manager-place-deletion-notice.py" "$dry" "$work"
+          node --check "$dry/qa/stage03/uid-ownership-projection.cjs"
+          node --check "$dry/qa/stage03/vercel-rewards/vercel-worker.cjs"
+          node --check "$dry/qa/stage03/vercel-rewards/prepare-deployment.cjs"
+          echo PASS_STYLE_WORKER_OFFLINE_WIRING_NO_DEPLOY
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: false
+
+      - name: Verify same-account timing and shared read-only balance before building
+        run: |
+          set -euo pipefail
+          dart "$RUNNER_TEMP/deda-100473-read-timing/read_timing_probe.dart"
+          python3 test/test_deda_signed_google_home_handoff.py SignedGoogleHomeHandoff.test_cold_restore_reads_saved_identity_and_reuses_verified_handoff
+          python3 test/test_deda_ordinary_google_profile_hub.py OrdinaryGoogleProfileHub.test_profile_balance_is_canonical_read_not_checkout_write OrdinaryGoogleProfileHub.test_home_opens_original_profile_while_destination_verifies_same_uid OrdinaryGoogleProfileHub.test_server_bound_home_routes_show_opening_without_weakening_session_checks OrdinaryGoogleProfileHub.test_map_reports_early_failure_and_bounds_server_proof
+          python3 test/test_deda_stage04_settings_binding_2026_11_29.py SettingsUidBindingTests.test_ordinary_settings_restore_preserves_one_fresh_owner_check
+          echo PASS_BOUNDED_READ_AND_DISPLAY_ONLY_PROFILE_SOURCE
+      - name: Execute exact Dart transaction and app-set guards with fake I/O only
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/deda-phone-regressions"
+          python3 - <<'PY'
+          import hashlib,os,urllib.request
+          from pathlib import Path
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/emit-deda-100473-read-only-currency-probe.py?ref=437810ee684661a6af796402385f8a6894581ce7'
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-currency-probe'})
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(6784)
+          assert len(raw)==6783 and hashlib.sha256(raw).hexdigest()=='bd881ac7667e848771ce0d0d9db93c8bb995dcc77e28037b6f1cb81a60dd3c18'
+          (Path(os.environ['RUNNER_TEMP'])/'deda-phone-regressions'/'emit-deda-100473-read-only-currency-probe.py').write_bytes(raw)
+          PY
+          python3 "$p/emit-deda-100470-tasks-phone-probe.py" "$p/tasks.dart"
+          python3 "$p/emit-deda-100470-admin-guard-probe.py" "$p/admin.dart"
+          python3 "$p/emit-deda-100473-read-only-currency-probe.py" "$p/currency.dart"
+          python3 -m unittest discover -s test -p test_deda_stage04_tasks_binding_2026_11_28.py -v
+          dart "$p/tasks.dart"
+          dart "$p/currency.dart"
+          dart "$p/admin.dart"
+          dart -DDEDA_SIGNED_GOOGLE_ADMIN_BOUND_QA=true -DDEDA_STABILITY_ADMIN_ISOLATED_AUTH=true "$p/admin.dart"
+          dart -DDEDA_SIGNED_GOOGLE_ADMIN_BOUND_QA=true -DDEDA_STABILITY_ADMIN_ISOLATED_AUTH=true -DDEDA_LAB_GOOGLE_HOME_PROJECTION=true -DEXPECTED_NAMED_MODE=true "$p/admin.dart"
+          echo 'PASS_SOURCE_BEHAVIOR_NO_REAL_AUTH_OR_DATA_WRITES'
+      - name: Reconstruct exact signed 100450 source for read-only comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/deda-reference-100450-checkout"
+          git worktree add --detach "$baseline" 2c14c5e23fcca50312289697043b03ffe094dc43
+          (
+            cd "$baseline"
+            export GITHUB_WORKSPACE="$baseline"
+            project="$RUNNER_TEMP/deda-reference-100450-source"
+            flutter create --platforms=android --org com.diraq.ludo --project-name d_iraq_ludo "$project"
+            python3 tools/app_stability/app_package/prepare.py "$project" --variant candidate
+            for script in \
+              bind_weekly_stage13.py \
+              bind_active_id_boot_prewarm_stage14.py \
+              bind_active_id_measured_startup_stage16.py \
+              bind_weekly_private_trial_stage17.py \
+              bind_weekly_full_qa_stage18.py \
+              verify_rank_card_tap_stage19.py \
+              bind_weekly_admin_league_stage27.py \
+              bind_weekly_tasks_cta_stage28.py \
+              bind_weekly_100397_owner_real_scores.py \
+              bind_weekly_100398_after_level_xp.py \
+              bind_weekly_100399_community_bridge.py \
+              bind_weekly_100400_safe_score_retry.py \
+              bind_weekly_100402_firestore_direct.py \
+              bind_weekly_100403_first_open_gate.py \
+              bind_weekly_100404_inline_clock_and_freeze.py \
+              bind_weekly_100405_admin_live_read_only.py \
+              bind_weekly_100406_league_display_fixes.py \
+              bind_weekly_100407_full_avatar_shared_identity.py \
+              bind_weekly_100408_seven_owner_points.py \
+              bind_weekly_100409_single_verified_identity.py \
+              bind_weekly_100410_unified_active_id.py \
+              bind_weekly_100411_friend_copy_share.py \
+              bind_weekly_100413_owner_id_admin_response.py \
+              bind_weekly_100414_last_three.py \
+              bind_weekly_100418_legacy340_friend_active_compat.py; do
+              python3 "tools/app_stability/app_package/$script" "$project"
+            done
+            python3 tools/app_stability/app_package/guard_100436_parity_before_recovery.py "$project"
+            shopt -s nullglob
+            count=0
+            for source in "$GITHUB_WORKSPACE"/lib/deda_step2_*.dart "$GITHUB_WORKSPACE"/lib/deda_100429*.dart "$GITHUB_WORKSPACE"/lib/deda_100430*.dart "$GITHUB_WORKSPACE"/lib/deda_100431*.dart "$GITHUB_WORKSPACE"/lib/deda_100432*.dart "$GITHUB_WORKSPACE"/lib/deda_100433*.dart; do
+              target="$project/lib/$(basename "$source")"
+              test ! -e "$target" || { echo "BLOCK_SOURCE_OVERWRITE:$target"; exit 1; }
+              cp "$source" "$target"
+              count=$((count+1))
+            done
+            test "$count" -ge 30
+            python3 tools/app_stability/app_package/guard_100436_parity_before_recovery.py "$project" --staged-recovery
+            python3 tools/app_stability/app_package/merge_stage2_into_protected_100436.py "$project"
+            python3 tools/app_stability/app_package/merge_stage2_into_protected_100436.py "$project" --verify-only
+            python3 tools/app_stability/app_package/bind_admin_league_winners_prizes_100439.py "$project"
+            echo 'PASS_PRESERVED_OWNER_LOGIN_NOT_LOGGED'
+            python3 tools/app_stability/app_package/bind_smart_second_stage_account_100439.py "$project"
+            echo 'PASS_ORIGINAL_WALLET_SOURCE_UNMODIFIED'
+            python3 tools/app_stability/app_package/bind_gm_compensation_100m_100439.py "$project"
+            python3 tools/app_stability/app_package/bind_session_rescue_stage3_100441.py "$project"
+            test ! -e "$project/lib/deda_step1_google_settings_link_100439.dart"
+            python3 tools/app_stability/app_package/bind_session_rescue_friends_retry_100441.py "$project"
+            python3 tools/app_stability/app_package/bind_session_missing_owner_entry_100441.py "$project"
+            python3 qa/point1_existing_account_no_anonymous_uid_source_test.py
+            python3 tools/app_stability/app_package/bind_point2_section_session_guards_2026_11_17.py "$project"
+            python3 tools/app_stability/app_package/bind_unified_room_runtime_readonly_2026_11_17.py "$project"
+          )
+          echo "DEDA_REFERENCE_100450=$RUNNER_TEMP/deda-reference-100450-source" >> "$GITHUB_ENV"
+      - name: Reconstruct the complete protected DEDA app from existing branch recipe
+        shell: bash
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/deda-stage1-complete-source"
+          flutter create --platforms=android --org com.diraq.ludo --project-name d_iraq_ludo "$project"
+          python3 tools/app_stability/app_package/prepare.py "$project" --variant candidate
+          for script in \
+            bind_weekly_stage13.py \
+            bind_active_id_boot_prewarm_stage14.py \
+            bind_active_id_measured_startup_stage16.py \
+            bind_weekly_private_trial_stage17.py \
+            bind_weekly_full_qa_stage18.py \
+            verify_rank_card_tap_stage19.py \
+            bind_weekly_admin_league_stage27.py \
+            bind_weekly_tasks_cta_stage28.py \
+            bind_weekly_100397_owner_real_scores.py \
+            bind_weekly_100398_after_level_xp.py \
+            bind_weekly_100399_community_bridge.py \
+            bind_weekly_100400_safe_score_retry.py \
+            bind_weekly_100402_firestore_direct.py \
+            bind_weekly_100403_first_open_gate.py \
+            bind_weekly_100404_inline_clock_and_freeze.py \
+            bind_weekly_100405_admin_live_read_only.py \
+            bind_weekly_100406_league_display_fixes.py \
+            bind_weekly_100407_full_avatar_shared_identity.py \
+            bind_weekly_100408_seven_owner_points.py \
+            bind_weekly_100409_single_verified_identity.py \
+            bind_weekly_100410_unified_active_id.py \
+            bind_weekly_100411_friend_copy_share.py \
+            bind_weekly_100413_owner_id_admin_response.py \
+            bind_weekly_100414_last_three.py \
+            bind_weekly_100418_legacy340_friend_active_compat.py; do
+            python3 "tools/app_stability/app_package/$script" "$project"
+          done
+          python3 tools/app_stability/app_package/guard_100436_parity_before_recovery.py "$project"
+          shopt -s nullglob
+          count=0
+          for source in "$GITHUB_WORKSPACE"/lib/deda_step2_*.dart "$GITHUB_WORKSPACE"/lib/deda_100429*.dart "$GITHUB_WORKSPACE"/lib/deda_100430*.dart "$GITHUB_WORKSPACE"/lib/deda_100431*.dart "$GITHUB_WORKSPACE"/lib/deda_100432*.dart "$GITHUB_WORKSPACE"/lib/deda_100433*.dart; do
+            target="$project/lib/$(basename "$source")"
+            test ! -e "$target" || { echo "BLOCK_SOURCE_OVERWRITE:$target"; exit 1; }
+            cp "$source" "$target"
+            count=$((count+1))
+          done
+          test "$count" -ge 30
+          python3 tools/app_stability/app_package/guard_100436_parity_before_recovery.py "$project" --staged-recovery
+          python3 tools/app_stability/app_package/merge_stage2_into_protected_100436.py "$project"
+          python3 tools/app_stability/app_package/merge_stage2_into_protected_100436.py "$project" --verify-only
+          for script in bind_admin_league_winners_prizes_100439.py bind_smart_second_stage_account_100439.py bind_gm_compensation_100m_100439.py bind_session_rescue_stage3_100441.py bind_session_rescue_friends_retry_100441.py bind_session_missing_owner_entry_100441.py bind_point2_section_session_guards_2026_11_17.py bind_unified_room_runtime_readonly_2026_11_17.py; do
+            python3 "tools/app_stability/app_package/$script" "$project"
+          done
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'deda-stage1-complete-source'
+          specs={
+            'lib/deda_backend.dart':[
+              ('public', 'static Future<User> _ensurePublicUser()'),
+              ('owner', 'static Future<User> _ensureOwnerSessionForAccountKey('),
+              ('admin-login', 'static Future<bool> signInAdmin({'),
+              ('admin-logout', 'static Future<void> signOutAdmin() async {')],
+            'lib/deda_pin_auth.dart':[
+              ('anonymous-helper', 'static Future<User> _ensureAnonymousSession(')],
+          }
+          for file, targets in specs.items():
+              body=(root/file).read_text()
+              for label, marker in targets:
+                  at=body.find(marker)
+                  print('STAGE1_REVIEW_BEGIN',file,label,'found='+str(at >= 0))
+                  if at >= 0: print(body[at:at+6500])
+                  print('STAGE1_REVIEW_END',file,label)
+          PY
+          python3 tools/app_stability/app_package/bind_stable_single_session_stage1_2026_11_21.py "$project"
+          python3 tools/app_stability/app_package/bind_stable_single_session_stage1_2026_11_21.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_google_admin_isolation_2026_11_21.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_google_admin_isolation_2026_11_21.py "$project" --verify-only
+          # Admin 04/12 imports the existing UID guardian. Install the exact
+          # repository dependency before the read-only inventory, not after it.
+          for dependency in deda_stage02_lab_single_uid_2026_11_25.dart deda_stage03_lab_uid_storage_2026_11_25.dart deda_private_data_sync.dart deda_ordinary_read_timing.dart deda_step2_local_places_settings_evidence.dart deda_admin_league_live_data.dart; do
+            if test -e "$project/lib/$dependency"; then
+              cmp "$GITHUB_WORKSPACE/lib/$dependency" "$project/lib/$dependency"
+            else
+              cp "$GITHUB_WORKSPACE/lib/$dependency" "$project/lib/$dependency"
+            fi
+            cmp "$GITHUB_WORKSPACE/lib/$dependency" "$project/lib/$dependency"
+          done
+          python3 tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_friends_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_friends_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_weekly_league_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_weekly_league_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_tasks_quiz_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_tasks_quiz_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_home_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_home_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_bottom_navigation_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_bottom_navigation_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/bind_stage2_settings_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/bind_stage2_settings_2026_11_24.py "$project" --verify-only
+          python3 tools/app_stability/app_package/audit_stage2_map_foundation_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section gifts
+          python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section assistant
+          python3 tools/app_stability/app_package/bind_stage2_contact_draft_2026_11_24.py "$project"
+          python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section support
+          python3 tools/app_stability/app_package/audit_stage2_remaining_sections_100450_2026_11_24.py "$DEDA_REFERENCE_100450" "$project" --section login
+          # Read-only: examine the real reconstructed profile, never checked-in raw main.dart.
+          python3 tools/app_stability/app_package/audit_stage2_profile_full_2026_11_24.py "$project"
+          # Read-only check against the actual reconstructed profile appearance and bundled art.
+          python3 tools/app_stability/app_package/audit_stage2_profile_visual_parity_2026_11_24.py "$project"
+          echo "DEDA_STAGE1_SOURCE=$project" >> "$GITHUB_ENV"
+          echo 'PASS_PROTECTED_FULL_APPLICATION_SOURCE_SESSION_PATCH_APPLIED'
+      - name: Read-only comprehensive three-way source inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/audit_full_inventory_2026_11_24.py "$DEDA_REFERENCE_100450" "$DEDA_STAGE1_SOURCE" "$RUNNER_TEMP/deda-inventory" --baseline 2c14c5e23fcca50312289697043b03ffe094dc43 --head "$GITHUB_SHA"
+      - name: Stage01 triage all duplicate fingerprints and quarantine production configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/review_unified_stage01_inventory_2026_11_24.py "$DEDA_REFERENCE_100450" "$DEDA_STAGE1_SOURCE" "$RUNNER_TEMP/deda-inventory/inventory.json"
+      - name: Assemble all UID bindings for focused offline phone tests
+        run: |
+          set -euo pipefail
+          (cd "$DEDA_STAGE1_SOURCE" && flutter pub get && flutter precache --linux)
+          python3 tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py "$DEDA_STAGE1_SOURCE" --stage04-lab
+          python3 tools/app_stability/app_package/bind_stage2_friends_2026_11_24.py "$DEDA_STAGE1_SOURCE" --stage04-lab
+          python3 tools/app_stability/app_package/bind_stage2_weekly_league_2026_11_24.py "$DEDA_STAGE1_SOURCE" --stage04-lab
+          python3 tools/app_stability/app_package/bind_stage2_store_2026_11_27.py "$DEDA_STAGE1_SOURCE"
+          python3 tools/app_stability/app_package/bind_stage2_gifts_2026_11_28.py "$DEDA_STAGE1_SOURCE"
+          python3 tools/app_stability/app_package/bind_stage04_tasks_2026_11_28.py "$DEDA_STAGE1_SOURCE"
+          python3 tools/app_stability/app_package/bind_stage04_map_2026_11_28.py "$DEDA_STAGE1_SOURCE"
+          python3 tools/app_stability/app_package/bind_stage04_settings_2026_11_29.py "$DEDA_STAGE1_SOURCE"
+          python3 tools/app_stability/app_package/bind_stage04_assistant_2026_11_29.py "$DEDA_STAGE1_SOURCE"
+          python3 tools/app_stability/app_package/bind_stage04_support_2026_11_29.py "$DEDA_STAGE1_SOURCE"
+      - name: Bind phase 01 hold into the complete assembled DEDA entry and repeat isolated hold test
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/stage01_lab_bind_full_2026_11_25.py "$DEDA_STAGE1_SOURCE"
+          unset LAB_CONFIG
+          cd "$DEDA_STAGE1_SOURCE"
+          flutter_bin="$(command -v flutter)"
+          sudo -n unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded test/deda_stage01_full_entry_hold_test.dart
+          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
+          echo 'Previously verified package checks: run 52360063038; source hold test repeated above.'
+      - name: Bind guarded phase 02 entry into full app, repeat offline isolated test
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/stage02_lab_bind_entry_2026_11_25.py "$DEDA_STAGE1_SOURCE" full-offline
+          unset LAB_CONFIG
+          python3 -m venv "$RUNNER_TEMP/deda-qa-icon-venv"
+          "$RUNNER_TEMP/deda-qa-icon-venv/bin/python" -m pip install --disable-pip-version-check Pillow==11.3.0
+          "$RUNNER_TEMP/deda-qa-icon-venv/bin/python" tools/app_stability/app_package/prepare_deda_qa_launcher_2026_11_27.py "$DEDA_STAGE1_SOURCE"
+          cd "$DEDA_STAGE1_SOURCE"
+          flutter_bin="$(command -v flutter)"
+          sudo -n unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_AUTH_RUNTIME=true test/deda_stage02_full_entry_test.dart
+          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$flutter_bin"
+          echo 'Previously verified package checks: run 52360063038; offline entry test repeated above.'
+      - name: Prepare original full isolated Android runtime source
+        if: github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+        run: |
+          set -euo pipefail
+          python3 tools/app_stability/app_package/stage02_lab_bind_entry_2026_11_25.py "$DEDA_STAGE1_SOURCE" full-home
+          unset LAB_CONFIG
+          cd "$DEDA_STAGE1_SOURCE"
+          grep -Fxq "import 'deda_stage2_isolated_admin_dashboard_2026_11_21.dart';" lib/main.dart
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_stage02_lab_entry_2026_11_25.dart
+          echo 'Full-home binder and analysis repeated; previous debug packaging check passed in 52360063038.'
+      - name: Verify Google registration before compiling phone QA
+        if: env.DEDA_PHONE_SCOPE == 'ordinary-google-home-settings'
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import json, os, re
+          cfg = json.loads(os.environ['LAB_CONFIG'])
+          project = cfg.get('project_info', {})
+          assert project.get('project_id') == 'deda-qa-uid-lab-20261108'
+          assert str(project.get('project_number')) == '180856267046'
+          separate = os.environ.get('DEDA_PHONE_SEPARATE') == 'true'
+          package = 'com.deda.qa.uiddevice' if separate else 'com.diraq.ludo.d_iraq_ludo'
+          app_id = ('1:180856267046:android:4c5670efc62169738121e7' if separate
+                    else '1:180856267046:android:058b127011467cd48121e7')
+          apps = [c for c in cfg.get('client', [])
+                  if c.get('client_info', {}).get('android_client_info', {}).get('package_name') == package
+                  and c.get('client_info', {}).get('mobilesdk_app_id') == app_id]
+          assert len(apps) == 1, f'isolated Firebase Android registration count: {len(apps)} (expected 1)'
+          clients = apps[0].get('oauth_client', [])
+          web = {c['client_id'] for c in clients if c.get('client_type') == 3
+                 and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', c.get('client_id', ''))}
+          # Some SDK exports retain the same Android app's Web client in appinvite metadata.
+          if not web:
+              appinvite = apps[0].get('services', {}).get('appinvite_service', {})
+              web = {c['client_id'] for c in appinvite.get('other_platform_oauth_client', [])
+                     if c.get('client_type') == 3
+                     and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', c.get('client_id', ''))}
+          android = {c['android_info']['certificate_hash'].lower()
+                     for c in clients if c.get('client_type') == 1
+                     and c.get('android_info', {}).get('package_name') == package
+                     and re.fullmatch(r'[0-9a-fA-F]{40}', c.get('android_info', {}).get('certificate_hash', ''))}
+          print(f'Phone QA registration: Google web clients={len(web)}; Android fingerprints={len(android)}')
+          assert len(web) == 1, 'isolated Android app config must contain one Google Web OAuth client'
+          assert android, 'isolated Android app config has no registered Android signing fingerprint'
+          if os.environ.get('DEDA_PHONE_SECTIONS_QA') == 'true':
+              assert separate, 'sections QA must never share the production package'
+              # The owner's refreshed QA export confirms the signing SHA-1 for this
+              # exact isolated app. The runner's older JSON is retained for SDK
+              # configuration, but its Web client must match the reviewed export.
+              import hashlib
+              if 'f5d7e13309be6f7af76798a60d72bac880005c58' not in android:
+                  assert hashlib.sha256(next(iter(web)).encode('ascii')).hexdigest() == (
+                      '07dfd66dfa7eebd8d2889062de04f67432a91ba72fe183d54e468e1e2336b0b6'), (
+                      'stored Google Web client differs from the reviewed isolated app export')
+                  assert package == 'com.deda.qa.uiddevice'
+                  assert app_id == '1:180856267046:android:4c5670efc62169738121e7'
+                  print('PASS_REVIEWED_QA_GOOGLE_EXPORT_AND_EXISTING_WEB_CLIENT_MATCH')
+          from pathlib import Path
+          Path(os.environ['RUNNER_TEMP'], 'deda-google-web-client.txt').write_text(next(iter(web)))
+          PY
+      - name: Bind original 100474 Google phone entry without Android packaging
+        env:
+          LAB_CONFIG: ${{ secrets.DEDA_STAGE01_LAB_CONFIG }}
+        run: |
+          set -euo pipefail
+          cd "$DEDA_STAGE1_SOURCE"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          def once(s,a,b):
+              assert s.count(a)==1, 'missing/duplicate owner UI anchor: '+a[:80]
+              return s.replace(a,b,1)
+          main=Path('lib/main.dart')
+          m=main.read_text()
+          m=once(m,"import 'package:flutter/material.dart';",
+              "import 'package:flutter/material.dart';\n"
+              "import 'deda_google_first_entry.dart' show DedaVerifiedGoogleHome, DedaSignedGoogleChooser, enterDedaWithGoogle;\n"
+              "import 'deda_google_account_session.dart' show dedaOrdinaryGoogleHomeLabEnabled;\n"
+              "import 'deda_stable_google_login_2026_11_21.dart' as signedGoogle;")
+          m=once(m,'    this.openExistingOriginalAfterExplicitConsent = false,',
+              '    this.openExistingOriginalAfterExplicitConsent = false,\n'
+              '    this.verifiedGoogleHome,\n'
+              '    this.qaGoogleRestoreFailed = false,')
+          m=once(m,'  final bool openExistingOriginalAfterExplicitConsent;',
+              '  final bool openExistingOriginalAfterExplicitConsent;\n'
+              '  final DedaVerifiedGoogleHome? verifiedGoogleHome;\n'
+              '  final bool qaGoogleRestoreFailed;')
+          a=m.index('class _LoginPageState ')
+          z=m.index('\nclass ',a+len('class _LoginPageState '))
+          region=m[a:z]
+          hold="    if (DedaStage03LabStorage.enabled) return const Scaffold(body: Center(\n      child: Text('DEDA_QA_SESSION_HELD_REOPEN_APP')));\n"
+          region=once(region,hold,'')
+          build=region.index('  Widget build(BuildContext context) {')
+          body=region[build:]
+          phone=body.index('controller: phoneController,')
+          # Replace only the contents of the credential card. Keep its original
+          # container, background, header, language switch and category strip.
+          card=body.rindex('child: Column(',0,phone)
+          children=body.index('children: [',card)+len('children: [')
+          indent=re.search(r'(?m)^([ ]*)children: \[',body[card:phone]).group(1)
+          end=body.index('\n'+indent+'],',phone)
+          assert 'onPressed:' in body[children:end] and 'login' in body[children:end]
+          body=body[:children]+"""
+                              SizedBox(
+                                width: double.infinity,
+                                height: 56,
+                                child: FilledButton(
+                                  onPressed: _ownerBusy ? null : _ownerGoogleLogin,
+                                  style: FilledButton.styleFrom(backgroundColor: _dedaGreen,
+                                      foregroundColor: Colors.white),
+                                  child: _ownerBusy
+                                      ? Semantics(liveRegion: true, child: Text(_ownerGoogleFeedback()))
+                                      : Text(dedaText('متابعة بحساب Google', 'Continue with Google')),
+                                ),
+                              ),
+                              if (widget.qaGoogleRestoreFailed && !_ownerBusy)
+                                Padding(padding: const EdgeInsets.only(top: 8),
+                                  child: Text(dedaText(
+                                    'تعذّرت استعادة جلستك. اضغط متابعة للمحاولة مرة ثانية.',
+                                    'Could not restore your session. Tap Continue to try again.'))),"""+body[end:]
+          assert 'TextField(' not in body and body.count('Continue with Google') == 1
+          region=region[:build]+body
+          region=once(region,'  Future<void> login() async {',"""  bool _ownerBusy = false;
+            String _ownerGoogleStep = 'entry';
+
+            String _ownerGoogleFeedback() => switch (_ownerGoogleStep) {
+              'google' => dedaText('جارٍ فتح اختيار حساب Google…', 'Opening Google account selection…'),
+              'home' => dedaText('جارٍ فتح ديدا بنفس الحساب…', 'Opening DEDA with the same account…'),
+              _ => dedaText('جارٍ التحقق من حسابك…', 'Verifying your account…'),
+            };
+
+            Future<void> _ownerGoogleLogin() async {
+              if (_ownerBusy || !mounted) return;
+              setState(() {
+                _ownerGoogleStep = 'entry';
+                _ownerBusy = true;
+              });
+              var qaStep = 'entry';
+              try {
+                final receiver = widget.verifiedGoogleHome;
+                if (dedaOrdinaryGoogleHomeLabEnabled) {
+                  if (receiver == null) {
+                    throw StateError('ordinary-google-home-renderer-not-bound');
+                  }
+                  final auth = FirebaseAuth.instance;
+                  await enterDedaWithGoogle(context,
+                    auth: auth,
+                    login: signedGoogle.DedaStableGoogleLogin(
+                      auth: auth,
+                      credentialProvider: DedaSignedGoogleChooser(
+                        stage02Lab.chooseOwnerGoogleCredential),
+                    ),
+                    isArabic: DedaLanguageState.isArabic,
+                    openHome: receiver,
+                    onQaStep: (step) {
+                      qaStep = step;
+                      if (mounted && _ownerBusy && _ownerGoogleStep != step) {
+                        setState(() => _ownerGoogleStep = step);
+                      }
+                    },
+                  );
+                } else {
+                  await stage02Lab.openOwnerSession(googleLogin: true);
+                }
+              } catch (error) {
+                const qa = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_DIAGNOSTICS');
+                const detailed = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_ERROR_CODE');
+                const sdkCode = bool.fromEnvironment('DEDA_SIGNED_GOOGLE_SDK_CODE');
+                final marker = qa && dedaOrdinaryGoogleHomeLabEnabled
+                    ? ' ⁦[${signedGoogle.dedaGoogleQaMarker(qaStep, error, detailed: detailed, sdkCode: sdkCode)}]⁩' : '';
+                if (mounted) _showLoginMessage('تعذر فتح الحساب. حاول مرة أخرى.$marker',
+                    'Could not open your account. Please try again.$marker');
+              } finally {
+                if (mounted) setState(() => _ownerBusy = false);
+              }
+            }
+
+            Future<void> login() async {
+              if (DedaStage03LabStorage.enabled) {
+                await _ownerGoogleLogin();
+                return;
+              }""")
+          region=once(region,'  void _openExistingAccount() {',"""  void _openExistingAccount() {
+              if (DedaStage03LabStorage.enabled) {
+                unawaited(_ownerGoogleLogin());
+                return;
+              }""")
+          # The old account-creation route must not be reachable in this
+          # single-existing-UID candidate, including from a deferred callback.
+          old_init='    if (widget.openExistingOriginalAfterExplicitConsent) {'
+          region=once(region,old_init,'    if (!DedaStage03LabStorage.enabled && widget.openExistingOriginalAfterExplicitConsent) {')
+          m=m[:a]+region+m[z:]
+          if os.environ['DEDA_PHONE_SCOPE'] == 'ordinary-google-home-settings':
+              m=once(m,"    if(widget.ordinaryGoogleSession!=null) return; // Never enter the phone logout path.", """    final session = widget.ordinaryGoogleSession;
+                  if (session != null) {
+                    if (_settingsUidBusy || !mounted) return;
+                    _settingsUidBusy = true;
+                    try {
+                      final confirmed = await showDialog<bool>(context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          title: Text(dedaText('تسجيل الخروج', 'Sign out')),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+                                child: Text(dedaText('إلغاء', 'Cancel'))),
+                            TextButton(onPressed: () => Navigator.pop(dialogContext, true),
+                                child: Text(dedaText('تسجيل الخروج', 'Sign out'))),
+                          ],
+                        ));
+                      if (confirmed == true && mounted) await stage02Lab.signOutOrdinaryGoogle(session);
+                    } catch (_) {
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(dedaText('تعذّر تسجيل الخروج. حاول مرة ثانية.',
+                          'Could not sign out. Try again.'))));
+                    } finally {
+                      _settingsUidBusy = false;
+                    }
+                    return;
+                  }""")
+              m=once(m,'onTap: widget.ordinaryGoogleSession == null ? _logoutPersonalAccount : null,',
+                  'onTap: _logoutPersonalAccount,')
+          main.write_text(m)
+          entry=Path('lib/deda_stage02_lab_entry_2026_11_25.dart')
+          import json, os
+          cfg=json.loads(os.environ['LAB_CONFIG'])
+          client_ids={
+              oauth['client_id']
+              for client in cfg.get('client', [])
+              if client.get('client_info', {}).get('android_client_info', {}).get('package_name')
+                  == 'com.diraq.ludo.d_iraq_ludo'
+              for oauth in client.get('oauth_client', [])
+              if oauth.get('client_type') == 3
+              and re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com',
+                               oauth.get('client_id', ''))
+          }
+          if os.environ['DEDA_PHONE_SCOPE'] == 'ordinary-google-home-settings':
+              web_client_id = Path(os.environ['RUNNER_TEMP'], 'deda-google-web-client.txt').read_text()
+              assert re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', web_client_id)
+          else:
+              assert len(client_ids)==1, 'signed package requires exactly one Google web client'
+              web_client_id=next(iter(client_ids))
+          e=("import 'package:google_sign_in/google_sign_in.dart' show GoogleSignIn;\n"
+             "import 'deda_stable_google_login_2026_11_21.dart' show DedaAndroidGoogleCredentialProvider;\n"
+             "import 'deda_google_first_entry.dart' show restoreDedaOrdinaryGoogleHome;\n"
+             +entry.read_text())
+          e=once(e,"import 'main.dart' show dedaOpenVerifiedLabHome;","import 'main.dart' show DedaApp, LoginPage, dedaOpenVerifiedLabHome, dedaOpenVerifiedGoogleHome;\n"
+              "import 'deda_google_account_session.dart' show dedaOrdinaryGoogleHomeLabEnabled;")
+          e=once(e,'    runApp(const MaterialApp(home: _LabPage()));',"""    final auth = FirebaseAuth.instance;
+              var qaGoogleRestoreFailed = false;
+              if (dedaOrdinaryGoogleHomeLabEnabled) {
+                final current = auth.currentUser;
+                final hadSavedGoogleSession = current != null && !current.isAnonymous &&
+                    current.providerData.any((p) => p.providerId == 'google.com');
+                if (hadSavedGoogleSession) {
+                  final rtl = WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'ar';
+                  runApp(MaterialApp(home: Scaffold(body: Center(child: Column(
+                    mainAxisSize: MainAxisSize.min, children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(rtl ? 'جارٍ استعادة جلسة ديدا…' : 'Restoring your DEDA session…'),
+                    ],
+                  )))));
+                }
+                var restoreStep = 'session';
+                final timer = Stopwatch()..start();
+                try {
+                  if (await restoreDedaOrdinaryGoogleHome(auth, dedaOpenVerifiedGoogleHome,
+                      onStage: (step) => restoreStep = step)) return;
+                  qaGoogleRestoreFailed = hadSavedGoogleSession;
+                  if (qaGoogleRestoreFailed) {
+                    debugPrint('DEDA_QA_RESTORE_NO_HOME $restoreStep ${timer.elapsedMilliseconds}ms');
+                  }
+                } catch (_) {
+                  // Keep the account untouched and distinguish this failure
+                  // from an intentional signed-out or first-time entry.
+                  qaGoogleRestoreFailed = true;
+                  debugPrint('DEDA_QA_RESTORE_HELD $restoreStep ${timer.elapsedMilliseconds}ms');
+                }
+              } else if (auth.currentUser != null) {
+                try {
+                  await openOwnerSession();
+                  return;
+                } catch (_) {
+                  // Keep the existing UID untouched; never create a fallback.
+                }
+              }
+              runApp(DedaApp(labHome: LoginPage(
+                qaGoogleRestoreFailed: qaGoogleRestoreFailed,
+                verifiedGoogleHome: dedaOrdinaryGoogleHomeLabEnabled
+                    ? dedaOpenVerifiedGoogleHome : null,
+              )));""")
+          e=once(e,"child: Text('BLOCKED_STAGE02_CONFIG_OR_AUTH_INIT')","child: Text('تعذر بدء تطبيق DEDA. تحقق من الاتصال وأعد فتح التطبيق.')")
+          e=once(e,'class _LabPage extends StatefulWidget {',"""// Real owner-facing entry reuses the existing authenticated UID guard.
+          Future<void> openOwnerSession({String? email, String? password,
+              bool linkGoogle = false, bool googleLogin = false}) async {
+            final auth = FirebaseAuth.instance;
+            DedaStage02LabSingleUid.requireLab(auth.app);
+            final current = auth.currentUser;
+            // Retry home admission with the existing verified Google session.
+            if (googleLogin && current != null) {
+              final resume = DedaAuthRuntime.capture();
+              if (current.uid != _uid || current.isAnonymous ||
+                  !current.providerData.any((p) => p.providerId == 'google.com')) {
+                throw StateError('google-login-active-session-mismatch');
+              }
+              final token = await current.getIdTokenResult(true)
+                  .timeout(const Duration(seconds: 15));
+              DedaAuthRuntime.checkSnapshot(resume);
+              if (token.signInProvider != 'google.com' ||
+                  auth.currentUser?.uid != _uid) {
+                throw StateError('google-login-active-session-mismatch');
+              }
+            } else if (googleLogin) {
+              final snapshot = DedaAuthRuntime.capture();
+              final credential = await chooseOwnerGoogleCredential();
+              if (credential == null) return;
+              await DedaAuthRuntime.run<void>(
+                kind: DedaSessionTransitionKind.ownerLogin,
+                origin: DedaSessionTransitionOrigin.userAction,
+                action: () async {
+                  DedaAuthRuntime.checkSnapshot(snapshot);
+                  DedaAuthRuntime.check();
+                  if (auth.currentUser != null) throw StateError('google-login-session-changed');
+                  await DedaAuthRuntime.controller.transition<UserCredential>(
+                    kind: DedaSessionTransitionKind.ownerLogin,
+                    action: () async {
+                      final result = await auth.signInWithCredential(credential);
+                      if (result.user?.uid != _uid || auth.currentUser?.uid != _uid ||
+                          result.additionalUserInfo?.isNewUser != false ||
+                          result.user?.providerData.any((p) => p.providerId == 'google.com') != true) {
+                        await auth.signOut();
+                        throw StateError('google-login-owner-mismatch');
+                      }
+                      return result;
+                    },
+                    accepts: (result, live) => result.user?.uid == _uid && live.uid == _uid,
+                  );
+                },
+              );
+            } else if (current == null) {
+              if (email == null || password == null) throw StateError('credentials-required');
+              await DedaStage02LabSingleUid.loginExisting(expectedUid: _uid,
+                  email: email, password: password, explicitUserAction: true);
+            } else if (email != null &&
+                email.trim() != DedaStage02LabSingleUid.approvedEmail) {
+              throw StateError('different-principal-not-allowed');
+            }
+            if (linkGoogle) {
+              final session = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+              final credential = await chooseOwnerGoogleCredential();
+              if (credential == null) return;
+              DedaAuthRuntime.checkSnapshot(session);
+              await DedaStage02LabSingleUid.linkExistingGoogle(
+                credential: credential, explicitOwnerConsent: true,
+              );
+            }
+            final snapshot = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+            final profile = await DedaStage03LabStorage.readProfile();
+            final p = profile.requireCurrent();
+            await DedaStage03LabStorage.readWalletCandidate(profile);
+            final friends = await DedaStage03LabStorage.readFriends();
+            final league = await DedaStage03LabStorage.readLeague();
+            final verified = await DedaStage02LabSingleUid.verifyServer(expectedUid: _uid);
+            DedaAuthRuntime.checkSnapshot(snapshot);
+            DedaAuthRuntime.checkSnapshot(verified);
+            if (p.uid != _uid || friends.requireCurrent().uid != _uid ||
+                league.requireCurrent().uid != _uid || p.displayName.trim().isEmpty) {
+              throw StateError('unified-owner-data-not-verified');
+            }
+            profile.requireCurrent();
+            dedaOpenVerifiedLabHome(snapshot, p.displayName);
+          }
+
+          final _signedGoogleSignIn = GoogleSignIn(
+            scopes: <String>['email'], serverClientId: GOOGLE_WEB_CLIENT_PLACEHOLDER,
+          );
+
+          Future<OAuthCredential?> chooseOwnerGoogleCredential() async {
+            return DedaAndroidGoogleCredentialProvider(
+              googleSignIn: _signedGoogleSignIn,
+            ).chooseCredential();
+          }
+
+          Future<void> signOutOrdinaryGoogle(DedaAuthSnapshot session) async {
+            final auth = FirebaseAuth.instance;
+            DedaStage02LabSingleUid.requireLab(auth.app);
+            if (!dedaOrdinaryGoogleHomeLabEnabled || !DedaAuthRuntime.enabled ||
+                session.uid == null) {
+              throw StateError('ordinary-google-logout-not-available');
+            }
+            await DedaAuthRuntime.forSnapshot(session,
+              kind: DedaSessionTransitionKind.logout,
+              action: () async {
+                final user = auth.currentUser;
+                if (user == null || user.uid != session.uid || user.isAnonymous ||
+                    !user.providerData.any((p) => p.providerId == 'google.com')) {
+                  throw StateError('ordinary-google-logout-session-changed');
+                }
+                // Clear local chooser selection only. Never disconnect/revoke
+                // Google or delete the Firebase account or DEDA data.
+                await _signedGoogleSignIn.signOut();
+                DedaAuthRuntime.checkSnapshot(session);
+                await DedaAuthRuntime.signOut(auth);
+              });
+            if (auth.currentUser != null) {
+              throw StateError('ordinary-google-logout-not-confirmed');
+            }
+            runApp(DedaApp(labHome: LoginPage(
+              verifiedGoogleHome: dedaOpenVerifiedGoogleHome,
+            )));
+          }
+
+          class _LabPage extends StatefulWidget {""")
+          # Drop the unreachable diagnostic renderer entirely from the
+          # owner candidate, including the CI-only password-file route.
+          i=e.index('class _LabPage extends StatefulWidget {')
+          e=e[:i]
+          e=e.replace("import 'dart:io';\n",'').replace("const _runner = bool.fromEnvironment('DEDA_STAGE02_DISPOSABLE_RUNNER');\n",'')
+          assert '_LabPage' not in e and 'OPEN_DEDA' not in e and 'LOGIN_EXISTING' not in e
+          assert 'verifiedGoogleHome: dedaOrdinaryGoogleHomeLabEnabled' in e
+          assert 'DedaStage02LabSingleUid.verifyServer' in e
+          entry.write_text(once(e,'GOOGLE_WEB_CLIENT_PLACEHOLDER',json.dumps(web_client_id)))
+          PY
+      - name: Apply isolated phone overlay and check Flutter sources without signing
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,pathlib
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100475-lab-overlay.py?ref=08739942ad9beda42e31cfc953bd1c30c0f83bc2",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
+              pathlib.Path(os.environ['RUNNER_TEMP'],'phone.py').write_bytes(response.read())
+          PY
+          unset PRIVATE
+          python3 "$RUNNER_TEMP/phone.py" "$DEDA_STAGE1_SOURCE"
+      - name: Apply isolated phone overlay and check Flutter sources without signing
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,pathlib
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100476-lab-overlay.py?ref=ae8dc1fad2d51c84690903948a733f7362718ebb",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
+              pathlib.Path(os.environ['RUNNER_TEMP'],'phone476.py').write_bytes(response.read())
+          PY
+          unset PRIVATE
+          python3 "$RUNNER_TEMP/phone476.py" "$DEDA_STAGE1_SOURCE"
+      - name: Apply isolated phone overlay and check Flutter sources without signing
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,pathlib
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-post-100476-review.py?ref=cbd7f904f618050d2f54755ac284138b282fe6a1",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
+              pathlib.Path(os.environ['RUNNER_TEMP'],'review.py').write_bytes(response.read())
+          PY
+          unset PRIVATE
+          python3 "$RUNNER_TEMP/review.py" "$DEDA_STAGE1_SOURCE"
+          cd "$DEDA_STAGE1_SOURCE"
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_100377_my_store_page_staged.dart lib/deda_stage2_isolated_admin_dashboard_2026_11_21.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
+      - name: Exercise phone-width widgets offline with fake data only
+        run: |
+          set -euo pipefail
+          cd "$DEDA_STAGE1_SOURCE"
+          sudo -n unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true --dart-define=DEDA_STAGE04_STORE_LAB=true --dart-define=DEDA_STAGE04_TASKS_LAB=true test/phone_100475_test.dart test/phone_100476_test.dart test/phone_100476_cards_test.dart test/style_boot_test.dart test/style_entry_test.dart
+          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$(command -v flutter)"
