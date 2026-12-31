@@ -1068,6 +1068,21 @@ jobs:
           PY
           unset PRIVATE
           python3 "$RUNNER_TEMP/phone.py" "$DEDA_STAGE1_SOURCE"
+      - name: Apply isolated phone overlay and check Flutter sources without signing
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,pathlib
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100476-lab-overlay.py?ref=bf9f1d666c100354cca977870c93c6d4411ac0b1",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
+              pathlib.Path(os.environ['RUNNER_TEMP'],'phone476.py').write_bytes(response.read())
+          PY
+          unset PRIVATE
+          python3 "$RUNNER_TEMP/phone476.py" "$DEDA_STAGE1_SOURCE"
           cd "$DEDA_STAGE1_SOURCE"
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/main.dart lib/deda_100377_my_store_page_staged.dart lib/deda_stage2_isolated_admin_dashboard_2026_11_21.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
       - name: Exercise phone-width widgets offline with fake data only
@@ -1078,55 +1093,5 @@ jobs:
             set -euo pipefail
             ip link set lo up
             test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true --dart-define=DEDA_STAGE04_STORE_LAB=true test/phone_100475_test.dart
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true --dart-define=DEDA_STAGE04_STORE_LAB=true test/phone_100475_test.dart test/phone_100476_test.dart
           ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$(command -v flutter)"
-      - name: Compare 100475 widget code only in encrypted private diagnostic bundle
-        run: |
-          set -euo pipefail
-          cd "$DEDA_STAGE1_SOURCE"
-          cat > "$RUNNER_TEMP/review.pem" <<'PEM'
-          -----BEGIN CERTIFICATE-----
-          MIIEOzCCAqOgAwIBAgIUI3ZphzGz5I1V+gEgainS0vVqT78wDQYJKoZIhvcNAQEL
-          BQAwLTErMCkGA1UEAwwiREVEQSAxMDA0NzUgcHJpdmF0ZSBvd25lciB0cmFuc2Zl
-          cjAeFw0yNjEyMzExMTAxMjNaFw0yNzAxMDcxMTAxMjNaMC0xKzApBgNVBAMMIkRF
-          REEgMTAwNDc1IHByaXZhdGUgb3duZXIgdHJhbnNmZXIwggGiMA0GCSqGSIb3DQEB
-          AQUAA4IBjwAwggGKAoIBgQChUTuDXVPjE78CO0+TPjfB3Kp0VWgiLetge4cOAw8D
-          zq4uZJHMtGyTmkVXTt0tvJLxHh2KRW5aqz8S0FFmcptLCp0jg5FfTIRnAX3/ab47
-          q7824WCDqAiacRi0n0Gc9/oJF9TqaVLRnHjtmH/SLSjFVBJJ1354VBLs+BIY/v1C
-          Zlzavq/XkJgwqMhz5Mty2sGV/AUy6auzhe5AQGYZumhG5bU5B/s1AMbusZ81XOON
-          30crHqww7OYP/0hvxmfM7u6BUS1VsrsFlyssCryuf8pYAUybVXgEqWMfUXBXOEXN
-          22bvWn/WRt7UTEENiRLioLnBNLMx8dzIQLG/P9/1e7hwUz7DM/ANpLUiM/26rUBk
-          Jv77cu/EwReTnoW1kILqmgpfmxJ/l/4u/V+Rsnvuc8SDzVBjZ1szCAoCn8/nr2LM
-          0BMVh7BxW95yLYTP83NRPevLFJodVEfOTDcGnDsdjcFMY/HlJ2chlIGRGPA4DpcX
-          0V1AMfvTfB3WXruh6rUuE7sCAwEAAaNTMFEwHQYDVR0OBBYEFBm8kNnA8iaXeQE+
-          VorzZ/139Ic7MB8GA1UdIwQYMBaAFBm8kNnA8iaXeQE+VorzZ/139Ic7MA8GA1Ud
-          EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBABYdxNM4A3oy3G8VYBK1tMgb
-          BOuijI2uByzuaQmJQzsonpXFs2fHcOP8jgosB+GQ2xL5m0lPCmEMtIWGzAY5U/Y+
-          kD4BO9+j5xtsteIeo6VgguqoM3tt+n3duBxICZ2PUDH5I1L4seq34OJJpj7qo72K
-          zRhM/kwGghZKnu8wXahztkgEXWe9e/wuv1tIgJvSH3BE2o6LLhpaGm0hqrULKRgs
-          4e8m0bJW48oQj0LfMXLt4JrXDQ7Biol7QKc9tzqBhFyKXH9F8R/iLZ08fx8gCClf
-          j94Br+VoDslobhr2VPUJvLJlSjyLlnaCTTenVwTkHWK4wcx2urqOyDuTpj5EYH0m
-          y0E+XKfbbM2utSwiLh66/gApnxTufUTVTP+PAZEJ41Hlh2bg+W/ggw/0SktzHLvy
-          w/GKvlr8RCTUkN+WJG1n85Ql7d4pj/gw4BCTWHNuhI8PQyU8ufOHO8nhu4e0a5cV
-          6DkwCswx5sajfWeHSVb/K0RyLcjjxCeg3Fc+difXjg==
-          -----END CERTIFICATE-----
-          PEM
-          python3 - <<'PY' | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$RUNNER_TEMP/widgets.cms" "$RUNNER_TEMP/review.pem"
-          import re,json,pathlib
-          m=pathlib.Path('lib/main.dart').read_text()
-          output={}
-          for name in ['_HomePageState','_DedaStylePageState','_MapReadyPageState','_DedaProfilePhase2PageState','_DedaSocialHubPageState','_DedaUnifiedCurrencyStripState','_DedaVerifiedLabRootState']:
-              if 'class '+name+' ' in m:
-                  body=m.split('class '+name+' ',1)[1].split('\nclass ',1)[0]
-                  output[name]=body
-          storage=pathlib.Path('lib/deda_stage03_lab_uid_storage_2026_11_25.dart').read_text()
-          output['storage']=storage
-          data=json.dumps(output)
-          assert not re.search(r'AIza|BEGIN PRIVATE KEY|apps\.googleusercontent\.com|ghp_',data)
-          print(data)
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: deda-100475-verified-widget-review
-          path: ${{ runner.temp }}/widgets.cms
-          retention-days: 1
