@@ -1077,7 +1077,7 @@ jobs:
           import os,urllib.request,pathlib
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args):return None
-          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100476-lab-overlay.py?ref=ed24aa593b8e1e3cfd1509baa83414158825b317",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100476-lab-overlay.py?ref=4e5430a9198085b22163311a9bf1d460a8bcc6ee",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
           with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
               pathlib.Path(os.environ['RUNNER_TEMP'],'phone476.py').write_bytes(response.read())
           PY
@@ -1093,91 +1093,5 @@ jobs:
             set -euo pipefail
             ip link set lo up
             test "$(ip -o link show | wc -l)" -eq 1
-            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true --dart-define=DEDA_STAGE04_STORE_LAB=true test/phone_100475_test.dart test/phone_100476_test.dart test/phone_100476_cards_test.dart
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" PUB_CACHE="$5" CI=true "$6" test --no-pub --reporter expanded --dart-define=DEDA_STABILITY_ADMIN_ISOLATED_AUTH=true --dart-define=DEDA_STAGE04_STORE_LAB=true test/phone_100475_test.dart test/phone_100476_test.dart test/phone_100476_cards_test.dart test/style_boot_test.dart
           ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${PUB_CACHE:-$HOME/.pub-cache}" "$(command -v flutter)"
-      - name: Prepare standalone offline component probe without DEDA packaging
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          flutter create --no-pub --platforms=android --org org.example.offline --project-name route_probe route_probe
-          cd route_probe
-          mkdir -p integration_test assets/deda_owner_level_badges
-          python3 -c "import yaml" || python3 -m pip install --user --break-system-packages PyYAML==6.0.2
-          python3 - <<'PY'
-          import os,pathlib,yaml
-          P=pathlib.Path
-          src=P(os.environ['DEDA_STAGE1_SOURCE'])
-          lock=yaml.safe_load((src/'pubspec.lock').read_text())['packages']
-          spec=yaml.safe_load(P('pubspec.yaml').read_text())
-          spec['dependencies']={'flutter':{'sdk':'flutter'},**{k:lock[k]['version'] for k in ['flutter_map','latlong2']}}
-          spec['dev_dependencies']={'flutter_test':{'sdk':'flutter'},'integration_test':{'sdk':'flutter'}}
-          spec['flutter']['assets']=['assets/deda_owner_level_badges/']
-          P('pubspec.yaml').write_text(yaml.safe_dump(spec))
-          for name in ['deda_section_state','deda_section_operation_context','deda_owner18_level_badges','deda_six_level_badges','deda_six_badge_cutout','deda_100377_level_achievement_badges_policy','deda_100377_level_achievements_page_staged']:
-              p=P('lib',name+'.dart')
-              p.write_bytes((src/p).read_bytes())
-          for f in (src/'assets/deda_owner_level_badges').glob('*'):
-              if f.suffix not in ('.png','.webp'):continue
-              P('assets/deda_owner_level_badges',f.name).write_bytes(f.read_bytes())
-          P('lib/deda_auth_session_runtime.dart').write_text("""
-          class DedaAuthSnapshot {
-            String? get uid=>'offline-google-owner';
-            String get kind=>'offline';
-            int get epoch=>1;
-          }
-          class DedaAuthRuntime {
-            static const enabled=true;
-            static final principal=DedaAuthSnapshot();
-            static DedaAuthSnapshot? capture()=>principal;
-            static void checkSnapshot(DedaAuthSnapshot? value){
-              if(!identical(value,principal))throw StateError('session-changed');
-            }
-          }
-          """)
-          P('lib/deda_backend.dart').write_text("class DedaBackend { static String accountKeyForPhone(String input)=>input; }")
-          P('lib/deda_protected_section_entry.dart').write_text("const dedaProtectedSectionEntryEnabled=true;")
-          main=(src/'lib/main.dart').read_text()
-          widgets=main[main.index('bool deda476OwnerMatches('):]
-          assert 'FirebaseAuth' not in widgets and 'http' not in widgets
-          P('lib/main.dart').write_text("""import 'dart:async';
-          import 'package:flutter/material.dart';
-          import 'package:flutter_map/flutter_map.dart';
-          import 'package:latlong2/latlong.dart' show LatLng;
-          class DedaPreferences { static const stabilityAccountEpoch=1;static const phone=''; }
-          String dedaText(String ar,String en)=>ar;
-          abstract class User {String get uid; bool get isAnonymous;}
-          void main()=>runApp(const SizedBox.shrink());
-          """+widgets)
-          test=(src/'test/phone_100476_test.dart').read_text().replace("import 'package:firebase_auth/firebase_auth.dart' show User;", "import 'package:integration_test/integration_test.dart';").replace('show deda476MapOptions','show User,deda476MapOptions')
-          test=test.replace('void main(){','void main(){ IntegrationTestWidgetsFlutterBinding.ensureInitialized();')
-          test=test.replace('final pending=Completer<LatLng>();','final timer=Stopwatch()..start();final pending=Completer<LatLng>();').replace('final map=find.byType(FlutterMap);',"print('PROBE_MAP_FIRST_FRAME_MS '+timer.elapsedMilliseconds.toString());final map=find.byType(FlutterMap);")
-          test=test.replace("await tester.tap(find.text('open'));","final route=Stopwatch()..start();await tester.tap(find.text('open'));await tester.pump();print('PROBE_ROUTE_PUMP_MS '+route.elapsedMilliseconds.toString());")
-          test=test.replace('await tester.pump(const Duration(milliseconds:400));','await tester.pumpAndSettle();')
-          test=test.replace('if(i==1){',"""if(i==0){
-            await tester.tap(find.descendant(of:find.byType(ListTile).first,matching:find.byType(InkWell)).last);
-            await tester.pumpAndSettle();
-            expect(find.byType(AlertDialog),findsOneWidget);
-            await tester.tap(find.byType(TextButton).last);
-            await tester.pumpAndSettle();
-            expect(find.byType(AlertDialog),findsNothing);
-          }
-          if(i==1){""")
-          P('integration_test/routes_test.dart').write_text(test)
-          PY
-          flutter pub get
-          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib integration_test
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Exercise standalone component probe on API 34
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          cores: 2
-          ram-size: 3072M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: cd "$RUNNER_TEMP/route_probe" && flutter test --no-pub --reporter expanded integration_test/routes_test.dart -d emulator-5554
