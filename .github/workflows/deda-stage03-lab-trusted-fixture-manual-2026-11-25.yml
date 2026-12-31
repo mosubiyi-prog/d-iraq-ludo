@@ -5241,12 +5241,12 @@ jobs:
           import hashlib,json,os,subprocess,urllib.request
           from pathlib import Path
           token=os.environ.pop('PRIVATE')
-          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100474-integrated-gift-claim-and-owner-place-actions-wip.json?ref=353c2e443b48cd279d4b8ffed20534c7b91beb87'
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100474-existing-appcheck-style-and-manager-integration-wip.json?ref=547b61e44b351af146fbb3298cacc3d5d8b63f27'
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args):return None
           req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-verified-source-only'})
-          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as response: raw=response.read(218518)
-          assert len(raw)==218517 and hashlib.sha256(raw).hexdigest()=='526f38f91b9565c443a5ab320e14ec0a8ad4e140b18e59c17ad40099ed5c363d'
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as response: raw=response.read(218529)
+          assert len(raw)==218528 and hashlib.sha256(raw).hexdigest()=='f724c5c51410c2fec22a5fb18016d853ad123a03a0bcccb11002c2b56f1f9a48'
           bundle=json.loads(raw)
           p=Path(os.environ['RUNNER_TEMP'])/'deda-100474-source';p.mkdir()
           for name,v in bundle.items():
@@ -6173,10 +6173,10 @@ jobs:
           rules=get(rel)['source']['files'][0]['content']
           assert hashlib.sha256(rules.encode()).hexdigest()=='cfb360d970abcfe80d49e6c0d9499ee8e08d5b3d8d1a14bfdc62659e8dc75999'
           private=os.environ.pop('PRIVATE')
-          path='qa/deda-100474-integrated-gift-claim-and-owner-place-actions-wip.json'
-          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'+path+'?ref=353c2e443b48cd279d4b8ffed20534c7b91beb87',headers={'Authorization':'Bearer '+private,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100474-rule-emulator'})
-          with opener.open(req,timeout=30) as r:raw=r.read(218518)
-          assert len(raw)==218517 and hashlib.sha256(raw).hexdigest()=='526f38f91b9565c443a5ab320e14ec0a8ad4e140b18e59c17ad40099ed5c363d'
+          path='qa/deda-100474-existing-appcheck-style-and-manager-integration-wip.json'
+          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'+path+'?ref=547b61e44b351af146fbb3298cacc3d5d8b63f27',headers={'Authorization':'Bearer '+private,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100474-rule-emulator'})
+          with opener.open(req,timeout=30) as r:raw=r.read(218529)
+          assert len(raw)==218528 and hashlib.sha256(raw).hexdigest()=='f724c5c51410c2fec22a5fb18016d853ad123a03a0bcccb11002c2b56f1f9a48'
           data=json.loads(raw)
           for name,v in data.items():assert hashlib.sha256(v['text'].encode()).hexdigest()==v['sha256']
           marker='\n  match /databases/{database}/documents {'
