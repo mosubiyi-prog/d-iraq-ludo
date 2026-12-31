@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -7007,12 +7007,12 @@ jobs:
           print('PASS_NO_ACCOUNT_ROLE_IAM_OR_PRODUCTION_MUTATION',flush=True)
           PY
 
-  prove-100470-phone-incident-repairs-offline:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Test 100470 phone UID decoder and named admin SDK guard offline only'
+  verify-100472-phone-read-timing-offline:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Verify 100472 returning session and profile timing offline only'
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -7132,23 +7132,50 @@ jobs:
           subprocess.run(['git','diff','--check'],check=True)
           print('PASS_EXACT_PRIVATE_PHONE_REPAIR_CANDIDATES')
           PY
+      - name: Apply exact reviewed timing repair only
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess,urllib.request
+          from pathlib import Path
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100472-phone-read-timing-repair-bundle.json?ref=0db6f995360499c403e05ba150a9ec28ec67def2'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-read-timing-proof'})
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(13547)
+          assert len(raw)==13546 and hashlib.sha256(raw).hexdigest()=='65c875b7533389753c3a8cdb6f068f5ede1aa7feb4857b9fe3bec56c0b80b4d5'
+          b=json.loads(raw)
+          assert set(b)=={'read-timing-100472.patch','read_timing_probe.dart'}
+          p=Path(os.environ['RUNNER_TEMP'])/'deda-100472-read-timing';p.mkdir()
+          for name,v in b.items():
+              data=v['text'].encode()
+              assert hashlib.sha256(data).hexdigest()==v['sha256']
+              (p/name).write_bytes(data)
+          subprocess.run(['git','apply','--check',str(p/'read-timing-100472.patch')],check=True)
+          subprocess.run(['git','apply',str(p/'read-timing-100472.patch')],check=True)
+          subprocess.run(['git','diff','--check'],check=True)
+          (p/'deda_ordinary_read_timing.dart').write_bytes(Path('lib/deda_ordinary_read_timing.dart').read_bytes())
+          print('PASS_EXACT_PRIVATE_TIMING_PATCH')
+          PY
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.7'
           channel: stable
           cache: false
-      - name: Execute exact Dart transaction and app-set guards with fake I/O only
+      - name: Execute actual shared read timing helper and verify profile binder source
         run: |
           set -euo pipefail
-          p="$RUNNER_TEMP/deda-phone-regressions"
-          python3 "$p/emit-deda-100470-tasks-phone-probe.py" "$p/tasks.dart"
-          python3 "$p/emit-deda-100470-admin-guard-probe.py" "$p/admin.dart"
-          python3 "$p/emit-deda-100470-currency-phone-probe.py" "$p/currency.dart"
-          python3 -m unittest discover -s test -p test_deda_stage04_tasks_binding_2026_11_28.py -v
-          dart "$p/tasks.dart"
-          dart "$p/currency.dart"
-          dart "$p/admin.dart"
-          dart -DDEDA_SIGNED_GOOGLE_ADMIN_BOUND_QA=true -DDEDA_STABILITY_ADMIN_ISOLATED_AUTH=true "$p/admin.dart"
-          dart -DDEDA_SIGNED_GOOGLE_ADMIN_BOUND_QA=true -DDEDA_STABILITY_ADMIN_ISOLATED_AUTH=true -DDEDA_LAB_GOOGLE_HOME_PROJECTION=true -DEXPECTED_NAMED_MODE=true "$p/admin.dart"
-          echo 'PASS_SOURCE_BEHAVIOR_NO_REAL_AUTH_OR_DATA_WRITES'
-
+          dart "$RUNNER_TEMP/deda-100472-read-timing/read_timing_probe.dart"
+          python3 -m py_compile tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py
+          grep -Fq 'profileRead.timeout(DedaStage03LabStorage.ordinaryProfileReadBudget)' tools/app_stability/app_package/bind_stage2_profile_owner_2026_11_23.py
+          grep -Fq 'readIdentity: () => readDedaGoogleHomeIdentity(auth, proof, ordinaryHomeLab: true)' lib/deda_google_first_entry.dart
+          grep -Fq 'readOpening: () => DedaStage03LabStorage.readGoogleHomeOpening(proof)' lib/deda_google_first_entry.dart
+          echo PASS_SOURCE_WIRING
+      - name: Analyze changed application source without configuring or opening Firebase
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_ordinary_read_timing.dart lib/deda_google_first_entry.dart lib/deda_google_account_session.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
+          echo PASS_SOURCE_ONLY_NO_APK_NO_LIVE_MUTATION
