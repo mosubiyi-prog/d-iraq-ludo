@@ -5597,7 +5597,7 @@ jobs:
           python3 tools/app_stability/app_package/bind_stage2_google_admin_isolation_2026_11_21.py "$project" --verify-only
           # Admin 04/12 imports the existing UID guardian. Install the exact
           # repository dependency before the read-only inventory, not after it.
-          for dependency in deda_stage02_lab_single_uid_2026_11_25.dart deda_stage03_lab_uid_storage_2026_11_25.dart deda_private_data_sync.dart deda_step2_local_places_settings_evidence.dart deda_admin_league_live_data.dart; do
+          for dependency in deda_stage02_lab_single_uid_2026_11_25.dart deda_stage03_lab_uid_storage_2026_11_25.dart deda_private_data_sync.dart deda_ordinary_read_timing.dart deda_step2_local_places_settings_evidence.dart deda_admin_league_live_data.dart; do
             if test -e "$project/lib/$dependency"; then
               cmp "$GITHUB_WORKSPACE/lib/$dependency" "$project/lib/$dependency"
             else
