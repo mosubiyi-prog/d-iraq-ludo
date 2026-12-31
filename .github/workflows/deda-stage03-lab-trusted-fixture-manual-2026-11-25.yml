@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 current league no payout lab only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -4947,7 +4947,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Restore owner approved DEDA 100474 current league no payout lab only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -5241,12 +5241,12 @@ jobs:
           import hashlib,json,os,subprocess,urllib.request
           from pathlib import Path
           token=os.environ.pop('PRIVATE')
-          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100474-trusted-league-road-recovery-and-style-wip.json?ref=f0d6fd62313856e1ebaaf08f77ec780c2cb560c3'
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100474-integrated-gift-claim-and-owner-place-actions-wip.json?ref=353c2e443b48cd279d4b8ffed20534c7b91beb87'
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args):return None
           req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-verified-source-only'})
-          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as response: raw=response.read(193589)
-          assert len(raw)==193588 and hashlib.sha256(raw).hexdigest()=='9b0ad340c96f6dd5683055f8fb81293f45aab3babd6ab2232ed4154699b0dc85'
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as response: raw=response.read(218518)
+          assert len(raw)==218517 and hashlib.sha256(raw).hexdigest()=='526f38f91b9565c443a5ab320e14ec0a8ad4e140b18e59c17ad40099ed5c363d'
           bundle=json.loads(raw)
           p=Path(os.environ['RUNNER_TEMP'])/'deda-100474-source';p.mkdir()
           for name,v in bundle.items():
@@ -5265,7 +5265,7 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/deda-100474-source"
           cp tools/app_stability/progress_archive/reconcile-core.cjs "$work/"
-          node --test "$work/style-transaction.test.cjs" "$work/style-http.test.cjs" "$work/manager-place-archive.test.cjs" "$work/manager-support-archive.test.cjs" "$work/manager-identifier-grant.test.cjs" "$work/manager-road-recovery.test.cjs" "$work/manager-league-controls.test.cjs"
+          node --test "$work/style-transaction.test.cjs" "$work/style-http.test.cjs" "$work/manager-place-archive.test.cjs" "$work/manager-support-archive.test.cjs" "$work/manager-identifier-grant.test.cjs" "$work/manager-road-recovery.test.cjs" "$work/manager-league-controls.test.cjs" "$work/manager-place-deletion-notice.test.cjs" "$work/identifier-claim.test.cjs"
           dry="$work/worker-dry"
           mkdir -p "$dry/qa/stage03/vercel-rewards"
           cp qa/stage03/{uid-ownership-projection,ordinary-replacement-qa-handler,deda-100470-named-place-worker-candidate,deda-100470-named-support-worker-candidate,deda-100470-named-gift-worker-candidate,deda-100470-named-admin-transactions-v2-http}.cjs "$dry/qa/stage03/"
@@ -5276,6 +5276,7 @@ jobs:
           python3 "$work/wire-manager-identifier-grant.py" "$dry" "$work"
           python3 "$work/wire-manager-road-recovery.py" "$dry" "$work"
           python3 "$work/wire-manager-league-controls.py" "$dry" "$work"
+          python3 "$work/wire-manager-place-deletion-notice.py" "$dry" "$work"
           node --check "$dry/qa/stage03/uid-ownership-projection.cjs"
           node --check "$dry/qa/stage03/vercel-rewards/vercel-worker.cjs"
           node --check "$dry/qa/stage03/vercel-rewards/prepare-deployment.cjs"
@@ -6049,7 +6050,7 @@ jobs:
           echo PASS_100474_COMPILED_WIP_NO_SIGN_NO_LIVE_WRITES
 
   test-100474-lab-manager-candidate-emulator:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore owner approved DEDA 100474 original catalog and manager pool lab only'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore owner approved DEDA 100474 current league no payout lab only'
     permissions:
       contents: read
       id-token: write
@@ -6102,15 +6103,15 @@ jobs:
           rules=get(rel)['source']['files'][0]['content']
           assert hashlib.sha256(rules.encode()).hexdigest()=='cfb360d970abcfe80d49e6c0d9499ee8e08d5b3d8d1a14bfdc62659e8dc75999'
           private=os.environ.pop('PRIVATE')
-          path='qa/deda-100474-trusted-league-road-recovery-and-style-wip.json'
-          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'+path+'?ref=f0d6fd62313856e1ebaaf08f77ec780c2cb560c3',headers={'Authorization':'Bearer '+private,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100474-rule-emulator'})
-          with opener.open(req,timeout=30) as r:raw=r.read(193589)
-          assert len(raw)==193588 and hashlib.sha256(raw).hexdigest()=='9b0ad340c96f6dd5683055f8fb81293f45aab3babd6ab2232ed4154699b0dc85'
+          path='qa/deda-100474-integrated-gift-claim-and-owner-place-actions-wip.json'
+          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'+path+'?ref=353c2e443b48cd279d4b8ffed20534c7b91beb87',headers={'Authorization':'Bearer '+private,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100474-rule-emulator'})
+          with opener.open(req,timeout=30) as r:raw=r.read(218518)
+          assert len(raw)==218517 and hashlib.sha256(raw).hexdigest()=='526f38f91b9565c443a5ab320e14ec0a8ad4e140b18e59c17ad40099ed5c363d'
           data=json.loads(raw)
           for name,v in data.items():assert hashlib.sha256(v['text'].encode()).hexdigest()==v['sha256']
           marker='\n  match /databases/{database}/documents {'
           assert rules.count(marker)==1
-          for name in ['manager-card-read-overlay.rules','league-current-display-overlay.rules','manager-own-name-transaction-overlay.rules','manager-status-only-transaction-overlay.rules','manager-league-read-overlay.rules','manager-league-control-overlay.rules','manager-user-inspection-overlay.rules','manager-support-trash-read-overlay.rules','manager-original-catalog-read-overlay.rules']:
+          for name in ['manager-card-read-overlay.rules','league-current-display-overlay.rules','manager-own-name-transaction-overlay.rules','manager-status-only-transaction-overlay.rules','manager-league-read-overlay.rules','manager-league-control-overlay.rules','manager-user-inspection-overlay.rules','manager-support-trash-read-overlay.rules','manager-original-catalog-read-overlay.rules','ordinary-identifier-receipt-read-overlay.rules']:
               rules=rules.replace(marker,marker+'\n'+data[name]['text'],1)
           assert len(rules.encode())<256000
           work=Path(os.environ['RUNNER_TEMP'])/'deda-100474-rule-emulator';work.mkdir()
@@ -6332,6 +6333,202 @@ jobs:
         if: always()
         run: |
           rm -rf "$RUNNER_TEMP/deda-100474-owner-catalog"
+
+  restore-approved-100474-current-league-no-payout:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore owner approved DEDA 100474 current league no payout lab only'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check and apply pinned private source
+        env:
+          DEDA_QA_PINNED_PRIVATE_REV: '9dc32f709ad65c1b1ebb1f080f27dadb5d04c265'
+          DEDA_QA_SOURCE_READ_TOKEN: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_INTAKE'
+          """Verify the pinned DEDA QA bundle before handing the checkout to the signer."""
+          import base64
+          import gzip
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          BASE = '5dbf2e96b4607fea39be515944978b1da959080c'
+          REV = os.environ.pop('DEDA_QA_PINNED_PRIVATE_REV', '')
+          if len(REV) != 40 or any(c not in '0123456789abcdef' for c in REV):
+              sys.exit('DEDA_QA_PRIVATE_SOURCE_REV_NOT_PINNED')
+          PATCH_HASH = '4f754843cefb3140d35aab7f1b8550bf802489203bd91846da82efa9338a6b9c'
+          LIMIT = 1268577
+          URL = ('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/'
+                 'contents/qa/deda-unified-qa-rewards-candidate.patch.gz.b64?ref=' + REV)
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def fetch():
+              token = os.environ.pop('DEDA_QA_SOURCE_READ_TOKEN', '')
+              if not token:
+                  sys.exit('DEDA_QA_SOURCE_READ_PERMISSION_NOT_CONFIGURED')
+              try:
+                  request = Request(URL, headers={
+                      'Authorization': 'Bearer ' + token,
+                      'Accept': 'application/vnd.github.raw+json',
+                      'User-Agent': 'deda-pinned-qa-build'})
+                  with build_opener(NoRedirect).open(request, timeout=30) as result:
+                      raw = result.read(421662)
+                      if len(raw) != 421661:
+                          sys.exit('DEDA_QA_PRIVATE_SOURCE_TEXT_LENGTH_MISMATCH')
+                      return base64.b64decode(b''.join(raw.split()), validate=True)
+              except (OSError, HTTPError):
+                  sys.exit('DEDA_QA_PRIVATE_SOURCE_READ_FAILED')
+
+          def git(*args):
+              return subprocess.run(['git', *args], check=True, capture_output=True).stdout
+
+          def main():
+              mode = sys.argv[1:]
+              if mode and not (len(mode) == 2 and mode[0] == '--local-test'):
+                  sys.exit('USAGE: verify_and_apply.py [--local-test path]')
+              if git('rev-parse', 'HEAD').decode().strip() != BASE or git('status', '--porcelain'):
+                  sys.exit('DEDA_QA_EXACT_CLEAN_BASE_REQUIRED')
+              if mode:
+                  with Path(mode[1]).open('rb') as f:
+                      body = f.read(312138)
+              else:
+                  body = fetch()
+              if len(body) != 312137:
+                  sys.exit('DEDA_QA_BUNDLE_LENGTH_MISMATCH')
+              with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                  data = stream.read(LIMIT + 1)
+              if len(data) != LIMIT or hashlib.sha256(data).hexdigest() != PATCH_HASH:
+                  sys.exit('DEDA_QA_BUNDLE_DIGEST_MISMATCH')
+              with tempfile.TemporaryDirectory() as folder:
+                  patch = Path(folder) / 'input.patch'
+                  patch.write_bytes(data)
+                  git('apply', '--check', str(patch))
+                  git('apply', str(patch))
+                  git('diff', '--check')
+              print('PASS_DEDA_100470_PINNED_PRIVATE_SOURCE')
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except (subprocess.CalledProcessError, OSError):
+                  sys.exit('DEDA_QA_SOURCE_VALIDATION_FAILED')
+          PY_INTAKE
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Load exact private current week-only entry and test the write boundary
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,urllib.request
+          from pathlib import Path
+          token=os.environ.pop('PRIVATE')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def get(path,ref,size,digest):
+              req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/'+path+'?ref='+ref,
+                  headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github.raw+json','User-Agent':'deda-100474-current-week-only'})
+              with opener.open(req,timeout=25) as r:raw=r.read(size+1)
+              assert len(raw)==size and hashlib.sha256(raw).hexdigest()==digest
+              return raw
+          bundle=json.loads(get('qa/deda-100474-current-league-no-payout-wip.json','6931548525ddf744844569c921ad3930b22f60ee',8563,'30354cb37c72096974432926bdacfcc53847a85ba151271800b947177f57864f'))
+          for name in ['current-week-only.cjs','current-week-only.test.cjs']:
+              v=bundle[name];raw=v['text'].encode()
+              assert hashlib.sha256(raw).hexdigest()==v['sha256']
+              Path('qa/stage03/'+name).write_bytes(raw)
+          Path('qa/stage03/current-week-live-entry.cjs').write_bytes(get('qa/deda-100474-current-week-live-entry-no-payout.cjs','d34921658fd03dfc7c4615e9a4f38b91600410a2',4114,'759df0dc1472fc1f275475824b07909415836da73badde9d82bb648f42d1291a'))
+          PY
+          node --test qa/stage03/current-week-only.test.cjs
+          node --check qa/stage03/current-week-live-entry.cjs
+          npm install --prefix tests/firestore-rules --no-audit --no-fund --ignore-scripts --no-package-lock firebase-admin@13.0.0
+      - name: Existing lab rule reader only
+        id: rule
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Verify existing exact lab manager role bindings without logging their identifiers
+        env:
+          RULE: ${{ steps.rule.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib,json,os,re,urllib.request
+          from pathlib import Path
+          root='projects/deda-qa-uid-lab-20261108'
+          token=os.environ.pop('RULE')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def get(path):
+              assert path.startswith(root+'/')
+              req=urllib.request.Request('https://firebaserules.googleapis.com/v1/'+path,headers={'Authorization':'Bearer '+token})
+              with opener.open(req,timeout=30) as res:return json.load(res)
+          rel=get(root+'/releases/cloud.firestore')['rulesetName']
+          assert re.fullmatch(root+r'/rulesets/[A-Za-z0-9_-]+',rel)
+          rules=get(rel)['source']['files'][0]['content']
+          assert hashlib.sha256(rules.encode()).hexdigest()=='cfb360d970abcfe80d49e6c0d9499ee8e08d5b3d8d1a14bfdc62659e8dc75999'
+          def uid(name):
+              hits=re.findall(r'function\s+namedQaGoogleAdmin'+name+r'\(\)\s*\{\s*return\s+"([A-Za-z0-9_-]{6,128})";\s*\}',rules)
+              assert len(hits)==1;return hits[0]
+          p=Path(os.environ['RUNNER_TEMP'])/'deda-100474-current-week-binding.json'
+          p.write_text(json.dumps({'publicUid':uid('Public'),'actorUid':uid('Actor')}))
+          print('PASS_EXISTING_SCOPE_RULE_FINGERPRINT')
+          PY
+      - name: Existing QA worker data access for only current review and initialization
+        id: data
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Publish only current-week real standings, no historical payments
+        env:
+          DATA: ${{ steps.data.outputs.access_token }}
+          GCLOUD_PROJECT: deda-qa-uid-lab-20261108
+          GOOGLE_CLOUD_PROJECT: deda-qa-uid-lab-20261108
+          DEDA_SIGNED_LAB_COMMANDS_AUTHORIZED: isolated-android-qa
+          DEDA_OWNER_APPROVAL: restore-current-league-lab-only-no-payout
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$GITHUB_WORKSPACE/tests/firestore-rules/node_modules"
+          node qa/stage03/current-week-live-entry.cjs "$RUNNER_TEMP/deda-100474-current-week-binding.json"
+      - name: Destroy temporary manager scope copy
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deda-100474-current-week-binding.json"
 
   publish-google-only-manager-100472:
     if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish tested owner-approved Google-only manager read rules isolated QA'
