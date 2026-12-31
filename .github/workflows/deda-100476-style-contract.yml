@@ -1,0 +1,59 @@
+name: DEDA 100476 isolated style transport validation
+on:
+  push:
+    branches: [deda-100451-owner-admin-session-safe-repair-2026-11-20]
+    paths: ['.github/workflows/deda-100476-style-contract.yml']
+permissions:
+  contents: read
+jobs:
+  test-lab-only:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Check DEDA 100476 offline source only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: false
+      - name: Fetch pinned contract test data
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,urllib.request,pathlib
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100476-style-wire-test.json?ref=78c54e83594fb631bf77de4cb243dbef882f1bc6",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
+              pathlib.Path(os.environ['RUNNER_TEMP'],'wire.json').write_bytes(response.read())
+          PY
+          unset PRIVATE
+      - name: Exercise Dart client on loopback only
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir wire
+          cd wire
+          python3 - <<'PY'
+          import json,pathlib
+          data=json.load(open('../wire.json'))
+          assert set(data)=={'style-http.cjs','style-transaction.cjs','reconcile-core.cjs','server.cjs','read.dart'}
+          for k,v in data.items():pathlib.Path(k).write_text(v)
+          PY
+          cat > run.sh <<'RUN'
+          set -eu
+          node server.cjs &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          for n in {1..50}; do test -s port && break; sleep 0.1; done
+          test -s port
+          dart --enable-asserts read.dart
+          RUN
+          sudo -n unshare --net -- bash -c '
+            set -eu
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            exec setpriv --reuid "$1" --regid "$2" --init-groups env -i HOME="$3" PATH="$4" CI=true bash run.sh
+          ' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH"
