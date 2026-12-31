@@ -61,7 +61,7 @@ jobs:
   active-lab-rules-read-only:
     # Push reads only the lab Firestore Rules release and referenced ruleset.
     # No account mutations, deployments, private document reads or fixture execution.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 current league no payout lab only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event.head_commit.message != 'Build signed DEDA 100469 same-account resume recovery QA' && github.event.head_commit.message != 'Renew existing timed lab admin lease to 25 Dec 2300 Baghdad' && github.event.head_commit.message != 'Renew exact existing admin lease to 31 Dec 2300 Baghdad' && github.event.head_commit.message != 'Initialize only approved existing Google DEDA profile 100470' && github.event.head_commit.message != 'Publish exact existing-account full isolated QA rules 100470' && github.event.head_commit.message != 'Test 100470 compact full rules without any live changes' && github.event.head_commit.message != 'Recheck 100470 compact rules with correct isolated test projects' && github.event.head_commit.message != 'Recheck remaining seven 100470 rules tests with resolved test dependencies' && github.event.head_commit.message != 'Verify final two 100470 tests with independent clean emulators' && github.event.head_commit.message != 'Publish structurally checked compact existing-account QA rules 100470' && github.event.head_commit.message != 'Check Google compiler with verified 100470 routed authorization candidate' && github.event.head_commit.message != 'Verify unchanged isolated QA rules after compiler rejection 100470' && github.event.head_commit.message != 'Validate 100470 candidate compiler source without release or data access' && github.event.head_commit.message != 'Verify existing 100470 V2 scope for encrypted lab configuration transfer only' && github.event.head_commit.message != 'Publish checked complete 100470 V2 rules to isolated lab' && github.event.head_commit.message != 'Publish owner-approved fixed fixture isolation for 100470 only in lab' && github.event.head_commit.message != 'Build signed full DEDA 100470 isolated QA only' && github.event.head_commit.message != 'Read-only 100470 phone incident exact existing account checks' && github.event.head_commit.message != 'Test 100470 phone UID decoder and named admin SDK guard offline only' && github.event.head_commit.message != 'Build signed DEDA 100471 phone incident repairs isolated QA only' && github.event.head_commit.message != 'Test approved Google-only QA manager read scope without live changes' && github.event.head_commit.message != 'Publish tested owner-approved Google-only manager read rules isolated QA' && github.event.head_commit.message != 'Build signed DEDA 100472 Google-only manager with dashboard import isolated QA only' && github.event.head_commit.message != 'Verify 100472 returning session and profile timing offline only' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Restore current DEDA 100474 league and verify worker source lab only no payout' && github.event.head_commit.message != 'Restore owner approved DEDA 100474 original catalog and manager pool lab only' && github.event.head_commit.message != 'Audit DEDA 100474 existing manager catalog data read only'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -4947,7 +4947,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Restore owner approved DEDA 100474 current league no payout lab only' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.event.head_commit.message == 'Restore current DEDA 100474 league and verify worker source lab only no payout' && github.event_name == 'push' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -5281,6 +5281,76 @@ jobs:
           node --check "$dry/qa/stage03/vercel-rewards/vercel-worker.cjs"
           node --check "$dry/qa/stage03/vercel-rewards/prepare-deployment.cjs"
           echo PASS_STYLE_WORKER_OFFLINE_WIRING_NO_DEPLOY
+      - name: Package existing QA worker source with verified manager routes (no deploy)
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/deda-100474-source"
+          dry="$work/worker-dry"
+          cp -an qa/stage03/. "$dry/qa/stage03/"
+          cp -a functions "$dry/"
+          mkdir -p "$dry/tools/app_stability"
+          cp -a tools/app_stability/progress_archive "$dry/tools/app_stability/"
+          cp tools/deda_jamal_stage22_admob_ssv_ecdsa_staged_no_deploy_2026_10_19.js "$dry/tools/"
+          node "$dry/qa/stage03/vercel-rewards/prepare-deployment.cjs" "$work/verified-worker"
+          npm ci --prefix "$work/verified-worker" --ignore-scripts --no-audit --no-fund
+          node "$dry/qa/stage03/vercel-rewards/vercel-worker.test.cjs" "$work/verified-worker"
+          python3 - <<'PY'
+          import os,hashlib,json,zipfile
+          from pathlib import Path
+          work=Path(os.environ['RUNNER_TEMP'])/'deda-100474-source'
+          source=work/'verified-worker'
+          files=[]
+          for path in sorted(source.rglob('*')):
+              if path.is_file() and 'node_modules' not in path.relative_to(source).parts:
+                  rel=path.relative_to(source).as_posix()
+                  assert not path.is_symlink() and not any(x.startswith('.') for x in path.relative_to(source).parts)
+                  assert not any(x in rel.lower() for x in ['.env','key.pem','credential','catalog-backup'])
+                  files.append((rel,path))
+          assert len(files)>=27 and all(p.stat().st_size>0 for _,p in files)
+          manifest=[{'path':rel,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'bytes':p.stat().st_size} for rel,p in files]
+          with zipfile.ZipFile(work/'worker-source.zip','w',compression=zipfile.ZIP_DEFLATED) as z:
+              for rel,p in files:z.write(p,'source/'+rel)
+              z.writestr('manifest.json',json.dumps(manifest,separators=(',',':')))
+          print('PASS_WORKER_SOURCE_PACKED',len(files),hashlib.sha256((work/'worker-source.zip').read_bytes()).hexdigest())
+          PY
+          cat > "$work/receiver.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEUTCCArmgAwIBAgIUDS6/BBgNupcS18JZy8xE6t9n2VwwDQYJKoZIhvcNAQEL
+          BQAwODE2MDQGA1UEAwwtREVEQSAxMDA0NzQgdmVyaWZpZWQgd29ya2VyIHRyYW5z
+          ZmVyIHJlY2VpdmVyMB4XDTI2MTIzMTAyNTgxMFoXDTI3MDEwMTAyNTgxMFowODE2
+          MDQGA1UEAwwtREVEQSAxMDA0NzQgdmVyaWZpZWQgd29ya2VyIHRyYW5zZmVyIHJl
+          Y2VpdmVyMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAmY+5ARmyo+BN
+          aB03ISLB3mH5OoWUP2ztbrvNdMKW+ZFSwySUD679vZ6jmfbw2unbzrKmumaNOxrd
+          rZFpNnFtnsM4iHfwtBtMvxLo68/OWjqyxn67iILlzJcmoN8CUwpVwM2rzu0L5sM+
+          3yULL0nJn4uyR5NrNOAIL3nkk+DZf/6M/F2zlAAW/O+LfMTXGWrri8mvBixJc0rV
+          py/aNniJuL2BuRq11FZ3iqoIUebNt1H3mmTepQEKJZcCOQTqWAt9HIRWpMY/bCyi
+          E7RdBko8Myl9kYUhm6kEOFrZPPRWtNgiJgFy6VUonpqejnuvfJDDqg3PT+xE9YaH
+          bhS+934r+/FB1TAh1CB5ur9+Pu4GGkErZ62lo10e2+puuN9ENLlmcMdTAeGgWfc8
+          /8gFBbPZd/HSdOClKfzuSdzn8hJirrfNT7s/lOOdaxcWrWq8F+wyDbqGM+1UzS/G
+          jKlE4YyKZKIaL/FuFPUVBnmkE8RAZTYTwKFOafbeyxflKYpSmeb/AgMBAAGjUzBR
+          MB0GA1UdDgQWBBTKyyM+5YDe1mgDmbjsO+kDdIpiyzAfBgNVHSMEGDAWgBTKyyM+
+          5YDe1mgDmbjsO+kDdIpiyzAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
+          A4IBgQBBXYMpzlLpn/gjLouakEvsOrlSm4wgH5pPiKQzMsPWTyrva5Kh0xXpRUtO
+          D2SZJTmbBn4o+/4chYgQknOJHrMFDCkqbWjhZtfKP8jBjSgMm68wJDhPBQ0htK7l
+          Jaqy7He1PJnpYPftuijYRp9nMghHMFrns7iSMZt4szYVin9Nj9GeV8TIaV+r6U02
+          XpYEL8Zz8b0+jZ0zWFtju2zYQl1z+ErsE/1RW0/TV607k/HClrER1ZxDUOgc1OmL
+          Hk6jwj3zQL2gfsTKLnH8uoa3OEmYzT+AFV8LkmU+VJGXtDW4f+EXXxQCy+dpwKhc
+          vRbVfZiXerZfcyyD+brujuwHLcQW2qDjhimYRmduByvvDm0zQ8x8KKJ6XeD2ietP
+          6aw381UpYMrW5+YwRRWAaoOAjmBFMmBGKDupn/BP/DriPW2+Zo/KFjtI4o1RjRvB
+          hzFE+AG2T6OyJPpqTzUMiUsStgW9PCakIWKgtBEv73g9q5RI+SPJZGjvBBDZ4LRt
+          fqNFWjY=
+          -----END CERTIFICATE-----
+          PEM
+          openssl cms -encrypt -binary -aes-256-gcm -in "$work/worker-source.zip" -outform DER -out "$work/worker-source.cms" "$work/receiver.pem"
+          rm -f "$work/worker-source.zip" "$work/receiver.pem"
+      - name: Preserve encrypted reviewed QA worker source
+        uses: actions/upload-artifact@v4
+        with:
+          name: deda-100474-tested-worker-source-encrypted
+          path: ${{ runner.temp }}/deda-100474-source/worker-source.cms
+          if-no-files-found: error
+          retention-days: 2
       - name: Existing QA rules reader only
         id: rules
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
@@ -6050,7 +6120,7 @@ jobs:
           echo PASS_100474_COMPILED_WIP_NO_SIGN_NO_LIVE_WRITES
 
   test-100474-lab-manager-candidate-emulator:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore owner approved DEDA 100474 current league no payout lab only'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore current DEDA 100474 league and verify worker source lab only no payout'
     permissions:
       contents: read
       id-token: write
@@ -6335,7 +6405,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/deda-100474-owner-catalog"
 
   restore-approved-100474-current-league-no-payout:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore owner approved DEDA 100474 current league no payout lab only'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Restore current DEDA 100474 league and verify worker source lab only no payout'
     permissions:
       contents: read
       id-token: write
