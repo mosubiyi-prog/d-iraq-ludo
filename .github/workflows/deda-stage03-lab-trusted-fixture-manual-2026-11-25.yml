@@ -5426,12 +5426,25 @@ jobs:
           python3 test/test_deda_stage04_settings_binding_2026_11_29.py SettingsUidBindingTests.test_ordinary_settings_restore_preserves_one_fresh_owner_check
           echo PASS_BOUNDED_READ_AND_DISPLAY_ONLY_PROFILE_SOURCE
       - name: Execute exact Dart transaction and app-set guards with fake I/O only
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
         run: |
           set -euo pipefail
           p="$RUNNER_TEMP/deda-phone-regressions"
+          python3 - <<'PY'
+          import hashlib,os,urllib.request
+          from pathlib import Path
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          url='https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/emit-deda-100473-read-only-currency-probe.py?ref=437810ee684661a6af796402385f8a6894581ce7'
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-qa-currency-probe'})
+          with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r:raw=r.read(6784)
+          assert len(raw)==6783 and hashlib.sha256(raw).hexdigest()=='bd881ac7667e848771ce0d0d9db93c8bb995dcc77e28037b6f1cb81a60dd3c18'
+          (Path(os.environ['RUNNER_TEMP'])/'deda-phone-regressions'/'emit-deda-100473-read-only-currency-probe.py').write_bytes(raw)
+          PY
           python3 "$p/emit-deda-100470-tasks-phone-probe.py" "$p/tasks.dart"
           python3 "$p/emit-deda-100470-admin-guard-probe.py" "$p/admin.dart"
-          python3 "$p/emit-deda-100470-currency-phone-probe.py" "$p/currency.dart"
+          python3 "$p/emit-deda-100473-read-only-currency-probe.py" "$p/currency.dart"
           python3 -m unittest discover -s test -p test_deda_stage04_tasks_binding_2026_11_28.py -v
           dart "$p/tasks.dart"
           dart "$p/currency.dart"
