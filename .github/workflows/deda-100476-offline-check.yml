@@ -1077,7 +1077,7 @@ jobs:
           import os,urllib.request,pathlib
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args):return None
-          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100476-lab-overlay.py?ref=b0b31a6da441bd185c33da740afdec9e066ea9ae",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
+          request=urllib.request.Request("https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/deda-100476-lab-overlay.py?ref=ed24aa593b8e1e3cfd1509baa83414158825b317",headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json','User-Agent':'deda-offline'})
           with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
               pathlib.Path(os.environ['RUNNER_TEMP'],'phone476.py').write_bytes(response.read())
           PY
