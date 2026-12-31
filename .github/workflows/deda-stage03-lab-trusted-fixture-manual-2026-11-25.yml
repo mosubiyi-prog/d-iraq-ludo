@@ -5409,7 +5409,7 @@ jobs:
         env:
           DEDA_SECTIONS_APPROVED_COMMIT: 'd5f182e2bb16f9c73539eee74e85270fee235932'
           DEDA_SECTIONS_REVIEWED_RULES_SHA256: '37877f49f945f360a3d56c754f8ac0fbb7a6d95b827339135eaa4d001a298c48'
-          DEDA_SECTIONS_RECIPIENT_CERT_SHA256: '22c1e8b31d2411ec1b42e581f073104279d9a9bcab0b1707145023fc434e28c9'
+          DEDA_SECTIONS_RECIPIENT_CERT_SHA256: 'e7b92e8854b02ef98ae7ac659fa182b3763f772709edc7149b72c25e3594f307'
           DEDA_SECTIONS_DIRECT_PROFILE: 'spark-named-buyer-quiz-v1'
           DEDA_SECTIONS_ATTESTED_RULE_PROJECT: 'deda-qa-uid-lab-20261108'
           DEDA_SECTIONS_ATTESTED_ACTIVE_RULES_SHA256: '8ab8be0bbed39378561d5961626d25dfb68791a8302c5995cfa4b21234b8a0df'
@@ -5419,29 +5419,29 @@ jobs:
           DEDA_SECTIONS_QA_ADMIN_APPROVAL: 'verified-existing-role-and-gateway'
           DEDA_SECTIONS_RECIPIENT_CERT_PEM: |
             -----BEGIN CERTIFICATE-----
-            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
+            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
-            cjAeFw0yNjEyMzEwMzIwMjNaFw0yNzAxMDMwMzIwMjNaMC0xKzApBgNVBAMMIkRF
+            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
-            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
+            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
             -----END CERTIFICATE-----
         run: |
           set -euo pipefail
