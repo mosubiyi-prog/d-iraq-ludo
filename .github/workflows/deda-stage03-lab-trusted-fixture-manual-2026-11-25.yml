@@ -6850,7 +6850,7 @@ jobs:
           test ! -e "$RUNNER_TEMP/deda-stage1-complete-source/build/app/outputs/flutter-apk/app-release.apk"
 
   audit-100474-admin-league-read-only:
-    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Audit 100473 lab admin rules and league state read only'
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Audit 100474 canonical friend and league settings read only'
     permissions:
       contents: read
       id-token: write
