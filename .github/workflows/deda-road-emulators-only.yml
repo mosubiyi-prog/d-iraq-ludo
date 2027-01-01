@@ -25,10 +25,10 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,json,urllib.request,pathlib
-          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/isolated-road-contract.json?ref=2f1949454e86064b53d45153b903db31c6242850',headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json'})
+          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/road-worker-integration.json?ref=9552526a4a4be54c364b83e7a1096646597caffa',headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json'})
           with urllib.request.urlopen(req) as res:
               files=json.load(res)
-          for name in ['road.cjs','test.cjs','firestore.rules','firebase.json','bridge.dart']:
+          for name in ['admin.cjs','road.cjs','test.cjs','firestore.rules','firebase.json','bridge.dart']:
               pathlib.Path(name).write_text(files[name])
           PY
       - name: Run local transactions without cloud credentials
