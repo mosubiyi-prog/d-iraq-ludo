@@ -1,0 +1,40 @@
+name: DEDA road emulators only
+on:
+  push:
+    branches: [deda-100451-owner-admin-session-safe-repair-2026-11-20]
+    paths: ['.github/workflows/deda-road-emulators-only.yml']
+permissions:
+  contents: read
+jobs:
+  local:
+    if: github.event.head_commit.message == 'Exercise DEDA road contract on isolated emulators only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: dart-lang/setup-dart@v1
+      - name: Read pinned test files
+        env:
+          PRIVATE: ${{ secrets.DEDA_QA_SOURCE_READ_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,pathlib
+          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/isolated-road-contract.json?ref=2f1949454e86064b53d45153b903db31c6242850',headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json'})
+          with urllib.request.urlopen(req) as res:
+              files=json.load(res)
+          for name in ['road.cjs','test.cjs','firestore.rules','firebase.json','bridge.dart']:
+              pathlib.Path(name).write_text(files[name])
+          PY
+      - name: Run local transactions without cloud credentials
+        run: |
+          set -eu
+          npm install --no-fund --no-audit --ignore-scripts firebase-admin@13.0.0 firebase-tools@13.35.1
+          unset GOOGLE_APPLICATION_CREDENTIALS
+          export GCLOUD_PROJECT=demo-deda-road
+          node_modules/.bin/firebase emulators:exec --only firestore,auth --project demo-deda-road 'node test.cjs'
