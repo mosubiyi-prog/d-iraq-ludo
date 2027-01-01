@@ -25,7 +25,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,json,urllib.request,pathlib
-          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/road-worker-integration.json?ref=6bc5a57e10e27cb4f0ca463d6148c999415e668e',headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json'})
+          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/road-worker-integration.json?ref=090bea7b334f3c8fff73368ae11fa4d96ce47e40',headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json'})
           with urllib.request.urlopen(req) as res:
               files=json.load(res)
           for name in ['admin.cjs','road.cjs','test.cjs','firestore.rules','firebase.json','bridge.dart']:
