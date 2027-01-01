@@ -345,6 +345,33 @@ jobs:
           node --check "$dry/qa/stage03/vercel-rewards/vercel-worker.cjs"
           node --check "$dry/qa/stage03/vercel-rewards/prepare-deployment.cjs"
           echo PASS_STYLE_WORKER_OFFLINE_WIRING_NO_DEPLOY
+      - name: Match assembled worker source to verified QA deployment
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/deda-100474-source"
+          dry="$work/worker-dry"
+          cp -an qa/stage03/. "$dry/qa/stage03/"
+          cp -a functions "$dry/"
+          mkdir -p "$dry/tools/app_stability"
+          cp -a tools/app_stability/progress_archive "$dry/tools/app_stability/"
+          cp tools/deda_jamal_stage22_admob_ssv_ecdsa_staged_no_deploy_2026_10_19.js "$dry/tools/"
+          node "$dry/qa/stage03/vercel-rewards/prepare-deployment.cjs" "$work/verified-worker"
+          npm ci --prefix "$work/verified-worker" --ignore-scripts --no-audit --no-fund
+          node "$dry/qa/stage03/vercel-rewards/vercel-worker.test.cjs" "$work/verified-worker"
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          work=Path(os.environ['RUNNER_TEMP'])/'deda-100474-source'
+          source=work/'verified-worker'
+          expected=json.loads('''[{"path":"package-lock.json","bytes":80175,"sha1":"bd965b3ff3e53a75ffa769ce080060c216ae5291"},{"path":"package.json","bytes":285,"sha1":"c3563154468031c0210a3d708ab57e441e7dc608"},{"path":"runtime/functions/deda_daily_task_publisher.js","bytes":8182,"sha1":"bc65378732a53be558837e43d28c5ebfd74f3575"},{"path":"runtime/functions/deda_weekly_direct_prize_plan.js","bytes":4347,"sha1":"c405ab163f4cf332174940ccf8810e1ae3eb55e4"},{"path":"runtime/functions/deda_weekly_direct_prize_worker.cjs","bytes":7958,"sha1":"926cd256b6dad1283910f6d86d1a307b8d4fbfe2"},{"path":"runtime/functions/deda_weekly_payout_approved_runner_100438.cjs","bytes":5911,"sha1":"f99f73056a68220c921c564c53dd6e05fcca526d"},{"path":"runtime/qa/stage03/admob-ssv-google.cjs","bytes":4649,"sha1":"f799f550240d2d4a5424ff21f7db538fa80ba9f5"},{"path":"runtime/qa/stage03/admob-ssv-qa-handler.cjs","bytes":3075,"sha1":"55346cc73b8f4397f088722f14a9be8de2544524"},{"path":"runtime/qa/stage03/deda-100470-named-admin-transactions-v2-http.cjs","bytes":5776,"sha1":"a7c52c388c665f85738c320159559096ed1a6ca0"},{"path":"runtime/qa/stage03/deda-100470-named-gift-worker-candidate.cjs","bytes":10598,"sha1":"8ea395414ab595f7227fe03ba994cc2e7eec2338"},{"path":"runtime/qa/stage03/deda-100470-named-place-worker-candidate.cjs","bytes":16858,"sha1":"78c9a26050edaede0f2fccdfcadb3a1b8ce82d8a"},{"path":"runtime/qa/stage03/deda-100470-named-support-worker-candidate.cjs","bytes":7751,"sha1":"aa3c16a3ff76ab8781c1dc3ea3ad29dfc23fe105"},{"path":"runtime/qa/stage03/deda-100470-named-task-worker-candidate.cjs","bytes":10652,"sha1":"fd52d305afa442c08b89116326a03d9168230988"},{"path":"runtime/qa/stage03/identifier-claim.cjs","bytes":3393,"sha1":"879f8245fdedcddee3386486baa7001d87d9254c"},{"path":"runtime/qa/stage03/manager-identifier-grant.cjs","bytes":5015,"sha1":"6dcf1e19bb19a4ef2745aba556d26972bde14501"},{"path":"runtime/qa/stage03/manager-league-controls.cjs","bytes":4889,"sha1":"7cebefcd13e77fb25663f785e9e836ad49b235f5"},{"path":"runtime/qa/stage03/manager-place-archive.cjs","bytes":7103,"sha1":"c0c0c0600e60e2a29467d982c0eab6b2596c4ff7"},{"path":"runtime/qa/stage03/manager-place-deletion-notice.cjs","bytes":6892,"sha1":"2ad26aed43a0b908a9ea94c49c10a00573403696"},{"path":"runtime/qa/stage03/manager-road-recovery.cjs","bytes":3990,"sha1":"6b5b1dbb53f281530b952117199807ea51842f8e"},{"path":"runtime/qa/stage03/manager-support-archive.cjs","bytes":3519,"sha1":"51ab3e20c719cfdd51150b14bf28dd7e0259d44e"},{"path":"runtime/qa/stage03/named-qa-command-http.cjs","bytes":3367,"sha1":"e1a9e4eb53cefc63167c72ecc4e477f2ae296278"},{"path":"runtime/qa/stage03/ordinary-google-authority.cjs","bytes":1537,"sha1":"309d4f2d739e9ff8805f2ebf5763e095abf535ee"},{"path":"runtime/qa/stage03/ordinary-replacement-map.cjs","bytes":8941,"sha1":"16066a1e77c8191903b6a6f19a99a76c269132c0"},{"path":"runtime/qa/stage03/ordinary-replacement-prize.cjs","bytes":3959,"sha1":"b5666bfc72b730ec06583c30e832fad01cf5a113"},{"path":"runtime/qa/stage03/ordinary-replacement-qa-handler.cjs","bytes":4133,"sha1":"8e5ca68c64c3c265a913825340ca578923a20457"},{"path":"runtime/qa/stage03/style-http.cjs","bytes":2227,"sha1":"7d15643fde09eaa7b8d8d6d9df09a677c7f68ea3"},{"path":"runtime/qa/stage03/style-transaction.cjs","bytes":8868,"sha1":"7f12ae9117d65f34508a124e30327187f1fcb557"},{"path":"runtime/qa/stage03/traffic-reward-catalog.json","bytes":2868,"sha1":"1240024ff1038682ad45cf9cacea8465b3ca7261"},{"path":"runtime/qa/stage03/uid-ownership-projection.cjs","bytes":196434,"sha1":"4831f828a7a66ce2636ea3197063d18d5f08fb1b"},{"path":"runtime/server.cjs","bytes":4867,"sha1":"8fd67240e2bd912641059b4db150267bfdc093a0"},{"path":"runtime/tools/app_stability/progress_archive/purchase-frames.cjs","bytes":285,"sha1":"ea95b565536d04b582adf730da5726a946832c14"},{"path":"runtime/tools/app_stability/progress_archive/reconcile-core.cjs","bytes":5141,"sha1":"1a2a456b8a965f31e1be6819539e943bbb514065"},{"path":"runtime/tools/deda_jamal_stage22_admob_ssv_ecdsa_staged_no_deploy_2026_10_19.js","bytes":14623,"sha1":"5439d17d6c949040f0655da6685992605f4f5666"},{"path":"server.ts","bytes":1120,"sha1":"b73266dafd1f2d66e650817b1fdb398257b18360"},{"path":"vercel-worker.cjs","bytes":11065,"sha1":"71bf3a53c912facf589016de2a3f7e7fefbca199"},{"path":"vercel.json","bytes":21,"sha1":"b999a64d71b6e37e1c03ae784ab11d5ec5ac1c6c"}]''')
+          actual=[]
+          for path in sorted(source.rglob('*')):
+              if path.is_file() and 'node_modules' not in path.relative_to(source).parts:
+                  actual.append({'path':path.relative_to(source).as_posix(),'bytes':path.stat().st_size,'sha1':hashlib.sha1(path.read_bytes()).hexdigest()})
+          assert actual==expected
+          print('PASS_100474_EXACT_36_DEPLOYED_WORKER_FILES')
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -398,6 +425,22 @@ jobs:
           PY
           node --check "$dry/vercel-rewards/vercel-worker.cjs"
           node --check "$dry/vercel-rewards/prepare-deployment.cjs"
+          work="$RUNNER_TEMP/deda-100474-source"
+          node "$dry/vercel-rewards/prepare-deployment.cjs" "$work/proposed"
+          python3 - "$work" <<'PY'
+          from pathlib import Path
+          import sys
+          base=Path(sys.argv[1])
+          def files(path):
+              return {p.relative_to(path).as_posix():p.read_bytes() for p in path.rglob('*') if p.is_file() and 'node_modules' not in p.parts}
+          a,b=files(base/'verified-worker'),files(base/'proposed')
+          assert len(a)==36 and len(b)==37 and set(b)-set(a)=={'runtime/qa/stage03/road.cjs'}
+          assert [k for k in a if a[k]!=b[k]]==['vercel-worker.cjs']
+          assert b['runtime/qa/stage03/road.cjs']==Path('road.cjs').read_bytes()
+          print('PASS_SAME_35_FILES_ONLY_ROUTER_CHANGED_AND_ROAD_ADDED')
+          PY
+          npm ci --prefix "$work/proposed" --ignore-scripts --no-audit --no-fund
+          node "$dry/vercel-rewards/vercel-worker.test.cjs" "$work/proposed"
           echo PASS_WORKER_ROAD_ROUTER_AND_MANIFEST
           npm install --no-fund --no-audit --ignore-scripts firebase-admin@13.0.0 firebase-tools@13.35.1
           unset GOOGLE_APPLICATION_CREDENTIALS
