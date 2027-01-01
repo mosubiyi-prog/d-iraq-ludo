@@ -25,7 +25,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,json,urllib.request,pathlib
-          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/road-worker-integration.json?ref=5fa5abe91656e6a1f2b786cdd9e26eb48e83f7b1',headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json'})
+          req=urllib.request.Request('https://api.github.com/repos/mosubiyi-prog/deda-phone-qa/contents/qa/road-worker-integration.json?ref=6bc5a57e10e27cb4f0ca463d6148c999415e668e',headers={'Authorization':'Bearer '+os.environ.pop('PRIVATE'),'Accept':'application/vnd.github.raw+json'})
           with urllib.request.urlopen(req) as res:
               files=json.load(res)
           for name in ['admin.cjs','road.cjs','test.cjs','firestore.rules','firebase.json','bridge.dart']:
@@ -36,5 +36,5 @@ jobs:
           set -eu
           npm install --no-fund --no-audit --ignore-scripts firebase-admin@13.0.0 firebase-tools@13.35.1
           unset GOOGLE_APPLICATION_CREDENTIALS
-          export GCLOUD_PROJECT=demo-deda-road
+          export GCLOUD_PROJECT=demo-deda-road GOOGLE_CLOUD_PROJECT=demo-deda-road METADATA_SERVER_DETECTION=none
           node_modules/.bin/firebase emulators:exec --only firestore,auth --project demo-deda-road 'node test.cjs'
