@@ -7263,6 +7263,77 @@ jobs:
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/deda_ordinary_read_timing.dart lib/deda_google_first_entry.dart lib/deda_google_account_session.dart lib/deda_stage03_lab_uid_storage_2026_11_25.dart
           echo PASS_SOURCE_ONLY_NO_APK_NO_LIVE_MUTATION
 
+  inspect-100476-app-registration-only:
+    if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Inspect isolated Android registration and style rule coverage read only'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5dbf2e96b4607fea39be515944978b1da959080c
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Existing QA rules read only
+        id: rules
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          project_id: deda-qa-uid-lab-20261108
+          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
+          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Read Android registration and rule coverage only
+        env:
+          RULE: ${{ steps.rules.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import datetime as dt,hashlib,json,os,re,urllib.request,urllib.error
+          P='deda-qa-uid-lab-20261108';ROOT='projects/'+P;DOC=ROOT+'/databases/(default)/documents/'
+          assert dt.datetime.now(dt.timezone.utc)<dt.datetime.fromisoformat('2026-12-31T20:00:00+00:00')
+          RULE=os.environ.pop('RULE')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def get(host,path,tok,missing=False):
+              assert host in ('firebaserules.googleapis.com','firestore.googleapis.com') and path.startswith(ROOT+'/')
+              req=urllib.request.Request('https://'+host+'/v1/'+path,headers={'Authorization':'Bearer '+tok},method='GET')
+              try:
+                  with opener.open(req,timeout=25) as r:return json.load(r)
+              except urllib.error.HTTPError as e:
+                  if missing and e.code==404:return {}
+                  raise SystemExit('READ_ONLY_HTTP_'+str(e.code)) from None
+          rel=get('firebaserules.googleapis.com',ROOT+'/releases/cloud.firestore',RULE)['rulesetName']
+          assert re.fullmatch(ROOT+r'/rulesets/[A-Za-z0-9_-]+',rel)
+          rules=get('firebaserules.googleapis.com',rel,RULE)['source']['files'][0]['content']
+          digest=hashlib.sha256(rules.encode()).hexdigest()
+          assert digest=='8ab8be0bbed39378561d5961626d25dfb68791a8302c5995cfa4b21234b8a0df'
+          print('STYLE_RULES',digest,'style mentions',len(re.findall('style',rules,re.I)))
+          for path in re.findall(r'match\s+(/[a-zA-Z0-9_/{=*}-]+)',rules):
+              if any(key in path.lower() for key in ['style','wallet','deda_lab_uid_authority','**']):print('RULE_MATCH',path)
+          app='1:180856267046:android:4c5670efc62169738121e7'
+          target='projects/180856267046/apps/'+app
+          for key,url in [
+              ('REG','https://firebase.googleapis.com/v1beta1/'+ROOT+'/androidApps/'+app),
+              ('SHA','https://firebase.googleapis.com/v1beta1/'+ROOT+'/androidApps/'+app+'/sha'),
+              ('PI','https://firebaseappcheck.googleapis.com/v1/'+target+'/playIntegrityConfig'),
+              ('PI_BETA','https://firebaseappcheck.googleapis.com/v1beta/'+target+'/playIntegrityConfig')]:
+              try:
+                  req=urllib.request.Request(url,headers={'Authorization':'Bearer '+RULE},method='GET')
+                  with opener.open(req,timeout=20) as r:obj=json.load(r)
+                  if key=='REG':print(key,obj.get('appId')==app,obj.get('packageName'),obj.get('state'))
+                  elif key=='SHA':print(key,'matching',any(row.get('shaHash','').replace(':','').lower()=='a53d855b82d1280f324037428421838139ecf2e30174f9fcd0bd1878698b5f4a' for row in obj.get('certificates',[])))
+                  else:print(key,{k:v for k,v in obj.items() if k in ('tokenTtl','requiredDeviceVerdict','requiredAppRecognitionVerdict','requiredLicenseVerdict','appRecognitionVerdict','licenseVerdict','deviceIntegrityVerdict')},sorted(obj))
+              except urllib.error.HTTPError as ex:
+                  print(key,ex.code,json.loads(ex.read() or b'{}').get('error',{}).get('status') if ex.code==403 else '')
+          PY
+
   authorized-qa-metadata-0101:
     if: github.repository == 'mosubiyi-prog/d-iraq-ludo' && github.ref == 'refs/heads/deda-100451-owner-admin-session-safe-repair-2026-11-20' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Inspect authorized isolated lab metadata only 2027-01-01'
     permissions:
@@ -7285,35 +7356,9 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
           access_token_lifetime: 600s
           create_credentials_file: false
-      - name: Existing QA documents read only
-        continue-on-error: true
-        id: db
-        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
-        with:
-          project_id: deda-qa-uid-lab-20261108
-          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
-          service_account: deda-qa-reward-worker@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/datastore
-          access_token_lifetime: 600s
-          create_credentials_file: false
-      - name: Existing PI config read only
-        continue-on-error: true
-        id: pi
-        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
-        with:
-          project_id: deda-qa-uid-lab-20261108
-          workload_identity_provider: projects/180856267046/locations/global/workloadIdentityPools/deda-stage03-lab/providers/github
-          service_account: deda-stage03-lab-writer@deda-qa-uid-lab-20261108.iam.gserviceaccount.com
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/firebase
-          access_token_lifetime: 600s
-          create_credentials_file: false
       - name: Read scoped metadata only
         env:
           RULE: ${{ steps.rules.outputs.access_token }}
-          DB: ${{ steps.db.outputs.access_token }}
-          PI: ${{ steps.pi.outputs.access_token }}
         run: |
           python3 - <<'PY'
           import datetime as dt,hashlib,json,os,re,urllib.request,urllib.error
@@ -7338,36 +7383,11 @@ jobs:
               if files:
                   s=files[0]['content'];digest=hashlib.sha256(s.encode()).hexdigest()
                   print('QA RULES',digest,len(files))
-                  for key in ['road_hazards','deda_spark_reactions','deda_spark_totals','deda_lab_uid_private','review/full']:
-                      chunks=re.split(r'\bmatch\s+/',s)
-                      for c in chunks:
-                          if key in c.split('\n')[0][:100]:
-                              print('QA MATCH',key,[(op.strip(),cond.strip()=='false','mapOwner(' in cond,'admittedOrdinary' in cond) for op,cond in re.findall(r'allow\s+([^:]+):\s*if\s+([^;]+);',c)][:10])
-                  if digest=='8ab8be0bbed39378561d5961626d25dfb68791a8302c5995cfa4b21234b8a0df':
-                      ids=re.findall(r'function\s+namedQaGoogleAdminPublic\(\)\s*\{\s*return\s+"([A-Za-z0-9_-]{6,128})";\s*\}',s)
-                      if len(ids)==1 and db:
-                          uid=ids[0]
-                          doc='https://firestore.googleapis.com/v1/'+ROOT+'/databases/(default)/documents/'
-                          owner=get('owner',doc+'deda_google_original_ids/'+uid+'?mask.fieldPaths=publicId',db)
-                          ok=owner.get('fields',{}).get('publicId',{}).get('stringValue')=='@DEDA-F54VYS'
-                          print('QA OWNER_MATCH',ok)
-                          if ok:
-                              f=get('appearance',doc+'deda_lab_uid_private/'+uid,db).get('fields',{})
-                              payload=f.get('payload',{}).get('stringValue','')
-                              print('QA APPEARANCE',bool(f),set(f)=={'uid','version','format','mutationId','updatedAt','payload'},f.get('uid',{}).get('stringValue')==uid,f.get('format',{}).get('integerValue'),f.get('version',{}).get('integerValue'),bool(payload),'appearance' in payload.lower(),f.get('updatedAt',{}).get('timestampValue'))
-          def dec(v):
-              if 'integerValue' in v:return int(v['integerValue'])
-              if 'arrayValue' in v:return [dec(x) for x in v['arrayValue'].get('values',[])]
-              if 'mapValue' in v:return {k:dec(x) for k,x in v['mapValue'].get('fields',{}).items()}
-              return v.get('stringValue',v.get('booleanValue'))
-          for week in ['2026-12-26','2026-12-19']:
-              row=get(week,'https://firestore.googleapis.com/v1/'+ROOT+'/databases/(default)/documents/deda_weekly_direct_weeks/'+week+'/review/full',db)
-              if not row:continue
-              d={k:dec(v) for k,v in row['fields'].items()}
-              rows=d.get('rows',[]);obs=d.get('observedAtMs',0)
-              valid=len(rows)<=10 and len({r.get('publicId') for r in rows})==len(rows) and all(len(r)==4 and r.get('place')==i+1 and re.fullmatch('@DEDA-[A-Z0-9]{6}',r.get('publicId','')) and 2<=len(r.get('displayName',''))<=60 and not re.search(r'[@<>\x00-\x1f\x7f-\x9f]|[0-9٠-٩]{7,}',r['displayName']) and 20<=r.get('weeklyXp',0)<=(rows[i-1]['weeklyXp'] if i else 1120) and r['weeklyXp']%20==0 for i,r in enumerate(rows))
-              print('QA WEEK',week,d.get('phase'),obs,row.get('updateTime'),len(rows),valid,len(d)==6 and d.get('weekId')==week and d.get('kind')=='deda-google-qa-standings-full' and d.get('format')==1)
-          app='1:180856267046:android:4c5670efc62169738121e7'
-          pi=get('PI','https://firebaseappcheck.googleapis.com/v1/projects/180856267046/apps/'+app+'/playIntegrityConfig',os.getenv('PI'))
-          if pi:print('QA PI',pi.get('tokenTtl'),pi.get('appIntegrity',{}).get('allowUnrecognizedVersion'),pi.get('deviceIntegrity',{}).get('minDeviceRecognitionLevel'),pi.get('accountDetails',{}).get('requireLicensed'))
+                  for m in re.finditer(r'match\s+/([^\s]+)\s*\{',s):
+                      path=m.group(1)
+                      if not any(x in path for x in ['road_hazards','spark_totals','spark_reactions','review/full','deda_lab_uid_private','votes/']):continue
+                      sub=s[m.end():].split('match /')[0]
+                      for verbs,exp in re.findall(r'allow\s+([^:]+):\s*if\s+([^;]+);',sub):
+                          calls=sorted(set(re.findall(r'\b([a-zA-Z_]\w*)\s*\(',exp)))
+                          print('QA GUARD',path,verbs,exp.strip()=='false',calls,flush=True)
           PY
